@@ -476,7 +476,7 @@ local CHEST_LOW, CHEST_FILL = 20, 100
 local function feed_science(rec, w)
   -- (Not once a goal makes the pack and has some to carry to the labs: carrying is cheaper than making more.)
   local goal = M.goal_making(rec, PACK)
-  if goal and goals.built_up(goal) and #cells.holding(rec, PACK) > 0 then return nil end
+  if goal and goals.built_up(goal) and cells.stock(rec, PACK) > 0 then return nil end
   local function fill(entity, inventory, item, low, full)
     return {entity = entity, inv = entity.get_inventory(inventory), item = item, low = low, full = full}
   end
@@ -497,10 +497,11 @@ local function feed_science(rec, w)
     end
   end
   local todo, list, used = {}, {}, {}
+  local way = crafts_queue.on_the_way(rec)
   for _, f in ipairs(fills) do
     local n = f.inv.get_item_count(f.item)
     if n < f.low then
-      local want, have = f.full - n, crafts_queue.free(rec, f.item) - (used[f.item] or 0)
+      local want, have = f.full - n, crafts_queue.free(rec, f.item, nil, way) - (used[f.item] or 0)
       if have >= math.min(want, 5) then
         local give = math.min(have, want)
         todo[#todo + 1] = insert(f.entity, f.item, give)

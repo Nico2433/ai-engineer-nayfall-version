@@ -19,6 +19,8 @@ const SETUP: &str = concat!(
     "put('electric-energy-interface',-4,2) put('small-electric-pole',-1.5,2.5) ",
     "for i,item in ipairs({'copper-plate','iron-plate'}) do if item~='FURNACES' then local y=20.5+4*i put('transport-belt',38.5,y) put('burner-inserter',39.5,y,defines.direction.west) put('steel-chest',40.5,y).insert{name=item,count=2000} end end ",
     "local furnaces={} for i=0,23 do furnaces[#furnaces+1]=put('stone-furnace',30+(i%2)*5,-34+2*math.floor(i/2)) end ",
+    // (Full from the start: a look begun before the first refill would see one furnace's copper.)
+    "if 'FURNACES'=='copper-plate' then for _,x in ipairs(furnaces) do x.get_output_inventory().insert{name='copper-plate',count=4} end end ",
     "for n,c in pairs({['assembling-machine-1']=8,inserter=16,['small-electric-pole']=20,['wooden-chest']=6,['transport-belt']=50}) do e.insert{name=n,count=c} end ",
     // (Whatever the cases before this one switched on: the goal's machines are the ones in the pack.)
     "BETTER=BETTER or {} for _,n in ipairs({'assembling-machine-2','assembling-machine-3'}) do local q=f.recipes[n] if BETTER[n]==nil then BETTER[n]=q.enabled end q.enabled=false end ",

@@ -130,7 +130,9 @@ local function by_row(rec, w, item, want)
   -- (A chest keeps nothing for the arm into a machine the fuel is for.)
   local steps, feeds = {}, {}
   for _, b in ipairs(w.burners) do feeds[b.unit_number] = true end
-  local _, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true, feeds = feeds})
+  local left, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true, feeds = feeds})
+  -- (A part, or a base still being read: not yet "nothing is short", so what was said of it stays said.)
+  w.part = w.part or looking or left > 0
   if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
   if looking then return nil end
   w.short = words.made(no) or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
@@ -184,9 +186,10 @@ local function maintenance(rec, w, refuel_only, own_only)
   if urgent then
     -- Each machine burns what fits its burner (job/feed). Handed in: what may be given of each item, and what is the round's
     -- to know. (One coal stays for the loop that is to go up: P.coal_first.)
+    local way = crafts.on_the_way(rec)
     local ask = {level = level_of, world = fuel_item, spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}, quality = {},
       resource = M.fuel_resource(fuel_item),
-      free = function(name) return crafts.free(rec, name, "kit") end,
+      free = function(name) return crafts.free(rec, name, "kit", way) end,
       brought = goals.outside and function(proto) return goals.outside.brought_fuel(rec, proto) end,
       center = function() return M.search_center(rec) end,
       kept = function(machine, name) return not M.is_hand_machine(rec, machine) and M.hand_made(rec, name) end}

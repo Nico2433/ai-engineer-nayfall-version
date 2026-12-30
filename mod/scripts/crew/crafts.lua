@@ -44,6 +44,7 @@ local within, tidy, live, let_go, on_the_way, spoken_for = spoken.within, spoken
 M.reserve, M.release, M.free, M.asked, M.for_builds = spoken.reserve, spoken.release, spoken.free, spoken.asked, spoken.for_builds
 M.waiting_uses, M.ordered_away = spoken.waiting_uses, spoken.ordered_away
 M.took, M.trip, M.spare, M.spoken_for, M.gun_short, M.feeds = spoken.took, spoken.trip, spoken.spare, spoken.spoken_for, spoken.gun_short, spoken.feeds
+M.on_the_way = on_the_way
 local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 
 -- Whether an automatic kind may not craft this: crafting was stopped, or the batch's ingredients are set aside (for a request, or
@@ -174,7 +175,7 @@ end
 -- Whether the order a craft gave way to is still at its work: an item of a give or insert on the way, or a job that builds with it.
 local function still_wanted(rec)
   local job = rec.job
-  return next(on_the_way(rec)) ~= nil or job ~= nil and (job.kind == "place" or job.kind == "ghosts") and not job.auto
+  return next(on_the_way(rec, true)) ~= nil or job ~= nil and (job.kind == "place" or job.kind == "ghosts") and not job.auto
 end
 
 -- What gave way goes back in the queue once that order is through with its hands.
@@ -212,6 +213,9 @@ local function advance(rec)
     local started = start(rec, order)
     -- (One that waited: whoever ordered it was told it was queued.)
     if order.waited then fell_short(rec, order, order.recipe, order.count - started) end
+    -- (A build's craft that didn't come, whole or in part: its makings stay held until the build has asked again. Let go as for one
+    -- that came, the kit had them first, and the build found itself short of what had been in the pack.)
+    if order.build and started < order.count and rec.crafts and rec.crafts.build then rec.crafts.build.done = nil end
     -- (Releasing a reservation may have dropped the empty table.)
     if started > 0 then
       rec.crafts = rec.crafts or {}
@@ -591,6 +595,30 @@ function M.running(rec, item)
     if proto and handcraft.makes(proto, item) > 0 then return true end
   end
   return false
+end
+
+-- How many of `item` a goal's steps and builds have queued: the orders say whose they are.
+local function for_others(rec, item)
+  local n, now = 0, rec.crafts and rec.crafts.now
+  local function theirs(o) return o.by == "autopilot" or o.build end
+  for _, o in ipairs(rec.crafts and rec.crafts.list or {}) do
+    local proto = theirs(o) and prototypes.recipe[o.recipe]
+    if proto then n = n + o.count * handcraft.makes(proto, item) end
+  end
+  -- (The game's queue holds one order at a time, `now`'s.)
+  if now and theirs(now) then
+    for recipe, count in pairs(counts(rec.entity)) do
+      local proto = prototypes.recipe[recipe]
+      if proto then n = n + count * handcraft.makes(proto, item) end
+    end
+  end
+  return n
+end
+
+-- How many of `item` are coming to this body: what is queued, but for what is a goal's or a build's, or what a build, a step or an insert
+-- or give under way is to have. (The two say the same craft twice over: the larger counts.)
+function M.coming(rec, item)
+  return math.max(0, M.queued(rec, item) - math.max(for_others(rec, item), spoken.claimed(rec, item)))
 end
 
 -- Whether `item` is on its way.

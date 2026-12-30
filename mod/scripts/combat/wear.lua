@@ -213,7 +213,7 @@ function M.make_gun(rec, e, foes, make, ordered)
   local want, r = M.wanted(e, foes)
   local function may(w)
     if not ordered then return not crafts.busy(rec) end
-    return not crafts.pending(rec, w.name) and e.get_item_count(w.ammo) > 0 and not crafts.ordered_away(rec, w.name, 1)
+    return crafts.coming(rec, w.name) == 0 and e.get_item_count(w.ammo) > 0 and not crafts.ordered_away(rec, w.name, 1)
   end
   for _, w in ipairs(want) do
     if e.get_inventory(defines.inventory.character_guns).get_item_count(w.name) == 0 and not main.find_item_stack(w.name)

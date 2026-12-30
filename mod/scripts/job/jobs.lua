@@ -444,7 +444,7 @@ local CLOCKS = {
   blocked_since = "again", hatch = "again", way_since = "again", planned = "again", reaching = "again",
   progress_at = "now", gave_at = "now", watched_since = "now", making_since = "now", mining_since = "now", aside_since = "now", going_since = "now",
   last_shot = "now",
-  started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on", watch = "on",
+  started = "on", began = "on", collect_since = "on", round_at = "on", under_since = "on", stood_since = "on", watch = "on",
   tick = "left", begun = "left", checked = "left", best_tick = "left", begun = "left", released = "left", away = "left", robots_since = "left", created = "left", asked = "left",
   at = "left", first = "left", last = "left", -- (what the robots have had in hand: jobs_ghost_rules)
 }

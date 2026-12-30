@@ -247,10 +247,10 @@ function M.arm(rec, args)
     local coming = 0
     if args.surplus then
       -- (What is under way counts. The gun's own part comes before what a goal saves, too.)
-      n = crafts.pending(rec, name) and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
+      n = crafts.coming(rec, name) > 0 and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
     else
-      -- (What is on order already counts, whoever asked for it: asked twice, a piece is made once. Said as being crafted.)
-      coming = math.min(crafts.queued(rec, name), n)
+      -- (What is on order for the body already counts, whoever asked for it: asked twice, a piece is made once. Said as being crafted.)
+      coming = math.min(crafts.coming(rec, name), n)
       n = n - coming
     end
     if n <= 0 then return coming end
@@ -391,8 +391,8 @@ function M.arm(rec, args)
         if main.get_item_count(make) < 20 and make_ammo(make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
       elseif read and have == 0 then
         local named = arms.makeable(e.force, {cats = cats, hand = true, enemies = enemies})
-        if named and crafts.pending(rec, named) then
-          missing[#missing + 1] = "ammo: " .. math.ceil(crafts.queued(rec, named)) .. " " .. named .. " being crafted, loaded once they are done"
+        if named and crafts.coming(rec, named) > 0 then
+          missing[#missing + 1] = "ammo: " .. math.ceil(crafts.coming(rec, named)) .. " " .. named .. " being crafted, loaded once they are done"
         else
           -- (And what stands about of it that isn't its to take, or that lies too far off.)
           local left

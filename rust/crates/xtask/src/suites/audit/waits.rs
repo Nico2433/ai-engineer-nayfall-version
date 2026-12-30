@@ -178,6 +178,7 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         local function ask()
           while true do
             local a, why = cells.feed(rec, mod('autopilot_survey').survey(rec), goal, h)
+            why = why and mod('words.init').say(why)
             if a or not (why and why:find("seeing what can be had here", 1, true)) or looks >= 200 then return a, why end
             looks = looks + 1
             storage.had_budget = nil
@@ -294,6 +295,7 @@ pub(super) async fn spare_maker(server: &Server) -> R<()> {
         local spare = s.find_entities_filtered{name = "stone-furnace", position = {1, 1}, radius = 0.5}[1]
         local function ask()
           local a, why = mod('cells').feed(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H)
+          why = why and mod('words.init').say(why)
           local taken, put_in = 0, 0
           for _, st in ipairs(a and a.args.steps or {}) do
             if st.item == "stone-brick" and st.action == "take" then taken = taken + st.count end
@@ -552,6 +554,29 @@ pub(super) async fn made_here(server: &Server) -> R<()> {
         f.get_item_production_statistics(s).clear()"#,
         ]
         .concat(),
+    )
+    .await
+}
+
+/// A goal whose fluid machines nobody can lay is refused, whichever of its recipes is first (one that began with an
+/// item's went ACTIVE and built nothing more), and a reason is said once, in a goal and in what keep-busy asks.
+pub(super) async fn no_pipes(server: &Server) -> R<()> {
+    case(
+        server,
+        "no_pipes",
+        r#"storage.goals, storage.milestones = {}, nil
+        for _, t in pairs(f.technologies) do t.enabled = true end f.research_all_technologies()
+        local g = G.add(rec, 'production-science-pack', 5, 'PLAYER')
+        local first for _, t in ipairs(g.tasks) do if t.kind == 'BUILD' then first = t break end end
+        assert(first.executor ~= 'fluid_stage' and first.executor ~= 'fluid_line', 'the first recipe is an item one: ' .. first.target)
+        local _, times = tostring(g.reason):gsub('at most 4 are linked', '')
+        assert(g.status == 'BLOCKED' and times == 1, g.status .. ': ' .. tostring(g.reason))
+        G.cancel(rec.id, g)
+        storage.milestones = {[0] = {skip = {['import:a'] = {cant = true, why = 'no packs: x'}, ['import:b'] = {cant = true, why = 'no packs: x'},
+          ['import:c'] = {cant = true, why = 'no packs: y'}}}}
+        local _, cant = mod('milestones').set_aside(0, {}, game.tick)
+        assert(#cant == 2, table.concat(cant, '; '))
+        storage.goals, storage.milestones = {}, nil"#,
     )
     .await
 }
