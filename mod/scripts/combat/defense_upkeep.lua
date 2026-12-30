@@ -383,7 +383,7 @@ end
 -- The turrets' lists (loading them, better ammo, a reload under attack), run by the steps kind, with their own end: no word to the model.
 jobs.kinds.upkeep = {
   start = jobs.kinds.steps.start, tick = jobs.kinds.steps.tick,
-  shows = "steps",
+  shows = "steps", was = {tag = "upkeep"},
   finished = function(rec, job)
     local d = rec.defense or {}
     rec.defense = d

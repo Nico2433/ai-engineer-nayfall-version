@@ -459,7 +459,7 @@ end
 -- Loading guns before a volley, and bringing one up.
 jobs.kinds.arty = {
   start = jobs.kinds.steps.start, tick = jobs.kinds.steps.tick,
-  shows = "steps",
+  shows = "steps", was = {tag = "arty"},
   finished = function(rec, job, ok, result)
     local n = 0
     for _, a in ipairs(M.artillery_of(rec.entity)) do n = n + ammo_count(a) end
@@ -497,7 +497,7 @@ jobs.kinds.arty = {
 -- A fortify round a gun with a volley waiting for it (M.start_volley): the turrets are up, or were not, and it starts with how that went.
 jobs.kinds.fortify_fire = {
   start = jobs.kinds.steps.start, tick = jobs.kinds.steps.tick,
-  shows = "steps",
+  shows = "steps", was = {tag = "fortify", holds = "then_fire"},
   finished = function(rec, job, ok)
     local fire = job.then_fire
     local r = ok and jobs.defense_result(rec, job) or {}

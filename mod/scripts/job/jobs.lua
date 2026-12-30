@@ -309,6 +309,18 @@ function M.start(rec, kind, args, whose, waiting)
   return {started = job.describe, replaced = replaced and replaced.describe, warning = job.warning}
 end
 
+-- A save from before holds as plain steps a list that now has a kind of its own: it takes the kind that says it `was` that list.
+function M.migrate_lists()
+  for _, id in ipairs(util.engineer_order()) do
+    for _, job in ipairs(chain.jobs(storage.engineers[id])) do
+      for name, kind in pairs(job.kind == "steps" and kinds or {}) do
+        local was = kind.was
+        if was and job.defense == was.tag and (not was.holds or job[was.holds]) then job.kind = name end
+      end
+    end
+  end
+end
+
 -- The arming under way, wherever it waits (nil: none): what an order waits behind.
 function M.arming(rec) return chain.find(rec, function(job) return job.defense == "arm" end) end
 -- Whether what it is at now is a clear: what goes up meanwhile is the clear's (combat/guards.placed).
