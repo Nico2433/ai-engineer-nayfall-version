@@ -15,7 +15,8 @@ const CHESTS: &str = "local r=storage.engineers[0] local e=r.entity local s=e.su
        local put=c.insert{name=i.name,count=left} if put==0 then break end left=left-put end end \
      rcon.print(#items..' kinds in '..#storage.holds.chests..' chests')";
 
-/// One pack: what it holds before, then plan, take, equip, what is spare, and the next plan.
+/// One pack: plan, take, equip, what is spare, and the next plan, which is empty. (Only a pack with no room for all of it goes again,
+/// for what equipping made room for: never for anything given back.)
 const ONE: &str = "local r=storage.engineers[0] local e=r.entity local K=mod('kit') local kind=KIND \
      while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end r.crafts=nil r.defense={kit_on=false} \
      for _,i in ipairs({'character_main','character_guns','character_ammo','character_armor','character_trash'}) do e.get_inventory(defines.inventory[i]).clear() end \
@@ -27,16 +28,20 @@ const ONE: &str = "local r=storage.engineers[0] local e=r.entity local K=mod('ki
      elseif kind=='othergun' then e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='shotgun'} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{name='shotgun-shell',count=20} \
      elseif kind=='best' then wear('power-armor-mk2') elseif kind=='worst' then wear('light-armor') \
      elseif kind=='laden' then for _,i in ipairs(storage.holds.items) do if prototypes.item[i.name].type~='armor' and main.count_empty_stacks()>20 then main.insert{name=i.name,count=i.n} end end end \
-     local plan=K.fetch_plan(r,nil,false) local taken={} \
+     local bad={} local taken={} local given={} local back=0 local n=0 local rounds=0 local plan=K.fetch_plan(r,nil,false) \
+     while plan[1] and rounds<4 do rounds=rounds+1 local now={} \
      for _,w in ipairs(plan) do local from for _,c in ipairs(storage.holds.chests) do if c.unit_number==w.unit then from=c end end \
-       if from then local got=from.remove_item{name=w.item,count=w.count} if got>0 then local put=main.insert{name=w.item,count=got} taken[w.item]=(taken[w.item] or 0)+put end end end \
+       if from then local got=from.remove_item{name=w.item,count=w.count} if got>0 then local put=main.insert{name=w.item,count=got} now[w.item]=true if not taken[w.item] then taken[w.item]=true n=n+1 end end end end \
      mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end r.crafts=nil \
-     local bad={} local spare=K.surplus(r,plan.feeds,plan.holds) local given={} \
-     for _,x in ipairs(spare) do given[x.item]=true if taken[x.item] then bad[#bad+1]='surplus names what was just taken: '..x.item..' x'..x.count end end \
-     for _,x in ipairs(K.hoard(r)) do given[x.item]=true if taken[x.item] then bad[#bad+1]='hoard names what was just taken: '..x.item..' x'..x.count end end \
-     for _,x in ipairs(K.hoard(r)) do local n=main.remove{name=x.item,count=x.count} local left=n for _,c in ipairs(storage.holds.chests) do if left>0 then left=left-c.insert{name=x.item,count=left} end end end \
-     for _,w in ipairs(K.fetch_plan(r,nil,false)) do bad[#bad+1]='the next plan asks for '..w.item..' x'..w.count..(given[w.item] and ', given back' or '') end \
-     local n=0 for _ in pairs(taken) do n=n+1 end rcon.print(kind..': took '..n..' kinds, gave back '..#spare..(bad[1] and ('\\nBAD '..table.concat(bad,'\\nBAD ')) or ''))";
+     local spare=K.surplus(r,plan.feeds,plan.holds) \
+     for _,x in ipairs(spare) do given[x.item]=true back=back+1 if now[x.item] then bad[#bad+1]='surplus names what was just taken: '..x.item..' x'..x.count end end \
+     local hoard=K.hoard(r) \
+     for _,x in ipairs(hoard) do given[x.item]=true if now[x.item] then bad[#bad+1]='hoard names what was just taken: '..x.item..' x'..x.count end end \
+     for _,x in ipairs(hoard) do local left=main.remove{name=x.item,count=x.count} for _,c in ipairs(storage.holds.chests) do if left>0 then left=left-c.insert{name=x.item,count=left} end end end \
+     local roomless=plan.no_room plan=K.fetch_plan(r,nil,false) \
+     for _,w in ipairs(plan) do if given[w.item] or not roomless then bad[#bad+1]='the next plan asks for '..w.item..' x'..w.count..(given[w.item] and ', given back' or '') end end end \
+     if plan[1] then bad[#bad+1]='still asking after '..rounds..' rounds' end \
+     rcon.print(kind..': took '..n..' kinds in '..rounds..' rounds, gave back '..back..(bad[1] and ('\\nBAD '..table.concat(bad,'\\nBAD ')) or ''))";
 
 pub(super) async fn scene(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;
