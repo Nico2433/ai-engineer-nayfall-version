@@ -104,7 +104,7 @@
 3 said production/group_read: a reason still in words (why-codes 2c)
 1 said production/mined_out: a reason still in words (why-codes 2c)
 1 said production/outpost_run: a reason still in words (why-codes 2c)
-7 said production/outpost_search: a reason still in words (why-codes 2c)
+6 said production/outpost_search: a reason still in words (why-codes 2c)
 5 said production/outpost_site: a reason still in words (why-codes 2c)
 6 said production/outside: a reason still in words (why-codes 2c)
 4 said production/salvage: a reason still in words (why-codes 2c)
