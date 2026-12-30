@@ -105,6 +105,26 @@ local function open_way(e, held, list)
   end
   return ahead(e, heading), heading
 end
+-- Whether no water lies between `a` and `b`.
+local function dry(surface, a, b)
+  for k = 3, util.distance(a, b), 3 do
+    local p = geometry.toward(a, b, k)
+    local tile = surface.get_tile(p.x, p.y)
+    if tile.valid and tile.collides_with("player") then return false end
+  end
+  return true
+end
+-- The point to go by from `a` to `b` round the one at `c`: `by`, or the one across from it where water keeps the body from `by`
+-- and from neither leg of that way.
+local function beside(surface, a, b, by, c)
+  local function free(p) return surface.find_non_colliding_position("character", p, 8, 0.5) end
+  local first = free(by)
+  if not (first and dry(surface, a, first)) then
+    local other = free{x = 2 * c.x - by.x, y = 2 * c.y - by.y}
+    if other and dry(surface, a, other) and dry(surface, other, b) then return other end
+  end
+  return first or by
+end
 local ROUNDS = 4 -- worms and guns gone round on one way
 -- The way to `at` round the worms and guns that reach the straight line: {where it stands, points to go by, `at`}; nil: none does.
 -- Inside one's reach there is no way round it: straight. `seen`: what one decision has read and worked out ({ways = {}}),
@@ -121,9 +141,9 @@ local function round(e, at, seen)
     local found
     for i = from, #legs - 1 do
       local a, b = legs[i], legs[i + 1]
-      local by = calm_round.way_round(e.surface, e.force, nil, a, b, seen.about)
+      local by, gun = calm_round.way_round(e.surface, e.force, nil, a, b, seen.about)
       if by then
-        table.insert(legs, i + 1, e.surface.find_non_colliding_position("character", by, 8, 0.5) or by)
+        table.insert(legs, i + 1, beside(e.surface, a, b, by, gun.position))
         found, from = true, i
         break
       end

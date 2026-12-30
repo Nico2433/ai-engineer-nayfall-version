@@ -1,4 +1,4 @@
-//! Where it flees (combat/defense_reaction.lua, `flee_to`): one answer, kept while it is good. `CASE=flee,fleeways,runheld,fleeworm`.
+//! Where it flees (combat/defense_reaction.lua, `flee_to`): one answer, kept while it is good. `CASE=flee,fleeways,runheld,fleeworm,fleewater,fleehome`.
 
 use super::*;
 
@@ -17,6 +17,12 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("fleeworm") {
         session.server(options(), past_worms).await?;
     }
+    if wanted("fleewater") {
+        session.server(options(), past_water).await?;
+    }
+    if wanted("fleehome") {
+        session.server(options(), home_past_worm).await?;
+    }
     Ok(())
 }
 
@@ -24,23 +30,62 @@ pub(super) async fn cases(session: &Session) -> R<()> {
 /// on the way barred the turrets, it turned away, the worm dropped out of sight and it turned back, until it died (10 of 10
 /// plays; this is one of them).
 async fn past_worms(server: &Server) -> R<()> {
-    let case = "defense/fleeworm";
+    worm_flight(
+        server,
+        "defense/fleeworm",
+        "r.auto.home={x=-400,y=0} \
+         for i=0,2 do local t=s.create_entity{name='gun-turret',position={80+3*i,0},force=e.force} t.insert{name='firearm-magazine',count=20} end \
+         for i=0,2 do s.create_entity{name='small-worm-turret',position=s.find_non_colliding_position('small-worm-turret',{45+1.5*i,6},8,0.25),force='enemy'} end ",
+        2,
+        83,
+    )
+    .await
+}
+
+/// The same with a lake over the point it would go by: round the worms' other side (it stood on the shore and was bitten dead).
+async fn past_water(server: &Server) -> R<()> {
+    worm_flight(
+        server,
+        "defense/fleewater",
+        "r.auto.home={x=-400,y=0} local wet={} for x=30,60 do for y=-45,-14 do wet[#wet+1]={name='water',position={x,y}} end end s.set_tiles(wet) \
+         for i=0,2 do local t=s.create_entity{name='gun-turret',position={110+3*i,0},force=e.force} t.insert{name='firearm-magazine',count=20} end \
+         s.create_entity{name='small-worm-turret',position={45,4},force='enemy'} ",
+        3,
+        113,
+    )
+    .await
+}
+
+/// No turrets, a worm on the way home: round it too (it ran straight through).
+async fn home_past_worm(server: &Server) -> R<()> {
+    worm_flight(
+        server,
+        "defense/fleehome",
+        "r.auto.home={x=140,y=0} s.create_entity{name='medium-worm-turret',position={45,4},force='enemy'} ",
+        1,
+        140,
+    )
+    .await
+}
+
+/// Bare at (0, 0), `biters` small ones behind it, in the world `setup` makes: it gets within 12 tiles of (`goal`, 0) alive.
+async fn worm_flight(server: &Server, case: &str, setup: &str, biters: u32, goal: i32) -> R<()> {
     let _feed = kitnext::world(server).await?;
     modl(server, &format!(
         "local r=storage.engineers[0] local e={E} local s=e.surface r.defense={{kit_on=false}} e.clear_items_inside() e.teleport({{0,0}}) \
-         r.auto=r.auto or {{}} r.auto.home={{x=-400,y=0}} e.force.chart(s,{{{{-100,-100}},{{160,100}}}}) \
-         for i=0,2 do local t=s.create_entity{{name='gun-turret',position={{80+3*i,0}},force=e.force}} t.insert{{name='firearm-magazine',count=20}} end \
-         for i=0,2 do s.create_entity{{name='small-worm-turret',position=s.find_non_colliding_position('small-worm-turret',{{45+1.5*i,6}},8,0.25),force='enemy'}} end \
-         for i=0,1 do local u=s.create_entity{{name='small-biter',position={{-12+1.5*i,0}},force='enemy'}} \
+         r.auto=r.auto or {{}} e.force.chart(s,{{{{-100,-100}},{{200,100}}}}) {setup}\
+         for i=0,{biters}-1 do local u=s.create_entity{{name='small-biter',position={{-12+1.5*i,0}},force='enemy'}} \
            u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_enemy}} end storage.ran={{near=999}} rcon.print(1)"
     ))
     .await?;
-    let look = "local e=storage.engineers[0].entity local p=storage.ran if e and e.valid then p.near=math.min(p.near,((e.position.x-83)^2+e.position.y^2)^0.5) end \
-        rcon.print(math.floor(p.near)..' '..tostring(e and e.valid or false)..' '..tostring(p.near<=12 or not (e and e.valid)))";
+    let look = format!(
+        "local e=storage.engineers[0].entity local p=storage.ran if e and e.valid then p.near=math.min(p.near,((e.position.x-{goal})^2+e.position.y^2)^0.5) end \
+        rcon.print(math.floor(p.near)..' '..tostring(e and e.valid or false)..' '..tostring(p.near<=12 or not (e and e.valid)))"
+    );
     let mut got = String::new();
     server
-        .until("it gets to its turrets or dies", 60.0, async || {
-            got = modl(server, look).await?.trim().to_string();
+        .until("it gets there or dies", 60.0, async || {
+            got = modl(server, &look).await?.trim().to_string();
             Ok(got.ends_with("true").then_some(()))
         })
         .await?;
@@ -53,7 +98,7 @@ async fn past_worms(server: &Server) -> R<()> {
     check!(
         case,
         near <= 12.0 && got.split(' ').nth(1) == Some("true"),
-        "nearest it got to its turrets, alive: {got}"
+        "nearest it got to where it ran, alive: {got}"
     );
     Ok(())
 }

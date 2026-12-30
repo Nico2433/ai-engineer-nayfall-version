@@ -100,6 +100,21 @@ local function behind(e, job, turret, list, now)
   return b.at
 end
 local LOOK_AGAIN = 24 -- tiles run before the way round is looked at again
+-- The point to go by on the way to `at` (`place`: the turret's number, or "home"), round the worms and guns there, or nil: looked at
+-- when the place is chosen, at the point gone by and every LOOK_AGAIN tiles. A point it makes no headway to for half a second, with
+-- water or a cliff before it, is given up: straight there. `seen`: the decision's (flight.of), if it has one.
+local function via(e, job, place, at, now, seen)
+  local r, p = job.round, e.position
+  if not r or r.turret ~= place or r.by and util.distance(p, r.by) <= 4 or util.distance(p, r.from) > LOOK_AGAIN then
+    r = {turret = place, from = {x = p.x, y = p.y}, by = flight.by(e, at, seen)}
+    job.round = r
+  end
+  if r.by and (not r.seen or now - r.seen.tick >= 30) then
+    if r.seen and util.distance(p, r.seen) < 1 then r.by = nil end
+    r.seen = {x = p.x, y = p.y, tick = now}
+  end
+  return r.by
+end
 -- The point to flee to and what it is, `list` the attackers about; `job` keeps what was chosen (`refuge`) and given up (`spent`).
 local function flee_to(rec, job, list, now)
   local e = rec.entity
@@ -123,17 +138,16 @@ local function flee_to(rec, job, list, now)
     return at, where, near or 6
   end
   if to.kind == "turrets" then
-    -- (Round the worms and guns on the way: looked at when the turrets are chosen, at the point gone by and every LOOK_AGAIN tiles.)
-    local r = job.round
-    if not r or r.turret ~= to.turret.unit_number or r.by and util.distance(e.position, r.by) <= 4 or util.distance(e.position, r.from) > LOOK_AGAIN then
-      r = {turret = to.turret.unit_number, from = {x = e.position.x, y = e.position.y}, by = flight.by(e, to.turret.position, to.seen)}
-      job.round = r
-    end
-    if r.by then return toward(r.by, "its loaded turrets", 3.5) end
+    local by = via(e, job, to.turret.unit_number, to.turret.position, now, to.seen)
+    if by then return toward(by, "its loaded turrets", 3.5) end
     local spot = behind(e, job, to.turret, list, now)
     return toward(spot or to.at, "its loaded turrets", spot and 1 or 3.5)
   end
-  if to.kind == "home" then return toward(to.at, "home") end
+  if to.kind == "home" then
+    local by = via(e, job, "home", to.at, now)
+    if by then return toward(by, "home", 3.5) end
+    return toward(to.at, "home")
+  end
   job.away = to.heading
   return toward(to.at, "away from them")
 end
