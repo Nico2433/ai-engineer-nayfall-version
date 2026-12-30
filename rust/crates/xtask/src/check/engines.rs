@@ -61,7 +61,7 @@ pub(super) const ROWS: &[Row] = &[
     ("steps", r"\bmotion\.(?:step|along)\(", "motion.step(rec,d)", "job/jobs_walking job/shut_in combat/clear_* combat/defense_reaction crew/engineer_body", "a walk is asked of job/jobs_walking (engineer.halt stops): only a fight or a box it can't path out of steps by itself"),
     ("shooting", r"\.shooting_state=[^=]", "e.shooting_state={state=s}", "crew/engineer_reflex", "the trigger has one writer: ask engineer.aim"),
     ("gun-in-hand", r"\.selected_gun_index=[^=]", "e.selected_gun_index=i", "crew/engineer_reflex", "the gun in hand has one writer: ask engineer.aim"),
-    ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/kit*", "what is loaded in a gun is the kit's: a fight tells it what it holds (kit.hold)"),
+    ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/wear", "what is loaded in a gun has one hand: a fight tells it what it holds (kit.hold)"),
     ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
     ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
     // Which fuel a burner is given: FEED's. What a plan counts on and a vehicle's own choice are counted.

@@ -60,7 +60,7 @@ const LAST: &[(&str, &str)] = &[
     ("mining", "crew/engineer_body.mine"),
     ("gun-in-hand", "crew/engineer_reflex.aim"),
     ("shooting", "crew/engineer_reflex.aim"),
-    ("gun-slot", "combat/kit_roles.hold"),
+    ("gun-slot", "combat/wear.hold"),
     ("gear-table", "combat/gear.roles"),
     ("feed-table", "job/feed.may"),
     ("turret-ammo", "combat/defense_upkeep.load_turret"),

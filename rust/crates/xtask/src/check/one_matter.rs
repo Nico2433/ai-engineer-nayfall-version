@@ -109,7 +109,7 @@ mod tests {
         }
         for file in [
             "job/jobs_walking",
-            "combat/kit_stock",
+            "combat/wear",
             "crew/engineer_body",
             "knowledge/parts",
         ] {
