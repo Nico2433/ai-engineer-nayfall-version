@@ -375,7 +375,7 @@ local SQUARE, MOVED, STOOD = 64, 30, 600
 local MOVING = {"unit", "spider-unit", "segmented-unit", "character"}
 local STANDING = {"turret", "unit-spawner", "ammo-turret", "electric-turret", "fluid-turret", "artillery-turret"}
 function M.somebody(surface, force)
-  local head, seen, hostile = surface.index .. "," .. force.index .. ",", {}, nil
+  local head, seen, hostile = surface.index .. "|" .. force.index .. "|", {}, nil
   local function there(cx, cy, types)
     hostile = hostile or M.forces(force)
     return #hostile > 0 and surface.count_entities_filtered{area = {{cx * SQUARE, cy * SQUARE}, {(cx + 1) * SQUARE, (cy + 1) * SQUARE}},

@@ -49,7 +49,8 @@ local reaching -- the kinds that reach anywhere, by class, the farthest first
 local KEPT = {guns = 600, units = 30, sight = 30}
 local read_far
 local function far(force, class, least)
-  return enemies.kept(force.index .. "," .. class .. "," .. least, KEPT[class], function() return read_far(force, class, least) end)
+  -- (Of no surface: 0.)
+  return enemies.kept("0|" .. force.index .. "|" .. class .. "," .. least, KEPT[class], function() return read_far(force, class, least) end)
 end
 
 function read_far(force, class, least)
