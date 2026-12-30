@@ -174,6 +174,18 @@ const SCENES: &[Scene] = &[
             "said:find('I fetch the normal quality only',1,true)==nil",
         ],
     },
+    // (A thrown capsule of another quality only: the one chosen is the one that leaves the pack.)
+    Scene {
+        name: "an uncommon grenade is thrown",
+        on: false,
+        setup: "for i=0,4 do local u=s.create_entity{name='medium-biter',position={e.position.x+13+(i%3),e.position.y+(i%2)-1},force='enemy'} u.disabled_by_script=true end",
+        act: "local C=mod('capsule') local was=C.auto C.auto=false e.clear_items_inside() e.insert{name='grenade',count=5,quality='uncommon'} local u=s.find_entities_filtered{type='unit'} local c,why=C.choose(rec,u) T.ok=tostring(c and C.throw(rec,c))..' '..tostring(why) C.auto=was for _,x in pairs(u) do x.destroy() end",
+        meanwhile: "",
+        want: &[
+            "T.ok=='true nil'",
+            "e.get_item_count({name='grenade',quality='uncommon'})==4",
+        ],
+    },
     // (The supplies' own takes: a mend, shells, a vehicle's fuel.)
     Scene {
         name: "a vehicle's fuel of another quality that falls short is asked again",

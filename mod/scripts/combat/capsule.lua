@@ -331,7 +331,12 @@ end
 -- so the range is checked on this tick and the cooldown is the mod's.
 function M.throw(rec, choice)
   local e, cap = rec.entity, choice.cap
-  local stack = e.get_main_inventory().find_item_stack(cap.name)
+  local main = e.get_main_inventory()
+  -- (A name alone finds the normal quality only, and `carrying` lists every quality.)
+  local stack = main.find_item_stack(cap.name)
+  for _, held in ipairs(stack and {} or main.get_contents()) do
+    if held.name == cap.name then stack = main.find_item_stack{name = held.name, quality = held.quality} break end
+  end
   if not stack or util.distance(e.position, choice.point) > cap.range + 0.01 then return false end
   local ok, used = pcall(function() return stack.use_capsule(e, choice.point) end)
   if not (ok and used) then return false end
