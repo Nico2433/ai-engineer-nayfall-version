@@ -127,6 +127,14 @@ local function round(e, at)
   end
   return #legs > 2 and legs or nil
 end
+-- How long the way to `at` is: round what stands on it, else straight.
+local function length(e, at)
+  local legs = round(e, at)
+  if not legs then return util.distance(e.position, at) end
+  local sum = 0
+  for i = 2, #legs do sum = sum + util.distance(legs[i - 1], legs[i]) end
+  return sum
+end
 -- The first point to go by on the way round to `at`, or nil.
 function M.by(e, at)
   local legs = round(e, at)
@@ -163,7 +171,8 @@ local function search(e, left, gone, all, slow)
     for i, t in ipairs(arms.defenders(e.surface, e.force, e.position, within)) do
       local d = util.distance(e.position, t.position)
       if (d <= BESIDE and not left or not gone[t.unit_number]) and not barred(e, left, t, all, way) then
-        may[#may + 1] = {t = t, d = d, i = i}
+        -- (Nearest by the way there: round a worm it is longer than it looks, and what chases has that much longer.)
+        may[#may + 1] = {t = t, d = #all > #all.walkers and length(e, t.position) or d, i = i}
       end
     end
     table.sort(may, function(a, b) return a.d < b.d or a.d == b.d and a.i < b.i end)
