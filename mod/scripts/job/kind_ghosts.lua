@@ -122,24 +122,23 @@ local function ghost_result(job, left)
   table.sort(built, function(a, b) return a.name < b.name end)
   local robots, others, removed = listed(job.by_robots), listed(job.by_others), listed(job.removed)
   local said = {}
-  if job.to_robots then
-    said[#said + 1] = "Left " .. job.to_robots .. " ghosts to the construction robots" ..
-      (job.robots_make and ": the base makes what those take into their network." or " now that they cover them (in range, powered and stocked with what they take).")
-  end
+  local function note(reason) said[#said + 1] = words.say(reason) end
+  if job.to_robots then note({code = "ghosts_to_robots", n = job.to_robots, make = job.robots_make}) end
   local cold = job.cold
   if cold then
-    said[#said + 1] = cold.name .. " at " .. geometry.short_text(cold.position) .. (cold.n > 1 and (" and " .. (cold.n - 1) .. " more") or "") ..
-      ": " .. site.cold_note(game.surfaces[cold.surface], cold.position) .. "."
+    note({code = "ghosts_cold", name = cold.name, at = geometry.short_text(cold.position), more = cold.n - 1,
+      note = site.cold_note(game.surfaces[cold.surface], cold.position)})
   end
-  if #robots > 0 then said[#said + 1] = "Construction robots built the ones under built_by_robots before the engineer got there." end
-  if job.lacks and #job.skipped > 0 then said[#said + 1] = "No drills were built for it: " .. job.lacks .. ". Tell your owner what is missing and ask where to take it from." end
-  if #others > 0 then said[#said + 1] = "Somebody else built the ones under built_by_others before the engineer got there." end
-  if #removed > 0 then said[#said + 1] = "The ghosts of those under removed_before were taken away before the engineer got there: they aren't built." end
+  if #robots > 0 then note({code = "ghosts_by_robots"}) end
+  if job.lacks and #job.skipped > 0 then note({code = "ghosts_no_drills", lacks = job.lacks}) end
+  if #others > 0 then note({code = "ghosts_by_others"}) end
+  if #removed > 0 then note({code = "ghosts_removed"}) end
   local by = {}
   for _, s in ipairs(job.skipped) do
-    local k = s.name .. "\0" .. s.why
+    local why = words.say(s.why)
+    local k = s.name .. "\0" .. why
     if not by[k] then
-      by[k] = {name = s.name, count = 0, why = s.why}
+      by[k] = {name = s.name, count = 0, why = why}
       skipped[#skipped + 1] = by[k]
     end
     by[k].count = by[k].count + 1
@@ -153,7 +152,7 @@ local function ghost_result(job, left)
   return {warning = job.warning, robots_lack = job.robots_lack, built = #built > 0 and built or nil, skipped = #skipped > 0 and skipped or nil,
     items_not_delivered = #waiting > 0 and waiting or nil,
     note = (function()
-      if #waiting > 0 then said[#said + 1] = "The blueprint also asks for items (modules, fuel) in the buildings listed under items_not_delivered: insert them" end
+      if #waiting > 0 then note({code = "ghosts_want_items"}) end
       return #said > 0 and table.concat(said, " ") or nil
     end)(),
     left = left, stopped = left and ("Stopped after " .. math.floor(GHOST_JOB_TICKS / 3600) .. " minutes; " .. left .. " ghosts left: call " ..
@@ -244,7 +243,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
   if #starter > 0 then
     local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
     if keep then order.only, order.blueprint, order.goal = keep.only, keep.blueprint, keep.goal end
-    local why = "for " .. what .. " you lack " .. jobs_making.lacking(rec, starter) .. jobs_making.BY_HAND
+    local why = words.say({code = "ghosts_lack", what = what, lacking = jobs_making.lacking(rec, starter), by_hand = jobs_making.BY_HAND})
     if none then return why, first end
     wait_for_drills(rec, why, starter, {kind = "ghosts", args = order})
   end
@@ -445,7 +444,7 @@ local kind_ghosts = {
       for name, n in pairs(job.built) do up[#up + 1] = n .. " " .. name end
       table.sort(up)
       for i = job.index, #job.todo do if job.todo[i].ghost.valid then left = left + 1 end end
-      util.fail((type(why) == "table" and why.message or tostring(why)) .. ". Built: " .. (up[1] and table.concat(up, ", ") or "nothing") ..
+      util.fail(util.words(why) .. ". Built: " .. (up[1] and table.concat(up, ", ") or "nothing") ..
         "; " .. left .. (left == 1 and " ghost" or " ghosts") .. " left: call build_ghosts again for them", util.walk_no(why))
     end
     if job.retry_at and game.tick < job.retry_at then return nil end
@@ -664,7 +663,7 @@ local kind_ghosts = {
         local ore = action.args.name
         local allowed = HAND_MAX - (job.mined[ore] or 0)
         if allowed <= 0 then
-          action, waiting = nil, "waiting for drills to make " .. ore .. " (no more than " .. HAND_MAX .. " by hand)"
+          action, waiting = nil, words.say({code = "ghosts_wait_drills", ore = ore, max = HAND_MAX})
         else
           action.args.count = math.min(action.args.count or allowed, allowed)
           job.mined[ore] = (job.mined[ore] or 0) + action.args.count

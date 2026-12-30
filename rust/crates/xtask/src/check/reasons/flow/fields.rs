@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 /// The fields that hold a reason and are read somewhere else, written by hand: (holder, key); `*` for a field followed
 /// wherever it is. A write of a reason into any other field is a problem: listed here, its reads are followed.
-pub(super) const HELD: [(&str, &str); 33] = [
+pub(super) const HELD: [(&str, &str); 34] = [
     ("fuel_cycle", "text"),
     ("fuel_wait", "text"),
     ("waiting", "text"),
@@ -22,6 +22,7 @@ pub(super) const HELD: [(&str, &str); 33] = [
     ("info", "partial"),
     ("search", "last"),
     ("short", "stopped"),
+    ("w", "short"),
     ("t", "detail"),
     ("p", "gone"),
     ("a", "no"),

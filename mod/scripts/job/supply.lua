@@ -10,6 +10,7 @@
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local put_away = require("scripts.core.put_away")
+local left_pack = require("scripts.crew.left_pack")
 local shared = require("scripts.job.jobs_shared")
 local containers = require("scripts.core.containers")
 local goals_ledger = require("scripts.knowledge.goals_ledger")
@@ -169,7 +170,8 @@ function P.gear_has(rec)
   local row, spare = decide.row("gear"), chest_spare.counter(rec)
   return function(c, name)
     local n = c.get_item_count({name = name, quality = "normal"})
-    if n <= 0 or base_supply.kit(rec, c) then return n end
+    if n <= 0 then return n end
+    if base_supply.kit(rec, c) then return math.max(0, n - left_pack.others(rec, c, name)) end
     if row.put_away == "left" and put_away.holds(rec, c, name) then return 0 end
     return row.keeps == "left" and math.max(math.min(n, spare(c, name, true, true, "normal")), 0) or n
   end

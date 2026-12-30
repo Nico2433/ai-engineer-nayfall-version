@@ -50,7 +50,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         server,
         "a mix that covers half",
         "pack(rec,AM2) give(rec,chest{['steel-plate']=1,['iron-plate']=40,['stone-furnace']=1,coal=20}) local first=takes(ask(rec)) e.insert{name='steel-plate',count=1} e.insert{name='iron-plate',count=5} local c=s.find_entity('iron-chest',{20.5,40.5}) c.remove_item{name='steel-plate',count=1} c.remove_item{name='iron-plate',count=5} rcon.print(helpers.table_to_json({first=first,then_=takes(ask(rec))}))",
-        json!({"first": "iron-plate=5,steel-plate=1", "then_": "coal=5,stone-furnace=1"}),
+        json!({"first": "iron-plate=5,steel-plate=1", "then_": "coal=1,stone-furnace=1"}),
     )
     .await?;
     // What the pack can make is made: no walk to a chest for the gears it has the plates for.

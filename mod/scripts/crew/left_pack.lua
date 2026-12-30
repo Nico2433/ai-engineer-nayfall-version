@@ -31,6 +31,22 @@ function M.taken(rec, chest, item, count)
   end
 end
 
+-- How many of `item` in `chest` other engineers left there to get back: kept for them, wherever they are by now.
+function M.others(rec, chest, item)
+  local n = 0
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    if other ~= rec then
+      for _, at in ipairs(by_planet.everywhere(other, "pack_left")) do
+        for _, c in ipairs(at.pack_left.chests) do
+          if c.chest == chest then n = n + (c.items[item] or 0) end
+        end
+      end
+    end
+  end
+  return n
+end
+
 -- What is still there of it on the surface it stands on, as chests that hold only that: with what a chest is asked by the planners of a
 -- fetch (memory.take_order, containers.take_from, kit.fetch_plan). Never stored. A chest swapped for another in its place is found again;
 -- what somebody took out is written off.

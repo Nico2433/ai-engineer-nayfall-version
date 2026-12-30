@@ -29,17 +29,13 @@ function P.from_base(rec, list, raw, own, by)
   for _, want in ipairs(order) do
     if not main or main.get_insertable_count({name = want[1], quality = "normal"}) > 0 then
       -- (What an order put away is left there by its own works.)
-      local kept = {}
-      for unit, at in pairs(not by and rec.put_away or {}) do
-        if at.chest.valid and put_away.holds(rec, at.chest, want[1]) then kept[unit] = true end
-      end
-      local src, scanning = M.base.find(rec, want[1], "normal", want[2], kept)
+      local src, scanning = M.base.find(rec, want[1], "normal", want[2], not by and put_away.units(rec, want[1]) or nil)
       if scanning then return nil, "looking through the base for " .. order[1][1] end
       if src then
         -- (`all`: the whole of it, for one that goes round several sources in one errand.)
         -- (A line's few coal a stop: along the belt in one go.)
         local along = src.kind == "line"
-        return {kind = "supply", args = {item = want[1], count = along and want[2] or math.min(want[2], src.avail), trips = not along and 1 or nil, all = want[2],
+        return {kind = "supply", args = {item = want[1], count = along and want[2] or math.min(want[2], src.avail), trips = not along and 1 or nil, all = want[2], by = by,
             from = not along and {x = src.entity.position.x, y = src.entity.position.y, unit = src.unit} or nil},
           describe = "taking " .. want[1] .. " from the base"}
       end

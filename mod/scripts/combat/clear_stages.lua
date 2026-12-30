@@ -23,6 +23,7 @@ local volley = require("scripts.combat.defense_volley")
 local gunproto = require("scripts.core.gun_proto")
 local clear_shared = require("scripts.combat.clear_shared")
 local handcraft = require("scripts.core.handcraft")
+local obtain = require("scripts.job.obtain")
 local choose = clear_estimate.choose
 local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
@@ -166,7 +167,16 @@ function stages.pick(rec, job)
   elseif plan.method == "spidertron" then next_stage(job, "board")
   elseif plan.method == "vehicle" then next_stage(job, "drive")
   elseif plan.method == "on foot" then next_stage(job, "advance")
-  elseif plan.method == "siege" then next_stage(job, "siege_prepare")
+  elseif plan.method == "siege" then
+    if plan.support_note and not job.support_told then
+      job.support_told = true
+      util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = plan.support_note})
+    end
+    if plan.support and plan.support.fetch then
+      job.support_fetched, job.fetching = true, plan.support.fetch
+      job.judged_from = {x = rec.entity.position.x, y = rec.entity.position.y} -- (the side it was judged from)
+      next_stage(job, "siege_fetch")
+    else next_stage(job, "siege_prepare") end
   elseif plan.method == "atomic" then next_stage(job, "atomic_go")
   else next_stage(job, "prepare") end
 end
@@ -277,6 +287,28 @@ local function hurt(rec, job)
   job.to_turrets = arms.defenders(e.surface, e.force, job.safe, 12, 1)[1] ~= nil or nil
   next_stage(job, "flee")
   return true
+end
+-- The support turrets and their rounds are fetched before the siege (clear_support named them), then the siege goes on as it was
+-- planned: the fight isn't judged afresh, from wherever the trip ended. Chased, a chest emptied or the setting off: it goes on with
+-- what it has (bitten: hurt's to say, as anywhere). What it took is noted as lent (kit_lent gives it back).
+local function fetch_over(job)
+  if job.obtain and job.obtain.current then jobs.release(job.obtain.current) end
+  job.obtain, job.fetching = nil, nil
+end
+function stages.siege_fetch(rec, job)
+  if hurt(rec, job) then return fetch_over(job) end
+  if defense.kit.chased(rec) then
+    fetch_over(job)
+    return next_stage(job, "siege_prepare")
+  end
+  if job.obtain and not obtain.tick(rec, job) then return end
+  local want = job.fetching and table.remove(job.fetching, 1)
+  if not want then
+    fetch_over(job)
+    return next_stage(job, "siege_prepare")
+  end
+  defense.kit.lend(rec, want.item, want.count, want.chest)
+  obtain.start(rec, job, {item = want.item, need = want.count, row = "gear"})
 end
 function stages.flee(rec, job)
   engineer.running(rec, job, job.to_turrets and job.safe or nil)

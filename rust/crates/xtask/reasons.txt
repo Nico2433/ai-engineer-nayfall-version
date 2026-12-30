@@ -3,19 +3,12 @@
 # Two more of obtain's sentence readers are under names the row doesn't know: job/base_supply_hand's NOT_GIVEN prefix
 # (with its `prep`) and job/kind_ghosts' "collecting " (with its `ghosts`).
 # A why that begins "stays:" is closed: it is counted by form, and says why it is no work to do.
-1 either job/kind_ghosts: words of a caught error, to words/ with job (2d)
 1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
-2 read auto/autopilot: a sentence read to decide: why-codes 1a
-1 read auto/autopilot_acquire: obtain's: unmade.text, mended with its `getting`
-1 read auto/autopilot_decide: obtain's: unmade.text, mended with its `getting`
 1 read production/block_parts: held: reads why.needs when acquire's reasons are codes
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 9 said auto/autopilot_acquire: held by getting: codes with obtain's last
 1 said auto/autopilot_from_base: moved out of autopilot_acquire with its line: a code in words/ with obtain's sentences
-3 said auto/autopilot_actions: sentences returned, to words/ with its folder (why-codes 2b)
 1 said auto/autopilot_core: stays: what a set-aside job says, only told
-14 said auto/autopilot_hand: held: its reasons reach autopilot_acquire, converted once getting is joined
-3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
 34 said combat/clear_estimate: held by another lane
 5 said combat/clear_job: held by another lane
 4 said combat/clear_siege: held by another lane
@@ -24,12 +17,10 @@
 2 said combat/clear_walk: held by another lane
 2 said job/base_supply_hand: held: may_take's sentences and their code map (M.code) are converted as one set
 1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody
-2 said job/jobs_ghost_rules: held by getting: kind_ghosts joins it into a key
 1 said job/jobs_policy: stays: a label (who it is), beside the code
 4 said job/jobs_walking: held by way (its next piece turns them to codes)
 1 said job/kind_deconstruct: stays: reply field (the skipped list of the answer), read by nobody
 1 said job/kind_fetch_craft: stays: a note of the answer and a thrown message
-9 said job/kind_ghosts: held by getting
 2 said job/kind_mine: stays: a note of the answer and a thrown message, read by nobody
 1 said job/kind_pickup: stays: a thrown message
 1 said job/kind_place: stays: a note of the answer

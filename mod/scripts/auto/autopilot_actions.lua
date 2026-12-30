@@ -171,7 +171,7 @@ end
 local function from_stock(rec, name, count, dig)
   if not (rec and prototypes.item[name]) then return nil end
   local src, told = supply.find(rec, name, "normal", count, {row = "far"})
-  if src == "scanning" then return nil, "looking through the base for " .. name end
+  if src == "scanning" then return nil, {code = "base_unread", item = name} end
   if told and base_supply.tell_due(rec, name) then tell(rec, told) end
   if not src or dig and src.tier == 4 and sooner_dug(rec, src, name, count, dig.home) then return nil end
   if src.own then
@@ -193,7 +193,7 @@ local function mine(name, count, describe, home)
   if stored or looking then return stored, looking end
   local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
   if wait and game.tick < wait.till then
-    return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
+    return nil, {code = "growing_wait", what = wait.what, secs = math.ceil((wait.till - game.tick) / 60)}
   end
   if wait then rec.auto.grow_wait[name] = nil end
   -- (Nothing near home gives it: the job would fail at once, the same way every time, so it isn't made at all.)
@@ -247,7 +247,7 @@ local function get_coal(rec, w, amount, item)
     end
     if running then
       if got > 0 then return round(rec, todo, "collecting " .. item .. " from the loops", {collects = true}) end
-      return nil, "waiting for the " .. item .. " loops"
+      return nil, {code = "loops_wait", item = item}
     end
   end
   -- (A belt line's fuel feeder, for its own burners, before mining by hand.)

@@ -305,7 +305,7 @@ local function run(eid, rec, keep_busy)
   local action, why = util.during(M, "deciding", rec, decide, rec, w, keep_busy)
   if not action then
     local said = why and words.say(why)
-    if said and not said:find("%d") then note(rec, said) end
+    if said and not classes.counts(why) then note(rec, said) end
     s.status = said
     M.back_off(rec, why)
     return
@@ -714,8 +714,7 @@ function M.starter(rec, w)
   end
   if big and burn == "coal" then wanted[#wanted + 1] = {kind = "loop", ore = "coal", target = 2, label = "coal loop"} end
   for _, goal in ipairs(later) do wanted[#wanted + 1] = goal end
-  local function give_up(why)
-    why = words.say(why)
+  local function give_up(reason)
     -- (No drills: the next source, or what to ask for: supply says, as before they were ordered.)
     local lacks, other = {}, true
     for _, o in ipairs(st.ores) do
@@ -724,7 +723,8 @@ function M.starter(rec, w)
         other = other and (how == "fetch" or how == "wait")
         local there = how ~= "ask" and jobs.not_taken(rec, o.item, o.need)
         lacks[#lacks + 1] = "it is missing " .. o.need .. " more " .. o.item .. (ask and how == "ask" and (": " .. ask) or there and (" (" .. there .. ")") or "")
-        why = why:gsub("fully on " .. o.ore:gsub("%p", "%%%0"), "for a drill")
+        -- (A drill was asked for: that there is no spot is said of it, not of the ore.)
+        if reason.code == "no_free_spot" and reason.ore == o.ore then reason.for_drill = true end
       else
         other = false
       end
@@ -734,6 +734,7 @@ function M.starter(rec, w)
       M.start_order(rec, st)
       return nil, {code = "order_started", order = st.order.kind}
     end
+    local why = words.say(reason)
     if #lacks > 0 then why = words.say({code = "drills_lack", lacks = lacks, last = why}) end
     tell(rec, "Couldn't build the drills for your " .. st.order.kind .. ": " .. why .. ".")
     M.order_failed(rec, st, #lacks > 0 and why or words.say({code = "drills_first", last = why}))

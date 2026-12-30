@@ -1,5 +1,6 @@
 -- What keep-busy does with a free engineer: goal_work and autonomous (goals' next job, science kept going), decide (the order of everything), and the held order's refuelling trip (cut_for_fuel, fuel_order).
 
+local classes = require("scripts.words.classes")
 local locate = require("scripts.core.where")
 local research_own = require("scripts.production.research_own")
 local words = require("scripts.words.init")
@@ -101,7 +102,7 @@ local function goal_work(rec, w, origin, keep_busy)
       -- (With a plan, what is asked is what still has to go up of it, as when it is taken up again: goals.take_again.)
       local bill = unmade and unmade.tick == game.tick and unmade.bill and (goals.parts_left(rec, goal) or unmade.bill)
       if bill and goal.status == "ACTIVE" and not stands(goal)
-          and waiting and words.say(waiting):find(unmade.text, 1, true)
+          and waiting and classes.mentions(waiting, unmade.text)
           and not goals.can_have(rec, bill, H.gathers, M.search_center(rec)) then
         goals.block_bill(rec, goal, waiting, bill)
       end

@@ -1,11 +1,12 @@
 -- What a source chest has to spare of an item for a build: not what a machine fed from it needs (given chests), nor what another
--- engineer is on its way to take. Read from the world and the other engineers' jobs each time: nothing is kept.
+-- engineer left there to get back or is on its way to take. Read from the world, the others' records and jobs each time: nothing is kept.
 local containers = require("scripts.core.containers")
 local util = require("scripts.core.util")
 local group = require("scripts.core.group")
 local core_proto = require("scripts.core.proto")
 local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
+local left_pack = require("scripts.crew.left_pack")
 
 local M = {}
 
@@ -106,7 +107,7 @@ function M.counter(rec, feeds)
       fed[unit] = fed[unit] or fed_by(chest)
       if kept(fed[unit], item, part, feeds) then return 0 end
     end
-    return math.max(0, n - promised(rec, chest, item))
+    return math.max(0, n - promised(rec, chest, item) - left_pack.others(rec, chest, item))
   end
 end
 

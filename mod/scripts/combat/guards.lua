@@ -547,6 +547,7 @@ function M.short(rec, p, what)
   p.short = game.tick
   if p.short_told or not awaits_first(rec, p) then return end
   p.short_told = true
+  what = words.say(what) -- (a reason or its sentence)
   news.tell(rec, "The turrets for " .. at(p) .. " wait for materials (" .. what:gsub("^turrets: ", "") .. "): I don't hold building back for them till they are to hand.")
 end
 function M.supplied(p) p.short, p.short_told, p.dry, p.dry_told = nil, nil, nil, nil end

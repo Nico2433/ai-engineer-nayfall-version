@@ -1,5 +1,6 @@
 -- Getting what a step needs: craft, queue the crafting, and get_items (held, made by hand, mined, taken from chests).
 
+local classes = require("scripts.words.classes")
 local util = require("scripts.core.util")
 local words = require("scripts.words.init")
 local facade = require("scripts.job.jobs_shared").facade
@@ -133,7 +134,11 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   end
   -- (This world's fuel: coal where the map makes it.)
   local fuel_item = goals.work_fuel(e, 5)
-  if e.get_item_count(fuel_item) < 5 then
+  -- (What this batch burns.)
+  local smelt = prototypes.recipe[plate]
+  local batch = math.min(wanted, 50)
+  local lit = smelt and feed.batch(prototypes.entity[FURNACE], smelt, math.ceil(batch / smelt.ingredients[1].amount), fuel_item) or util.PRIME_FUEL
+  if e.get_item_count(fuel_item) < lit then
     if fuel_item == "coal" then return get_coal(rec, w, 15) end
     local action, why = M.obtain(rec, w, fuel_item, 15)
     return action, why or ("needs " .. fuel_item .. " to smelt " .. plate)
@@ -143,7 +148,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     if f.valid and f.get_output_inventory().is_empty() and not smelter.holding(f) then
       local x, y = f.position.x, f.position.y
       local steps = {
-        {action = "insert", item = fuel_item, count = 5, x = x, y = y},
+        {action = "insert", item = fuel_item, count = lit, x = x, y = y},
         {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
       }
       local out = feed.fuel_out(f, fuel_item)
@@ -156,7 +161,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   local x, y = p.x, p.y + 2
   return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, spot = p, args = {steps = {
     {action = "place", item = FURNACE, x = x, y = y},
-    {action = "insert", item = fuel_item, count = 5, x = x, y = y},
+    {action = "insert", item = fuel_item, count = lit, x = x, y = y},
     {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
   }}}
 end
@@ -608,7 +613,7 @@ local function get_items(rec, w, list, label, opts)
     todo[#todo + 1] = visit
   end
   if #todo > 0 then
-    local job, left = round(rec, todo, "taking what's needed from its chests and buildings")
+    local job, left = round(rec, todo, "taking what's needed from its chests and buildings", {collects = true})
     if not job then return nil, left and (label .. ": " .. left), true end
     job.describe = label .. ": " .. job.describe
     return job, nil, true
@@ -639,12 +644,13 @@ local function get_items(rec, w, list, label, opts)
     why = why and words.say(why) -- (joined to words below, until this file's reasons are codes)
     if action then action.describe = label .. ": " .. action.describe end
     local unmade = rec.unmade
-    if why and unmade and unmade.tick == game.tick and why:find(unmade.text, 1, true) then
+    if why and unmade and unmade.tick == game.tick and classes.mentions(why, unmade.text) then
       unmade.bill = {}
       for _, item in ipairs(list) do unmade.bill[item[1]] = (unmade.bill[item[1]] or 0) + item[2] end
     end
     -- (No way to it, not a wait.)
     local starved = rec.starved
+    why = why and words.say(why) -- (joined to words below, until this file's reasons are codes)
     if why and (unmade and unmade.tick == game.tick or starved and starved.tick == game.tick) then why = why .. left_there(rec, list) end
     return action, why and (label .. ": " .. why) or nil, true, wait_code
   end

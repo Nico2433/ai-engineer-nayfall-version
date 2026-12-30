@@ -126,8 +126,7 @@ local function find_spot(rec, w, goal)
     end
     if not ore then
       local kept = next(rec.rests or {}) and jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE))
-      return nil, "there's no " .. goal.ore .. " within 256 tiles that's " ..
-        (kept and "out of reach of the worms, turrets or nests that kept me from it" or "safe from enemy nests")
+      return nil, {code = "no_safe_ore", ore = goal.ore, reach = 256, kept = kept and true or nil}
     end
     anchor = ore.position
   end
@@ -143,8 +142,8 @@ local function find_spot(rec, w, goal)
     return fits(e.surface, e.force, goal, p) and owner_clear(e.surface, e.force, p) and p
   end)
   if spot then return spot end
-  if looking then return nil, "looking for a clear spot for a drill on " .. goal.ore, true end
-  return nil, "there's no free spot fully on " .. goal.ore .. " near " .. serpent.line(util.pos(anchor))
+  if looking then return nil, {code = "drill_spot_search", on = goal.ore}, true end
+  return nil, {code = "no_free_spot", ore = goal.ore, at = util.pos(anchor)}
 end
 
 P.PASSABLE = PASSABLE

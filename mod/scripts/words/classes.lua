@@ -8,11 +8,12 @@ local CLASSES = {
   searching = {codes = {recycler_planning = true, sorter_planning = true, unlock_shore = true, chest_spot_search = true, farm_site_planning = true,
     line_planning = true, fluid_line_planning = true, outpost_planning = true, column_beside_search = true, column_supply_search = true,
     column_search = true, coal_belt_planning = true, ore_lines_planning = true, steam_shore_search = true,
-    lab_spot_search = true, electric_spot_search = true, radar_spot_search = true, base_unread = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
+    lab_spot_search = true, electric_spot_search = true, radar_spot_search = true, base_unread = true,
+    drill_spot_search = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
   -- Nothing here will give it however long it is waited for.
-  permanent = {codes = {}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
+  permanent = {codes = {only_burns_itself = true}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
   -- What it needs is made of itself.
-  cycle = {codes = {}, phrases = {"%(cycle%)"}},
+  cycle = {codes = {only_burns_itself = true}, phrases = {"%(cycle%)"}},
   -- No room where a column of machines was looked for: fewer of them may fit.
   no_room = {codes = {column_no_area_beside = true, column_no_area_supply = true, column_no_area_seen = true, column_no_area_power = true,
     column_no_pole_way = true}, phrases = {}},
@@ -33,6 +34,18 @@ function M.is(why, class)
     if of.codes[why.code] then return true end
     for _, v in pairs(why) do
       if M.is(v, class) then return true end
+    end
+  end
+  return false
+end
+
+-- Whether `why` says a count or a place: a number among its facts, or in its sentence.
+function M.counts(why)
+  if type(why) == "number" then return true end
+  if type(why) == "string" then return why:find("%d") ~= nil end
+  if type(why) == "table" then
+    for _, v in pairs(why) do
+      if M.counts(v) then return true end
     end
   end
   return false

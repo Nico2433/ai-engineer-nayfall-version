@@ -151,7 +151,7 @@ function P.init(M, shared)
   -- NO_POWER_LINE).
   -- A fluid line's burner machine is topped up to FLUID_FUEL once its fuel slot is empty: small batches, so a farm's
   -- tower burning the same fuel from the same starter chest (Obsidiax's cubes) gets its share too while there is any.
-  local FLUID_FUEL = 3
+  local FLUID_FUEL = util.PRIME_FUEL
 
   local function build_fluid(rec, w, goal, h)
     local e = rec.entity
