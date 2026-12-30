@@ -12,22 +12,14 @@
 1 read production/block_parts: a sentence read to decide: why-codes 1b
 1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 3 read production/supply_goals: a sentence read to decide: why-codes 1b
-5 said auto/autopilot: a reason still in words (why-codes 2c)
 10 said auto/autopilot_acquire: held by getting
 3 said auto/autopilot_actions: sentences returned, to words/ with its folder (why-codes 2b)
-2 said auto/autopilot_build: a reason still in words (why-codes 2c)
-1 said auto/autopilot_coal: a reason still in words (why-codes 2c)
-1 said auto/autopilot_core: a reason still in words (why-codes 2c)
-2 said auto/autopilot_decide: a reason still in words (why-codes 2c)
-1 said auto/autopilot_electric: a reason still in words (why-codes 2c)
+1 said auto/autopilot_core: stays: what a set-aside job says, only told
 14 said auto/autopilot_hand: held: its reasons reach autopilot_acquire, converted once getting is joined
 1 said auto/autopilot_keep: a reason still in words (why-codes 2c)
 3 said auto/autopilot_layout: sentences returned, to words/ with its folder (why-codes 2b)
-1 said auto/autopilot_ore_growth: a reason still in words (why-codes 2c)
-12 said auto/autopilot_ore_lines: a reason still in words (why-codes 2c)
-4 said auto/autopilot_place: a reason still in words (why-codes 2c)
-11 said auto/autopilot_routes: a reason still in words (why-codes 2c)
-2 said auto/autopilot_steam: a reason still in words (why-codes 2c)
+4 said auto/autopilot_place: held: II-4 (ground-rule) rewrites what is said of a part's spot; the rest after it is joined
+1 said auto/autopilot_routes: a reason still in words (why-codes 2c)
 1 said combat/capsule: a reason still in words (why-codes 2c)
 34 said combat/clear_estimate: held by another lane
 2 said combat/clear_fleet: held by another lane

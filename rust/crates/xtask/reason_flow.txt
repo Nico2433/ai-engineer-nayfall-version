@@ -2,8 +2,6 @@
 # A line with nothing left is taken out. A new use of a table is mended (words.say, words.wrap), not listed.
 auto/autopilot_core entry.why: a tally keeps tostring(result)
 auto/autopilot_decide goal.reason: goal.reason is a goal's status words (goals.block says them)
-auto/autopilot_ore_lines why: work.why: every writer writes a sentence
-auto/autopilot_ore_lines work.why: every writer writes a sentence
 auto/autopilot_routes cant: a list of the skips' words
 auto/autopilot_routes code: a blocker code, the fourth answer of carry_out
 auto/autopilot_routes goal.reason: goal.reason is a goal's status words (goals.block says them)

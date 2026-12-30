@@ -8,6 +8,7 @@
 -- keep making plates; they're picked up once the lines run. The smelting area goes on the side with the
 -- fewest obstacles, away from nests. Four iron drills, two copper, one coal (the stone drill is upgrade's).
 
+local classes = require("scripts.words.classes")
 local locate = require("scripts.core.where")
 local steps_job = require("scripts.core.steps")
 local words = require("scripts.words.init")
@@ -94,7 +95,7 @@ do
     if work.part < FIELD_PARTS then return end
     work.part = nil
     if not l.field then
-      work.done, work.why = true, "there's no room for " .. l.drills .. " electric drills in a row on the " .. l.ore .. " near " .. serpent.line(util.pos(l.anchor))
+      work.done, work.why = true, {code = "no_drill_row", drills = l.drills, ore = l.ore, at = util.pos(l.anchor)}
       return
     end
     local reserved, taken = work.reserved, work.taken
@@ -218,7 +219,7 @@ do
     if work.f > #bus.FRAMES then work.f, work.i = 1, gx + 1 end
     if work.i > 12 then
       if #sites == 0 then
-        work.done, work.why = true, "there's no clear ground for a smelting area near the ore fields"
+        work.done, work.why = true, {code = "no_smelting_ground"}
         return
       end
       work.stage, work.i = "routes", 1
@@ -271,7 +272,7 @@ do
     local lines, best, routes, keep = work.lines, work.best, work.routes, work.keep
     local usable = poles.usable(e, rec)
     local network = cells.network_poles(e, work.center)
-    if #network == 0 then work.done, work.why = true, "there's no power network to connect to"; return end
+    if #network == 0 then work.done, work.why = true, {code = "no_network"}; return end
     local starts = {} -- (where a line can start: the network's poles and those planned here)
     for _, pole in ipairs(network) do starts[#starts + 1] = pole.position end
     local avoid = {work.inner}
@@ -344,7 +345,7 @@ do
       if not (ledger.stands_at(e.surface, e.force, name, pl[2].position, pl[2].direction or 0)
           or can_place(e.surface, e.force, name, pl[2].position, pl[2].direction, work.removable)) then
         work.done, work.stale = true, true
-        work.why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(pl[2].position)) .. ") while they were planned"
+        work.why = {code = "built_where", name = pl[1], at = util.pos(pl[2].position)}
         return
       end
     end
@@ -364,7 +365,7 @@ do
     local bases = util.enemy_bases(surface, s.home, 256 + util.NEST_CLEARANCE)
     local lines = {}
     if not reach.burns(reach.burner(prototypes.entity[FURNACE]), "coal") then
-      work.done, work.why = true, "coal doesn't burn in a " .. FURNACE .. ", and the lines' furnaces are fed coal"
+      work.done, work.why = true, {code = "furnace_no_coal", furnace = FURNACE}
       return work
     end
     for _, l in ipairs(ORE_LINES) do lines[#lines + 1] = {ore = l.ore, drills = l.drills} end
@@ -376,7 +377,7 @@ do
       if not anchor then
         local ore = jobs.nearest(surface, {l.ore}, s.home, nil, 256, bases)
         if not ore then
-          work.done, work.why = true, "there's no " .. l.ore .. " within 256 tiles that's safe from enemy nests"
+          work.done, work.why = true, {code = "no_safe_ore", ore = l.ore}
           return work
         end
         anchor = ore.position
@@ -421,7 +422,7 @@ do
     if not ok then util.unexpected("ore lines, " .. stage, err) end
     prof.stop()
     work.steps = work.steps + 1
-    if not ok then work.done, work.why = true, "planning failed: " .. util.words(err) end
+    if not ok then work.done, work.why = true, {code = "planning_failed", error = util.words(err)} end
     log({"", "AI engineer: ore lines, ", stage, " step: ", prof})
   end
 
@@ -435,14 +436,14 @@ do
     local why
     local areas = claims.keep_out(rec, {without_plan = true})
     for _, a in ipairs(plan.box and areas or {}) do
-      if overlaps(a, plan.box) then why = "a goal's machines went where the smelting area goes while it was planned"; break end
+      if overlaps(a, plan.box) then why = {code = "claimed_area"}; break end
     end
     -- (The whole published footprint: the plan's future main bus too, against every claim.)
     local g = not why and bus.geometry(plan, true)
     if g then
       local corridor = bus.area(g)
       for _, a in ipairs(areas) do
-        if overlaps(a, corridor) then why = "a goal's or another engineer's claim went where the main bus goes while it was planned"; break end
+        if overlaps(a, corridor) then why = {code = "claimed_bus"}; break end
       end
     end
     for _, pl in ipairs(why and {} or plan.places) do
@@ -450,10 +451,10 @@ do
       local p = pl[2].position
       local box = M.place_box(pl)
       for _, a in ipairs(areas) do
-        if overlaps(a, box) then why = "a goal's machines went where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"; break end
+        if overlaps(a, box) then why = {code = "claimed_where", name = pl[1], at = util.pos(p)}; break end
       end
       if not why and not ledger.stands_at(e.surface, e.force, name, p, pl[2].direction or 0) and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
-        why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"
+        why = {code = "built_where", name = pl[1], at = util.pos(p)}
       end
       if why then break end
     end
@@ -511,7 +512,7 @@ function P.rest(rec, why)
   s.lines_rest, s.lines_work = game.tick + REST, nil
   s.lines_failures = 6
   if not (s.ore_plan and (s.ore_plan.done or any_stands(rec.entity, s.ore_plan))) then
-    s.ore_plan, s.skipped.ore_lines, s.lines_why = nil, true, tostring(why)
+    s.ore_plan, s.skipped.ore_lines, s.lines_why = nil, true, why
     s.lines_retry_at, s.lines_tried_ug = s.lines_rest, true
     plan_changed(rec)
   end
@@ -549,7 +550,7 @@ local function ore_lines(rec, w, limited)
     log("AI engineer: ore lines planned in " .. work.steps .. " steps")
     -- (A layout with two parts on one spot is one that doesn't fit: said, and tried again in a few minutes.)
     local twice = work.plan and ap_place.doubled(work.plan.places)
-    if twice then work.stale, work.why, work.plan = nil, "the layout puts " .. twice, nil end
+    if twice then work.stale, work.why, work.plan = nil, {code = "layout_puts", twice = twice}, nil end
     -- (Checked again now: the goals' columns kept out of it only from here on.)
     local clash = work.plan and M.lines_clash(rec, work)
     if clash then work.stale, work.why, work.plan = true, clash, nil end
@@ -557,7 +558,7 @@ local function ore_lines(rec, w, limited)
     -- (`lines_replans` is another count than the stage's `replans`: a plan gone stale while it was being made, not one whose ground was taken.)
     if work.stale and (s.lines_replans or 0) < 3 then
       s.lines_replans = (s.lines_replans or 0) + 1
-      log("AI engineer: ore lines planned again: " .. tostring(work.why))
+      log("AI engineer: ore lines planned again: " .. words.say(work.why))
       return nil, {code = "ore_lines_planning"}
     end
     s.lines_replans = nil
@@ -565,10 +566,10 @@ local function ore_lines(rec, w, limited)
     plan, why = work.plan, work.why
     if not plan then
       -- (Said the first time and when the reason changes.)
-      if s.lines_why ~= tostring(why) then
-        tell(rec, "Can't lay out ore lines yet (" .. tostring(why) .. "): keeping the drill and furnace pairs, trying again in a few minutes.")
+      if not classes.same(s.lines_why, why) then
+        tell(rec, "Can't lay out ore lines yet (" .. words.say(why) .. "): keeping the drill and furnace pairs, trying again in a few minutes.")
       end
-      s.skipped.ore_lines, s.lines_why = true, tostring(why)
+      s.skipped.ore_lines, s.lines_why = true, why
       s.lines_retry_at = game.tick + util.RETRY_TICKS
       s.lines_tried_ug = unlocked(e.force, {"underground-belt"})
       s.lines_failures = (s.lines_failures or 0) + 1

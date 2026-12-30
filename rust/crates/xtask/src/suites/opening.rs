@@ -190,7 +190,7 @@ async fn cases(server: &Server) -> R<()> {
         let lacking = modl(server, "local rec = storage.engineers[0] local f = rec.entity.force for _, l in ipairs({storage.a, storage.b}) do l.get_inventory(defines.inventory.lab_input).clear() end \
             rec.entity.clear_items_inside() f.research_queue = {} f.technologies['logistic-science-pack'].researched = true f.research_queue = {'logistics-2'} \
             local a, why, give_up, code = mod('autopilot_routes').carry_out(rec, mod('autopilot').survey(rec), {kind = 'research', tech = 'toolbelt', key = 't'}) \
-            rcon.print(tostring(a) .. ' | ' .. tostring(give_up) .. ' | ' .. tostring(code))").await?;
+            rcon.print(tostring(a) .. ' | ' .. tostring(mod('words.init').made(give_up)) .. ' | ' .. tostring(code))").await?;
         println!("{planet}: {}", lacking.trim());
         check!(
             "opening",

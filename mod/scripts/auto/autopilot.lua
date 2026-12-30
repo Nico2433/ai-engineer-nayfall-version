@@ -352,7 +352,7 @@ function M.finished(rec, job, ok, result)
   if job.churned and not ok then
     local goal = info.goal_id and goals.get(rec.id, info.goal_id)
     s.status = job.describe .. " failed: " .. tostring(result)
-    if goal then return goals.block(rec, goal, "LAYOUT_CONFLICT", s.status .. "; to try again: resume goal " .. goal.id) end
+    if goal then return goals.block(rec, goal, "LAYOUT_CONFLICT", {code = "resume_to_retry", status = s.status, goal = goal.id}) end
     if info.fix == "ore_lines" then return P_ore_lines.rest(rec, result) end
     if info.fix or info.goal then s.fails[info.fix or info.goal] = MAX_FAILS - 1 end
   end
@@ -426,7 +426,7 @@ function M.finished(rec, job, ok, result)
       failed.over(goal, goal.lost)
     elseif goal and over then
       s.fails[key] = nil
-      goals.block(rec, goal, "EXECUTOR_ERROR", job.describe .. " failed " .. n .. " times: " .. reason)
+      goals.block(rec, goal, "EXECUTOR_ERROR", {code = "job_failed", what = job.describe, n = n, last = reason})
       failed.over(goal)
     end
     s.streak = (s.streak or 0) + 1
@@ -719,9 +719,9 @@ function M.starter(rec, w)
       M.start_order(rec, st)
       return nil, {code = "order_started", order = st.order.kind}
     end
-    if #lacks > 0 then why = table.concat(lacks, "; ") .. ". Say what is missing and ask your owner where to take it from (no drills for it: " .. why .. ")" end
+    if #lacks > 0 then why = words.say({code = "drills_lack", lacks = lacks, last = why}) end
     tell(rec, "Couldn't build the drills for your " .. st.order.kind .. ": " .. why .. ".")
-    M.order_failed(rec, st, #lacks > 0 and why or "couldn't build the drills it needs first: " .. why)
+    M.order_failed(rec, st, #lacks > 0 and why or words.say({code = "drills_first", last = why}))
     return nil, why
   end
   for _, goal in ipairs(wanted) do
@@ -729,7 +729,7 @@ function M.starter(rec, w)
     local n = (w.count[key(goal)] or 0) + (goal.kind == "chest" and goal.ore == "coal" and w.mine_drills or 0)
     local met = n >= goal.target or (goal.ore == "coal" and goal.kind == "loop" and w.count.coal_belt ~= nil)
     if not met then
-      if s.skipped[id(goal)] then return give_up("the " .. goal.label .. " failed too often") end
+      if s.skipped[id(goal)] then return give_up({code = "failed_too_often", what = goal.label}) end
       local action, why, stuck = build(rec, w, goal)
       if stuck then return give_up(why) end
       if action then

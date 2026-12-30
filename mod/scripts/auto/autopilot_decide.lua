@@ -104,7 +104,7 @@ local function goal_work(rec, w, origin, keep_busy)
       end
       -- (A job that keeps failing is set aside, see tally: the goals behind this one get their turn, and it says why.)
       if action and not open(rec, action) then
-        waiting = "'" .. action.describe .. "' keeps failing (" .. ap_core.why_aside(rec, action) .. "): left a while"
+        waiting = {code = "keeps_failing", what = action.describe, last = ap_core.why_aside(rec, action)}
         goals.note_waiting(rec, goal, nil, waiting)
         action = nil
       end
@@ -317,7 +317,7 @@ local function choose(rec, w, keep_busy, held)
       if open(rec, research_action) then return research_action end
       gears(rec)
       s.researching_more = research_why ~= nil
-      return nil, lines_why or upgrade_why or next_why or research_why or why_player or "nothing left it can build or research yet; keeping everything fueled"
+      return nil, lines_why or upgrade_why or next_why or research_why or why_player or {code = "nothing_left_to_do"}
     end
   end
   s.complete = false

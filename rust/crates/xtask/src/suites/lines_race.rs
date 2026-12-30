@@ -111,7 +111,7 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
     finish_plan(server).await?;
-    let clash = m(server, "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) rcon.print(tostring(ap.lines_clash(rec, w)))").await?;
+    let clash = m(server, "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) rcon.print(tostring(mod('words.init').made(ap.lines_clash(rec, w))))").await?;
     println!("published?  {}", clash.trim());
     check_match!(
         "lines-race/clash",
@@ -122,7 +122,7 @@ async fn body(server: &Server) -> R<()> {
     // The build order's own step: it isn't published, and is planned again.
     let published = mj(
         server,
-        "local s=rec.auto s.lines_replans=nil local a, why=ap.ore_lines(rec, ap.survey(rec), false) rcon.print(helpers.table_to_json({replans=s.lines_replans or 0, plan=s.ore_plan~=nil, work=s.lines_work~=nil, why=tostring(why)}))",
+        "local s=rec.auto s.lines_replans=nil local a, why=ap.ore_lines(rec, ap.survey(rec), false) rcon.print(helpers.table_to_json({replans=s.lines_replans or 0, plan=s.ore_plan~=nil, work=s.lines_work~=nil, why=tostring(mod('words.init').made(why))}))",
     )
     .await?;
     println!("ore_lines: {published}");
@@ -151,7 +151,7 @@ async fn body(server: &Server) -> R<()> {
     let again = mj(
         server,
         &format!(
-            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a={col} local n=0 for _,pl in ipairs(w.plan.places) do local p=pl[2].position if p.x>a.left_top.x-0.5 and p.x<a.right_bottom.x+0.5 and p.y>a.left_top.y-0.5 and p.y<a.right_bottom.y+0.5 then n=n+1 end end rcon.print(helpers.table_to_json({{clash=tostring(ap.lines_clash(rec, w)), inside=n}}))"
+            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a={col} local n=0 for _,pl in ipairs(w.plan.places) do local p=pl[2].position if p.x>a.left_top.x-0.5 and p.x<a.right_bottom.x+0.5 and p.y>a.left_top.y-0.5 and p.y<a.right_bottom.y+0.5 then n=n+1 end end rcon.print(helpers.table_to_json({{clash=tostring(mod('words.init').made(ap.lines_clash(rec, w))), inside=n}}))"
         ),
     )
     .await?;
@@ -186,7 +186,7 @@ async fn body(server: &Server) -> R<()> {
     let fields = mj(
         server,
         &format!(
-            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a={old} local n=0 for _,pl in ipairs(w.plan.places) do local b=ap.place_box(pl) if b.left_top.x<a.right_bottom.x and a.left_top.x<b.right_bottom.x and b.left_top.y<a.right_bottom.y and a.left_top.y<b.right_bottom.y then n=n+1 end end rcon.print(helpers.table_to_json({{clash=tostring(ap.lines_clash(rec, w)), inside=n}}))"
+            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a={old} local n=0 for _,pl in ipairs(w.plan.places) do local b=ap.place_box(pl) if b.left_top.x<a.right_bottom.x and a.left_top.x<b.right_bottom.x and b.left_top.y<a.right_bottom.y and a.left_top.y<b.right_bottom.y then n=n+1 end end rcon.print(helpers.table_to_json({{clash=tostring(mod('words.init').made(ap.lines_clash(rec, w))), inside=n}}))"
         ),
     )
     .await?;
@@ -209,8 +209,8 @@ async fn body(server: &Server) -> R<()> {
     let sibling = mj(
         server,
         concat!(
-            "local w=rec.auto.lines_work local b=w.plan.box local before=tostring(ap.lines_clash(rec, w)) ",
-            "storage.engineers[5]={id=5,owner=0,entity=rec.entity,auto={ore_plan={box=b}}} local with=tostring(ap.lines_clash(rec, w)) ",
+            "local w=rec.auto.lines_work local b=w.plan.box local before=tostring(mod('words.init').made(ap.lines_clash(rec, w))) ",
+            "storage.engineers[5]={id=5,owner=0,entity=rec.entity,auto={ore_plan={box=b}}} local with=tostring(mod('words.init').made(ap.lines_clash(rec, w))) ",
             "rcon.print(helpers.table_to_json({before=before, with=with}))",
         ),
     )
@@ -235,7 +235,7 @@ async fn body(server: &Server) -> R<()> {
         concat!(
             "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a, b=storage.engineers[5].auto.ore_plan.box, w.plan.box ",
             "local over=b.left_top.x<a.right_bottom.x and a.left_top.x<b.right_bottom.x and b.left_top.y<a.right_bottom.y and a.left_top.y<b.right_bottom.y ",
-            "rcon.print(helpers.table_to_json({clash=tostring(ap.lines_clash(rec, w)), overlap=over}))",
+            "rcon.print(helpers.table_to_json({clash=tostring(mod('words.init').made(ap.lines_clash(rec, w))), overlap=over}))",
         ),
     )
     .await?;

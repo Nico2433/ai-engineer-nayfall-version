@@ -72,10 +72,10 @@ local function build(rec, w, goal)
   if (goal.kind == "pair" or goal.kind == "chest") and w.count.coal_belt and not goal.from and not (goal.back and e.get_item_count(DRILL) > 0) then return P.build_electric(rec, w, goal) end
   local round = goal.kind == "loop" or goal.kind == "ring"
   if round and not reach.burns(reach.burner(prototypes.entity[DRILL]), goal.burn or goal.ore) then
-    return nil, goal.ore .. " doesn't burn in a " .. DRILL .. ", so drills can't feed each other on it", true
+    return nil, {code = "drill_no_burn", ore = goal.ore, drill = DRILL}, true
   end
   if round and not sources.feeds_drills(goal.ore, goal.burn or goal.ore) then
-    return nil, goal.ore .. " gives more than fuel, which would jam drills feeding each other", true
+    return nil, {code = "ring_would_jam", ore = goal.ore}, true
   end
   if goal.kind == "ring" then
     local action, waiting = grow_ring(rec, w, goal)
