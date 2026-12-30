@@ -6,6 +6,7 @@
 local util = require("scripts.core.util")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local parts = require("scripts.knowledge.parts")
+local words = require("scripts.words.init")
 
 local P = {}
 
@@ -90,7 +91,7 @@ function P.init(M)
     local _, by_name = parts.removed(goal)
     M.pause(owner, goal, "PAUSED_BY_OWNER")
     goal.parts_paused = true
-    goal.reason = "PAUSED_BY_OWNER: " .. why .. "; nothing of it is built or fed until the goal is resumed"
+    goal.reason = words.say({code = "paused_by_owner", because = why})
     goal.evaluated = nil
     return by_name
   end

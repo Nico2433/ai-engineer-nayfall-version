@@ -4,6 +4,7 @@
 
 local status = require("scripts.core.status")
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 
 local M = {}
 
@@ -91,7 +92,7 @@ function M.report(goals, rec, goal, placed)
   end
   if goal.status == "COMPLETE" or goal.paused_from == "COMPLETE" then
     goal.ran_reason = goal.ran_reason or goal.reason
-    goal.reason = "MINED_OUT: " .. text
+    goal.reason = words.say({code = "mined_out_reason", text = text})
   end
   if first then goals.news(rec.id, goal, "MINED_OUT: " .. text) end
   return text
