@@ -29,7 +29,7 @@ const CELL_UPGRADED: &str = r#"go(60)
   local a, why
   for i = 1, 10 do a, why = decide(goal) end
   assert(goal.status == 'ACTIVE' and things() == before, goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. before .. ' then ' .. things())
-  assert(tostring(why):find('117 scrap', 1, true), 'the cell is not read: ' .. tostring(why or a and a.describe))"#;
+  assert(why and mod('words.init').say(why):find('117 scrap', 1, true), 'the cell is not read: ' .. tostring(why and mod('words.init').say(why) or a and a.describe))"#;
 
 /// The same for the hand-fed recycler's site: what its recycler made goes on into the upgraded chest.
 const SITE_UPGRADED: &str = r#"goal.recycle.sort = nil

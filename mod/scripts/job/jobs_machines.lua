@@ -106,7 +106,7 @@ end
 -- of what that smelts into and nothing else (the ore in it is never taken out). Counts before the first ore has arrived.
 local function drill_gives(machine, d, item)
   local product = dug(d)
-  if product and smelter.is(machine) then product = smelts_into(machine.force, product) end
+  if product and smelter.is(machine) then product = smelts_into(machine.force, product, machine) end
   return product ~= nil and product == item
 end
 

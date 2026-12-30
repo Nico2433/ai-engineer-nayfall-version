@@ -73,8 +73,8 @@ async fn finish(server: &Server) -> R<(Vec<String>, String)> {
 }
 
 // (How often the way is judged.)
-const COUNTED: &str = "settings.global['ai-engineer-use-force-production']={value=false} local S,C=mod('supply'),mod('calm') local walk,n=C.walk,0 C.walk=function(...) n=n+1 return walk(...) end";
-const TOLD: &str = "C.walk=walk rcon.print(n)";
+const COUNTED: &str = "settings.global['ai-engineer-use-force-production']={value=false} local S,C=mod('supply'),mod('calm') local may,n=C.may,0 C.may=function(...) n=n+1 return may(...) end";
+const TOLD: &str = "C.may=may rcon.print(n)";
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     server.lua(&far_belts(20)).await?;

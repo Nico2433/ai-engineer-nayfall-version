@@ -4,7 +4,6 @@ setting none: a union, each setting has its one reader
 job-chain L15: written by job/jobs, walked by core/job_chain: one engine in two files by layer
 steps none: not an engine: who may choose a step of its own (the walk, the way out of a box, the fights, halt); crew/motion writes it
 free L3: job/jobs_break has the order, crew/crafts says whether the hands are free
-path L4: crew/vehicle_route asks the game itself beside job/jobs_walking
 set-recipe L6: core/smelter sets a furnace's without core/proto
 platform none: the trip in job/kind_travel, the body and the sweeping in crew/ship
 first-product none: core/handcraft by hand, core/proto for machines

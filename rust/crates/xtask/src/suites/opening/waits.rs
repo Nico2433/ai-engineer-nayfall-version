@@ -72,7 +72,7 @@ async fn prerequisite(server: &Server) -> R<()> {
             {'lab', 'autopilot_science', 'lab_on_power', 'lab', 'lab'}, {'science', 'autopilot_science', 'science', 'assembling-machine-1'}}) do \
           local first = techs.first(techs.opening(e.force, p[4])).name \
           local a, why = mod(p[2])[p[3]](rec, mod('autopilot').survey(rec), p[5]) \
-          if a then mod('jobs').start(rec, a.kind, a.args) elseif not tostring(why):find(first, 1, true) then out[#out + 1] = p[1] .. ': ' .. tostring(why) .. ' (first is ' .. first .. ')' end \
+          if a then mod('jobs').start(rec, a.kind, a.args) elseif not (why and mod('words.init').say(why):find(first, 1, true)) then out[#out + 1] = p[1] .. ': ' .. tostring(why and mod('words.init').say(why)) .. ' (first is ' .. first .. ')' end \
         end rcon.print(table.concat(out, '; '))").await?;
     check!(
         "opening",

@@ -390,7 +390,7 @@ pub(in super::super::super) async fn check_trigger_exec(name: &str, w: &World<'_
     let advance = async |tech: &str, setup: &str| -> R<Value> {
         parse(
             &w.lua(&format!(
-                r##"{pre}{setup}local a, why, code = U.advance(rec, {{}}, f.technologies["{tech}"], A.H) if a then J.start(rec, a.kind, a.args) end local q = e.crafting_queue_size > 0 and e.crafting_queue[1] or nil rcon.print(helpers.table_to_json({{kind = a and a.kind or "", args = a and a.args or {{}}, why = why or "", code = code or "", craft = q and (q.recipe .. " x" .. q.count) or ""}}))"##
+                r##"{pre}{setup}local a, why, code = U.advance(rec, {{}}, f.technologies["{tech}"], A.H) if a then J.start(rec, a.kind, a.args) end local q = e.crafting_queue_size > 0 and e.crafting_queue[1] or nil rcon.print(helpers.table_to_json({{kind = a and a.kind or "", args = a and a.args or {{}}, why = why and mod('words.init').say(why) or "", code = code or "", craft = q and (q.recipe .. " x" .. q.count) or ""}}))"##
             ))
             .await?,
         )
@@ -419,7 +419,7 @@ pub(in super::super::super) async fn check_trigger_exec(name: &str, w: &World<'_
         let stub = r##"{name = "ore-probe", prototype = {research_trigger = {type = "mine-entity", entities = {"iron-ore"}}}}"##;
         let r = parse(
             &w.lua(&format!(
-                r##"{pre}local before = e.get_item_count("iron-ore") storage.ore_probe = before local a, why, code = U.advance(rec, {{}}, {stub}, A.H) if a then J.start(rec, a.kind, a.args) end rcon.print(helpers.table_to_json({{kind = a and a.kind or "", args = a and a.args or {{}}, why = why or "", code = code or ""}}))"##
+                r##"{pre}local before = e.get_item_count("iron-ore") storage.ore_probe = before local a, why, code = U.advance(rec, {{}}, {stub}, A.H) if a then J.start(rec, a.kind, a.args) end rcon.print(helpers.table_to_json({{kind = a and a.kind or "", args = a and a.args or {{}}, why = why and mod('words.init').say(why) or "", code = code or ""}}))"##
             ))
             .await?,
         )?;

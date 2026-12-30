@@ -3,6 +3,7 @@
 -- `gui_action`, so they behave alike (and the game test can exercise them without a window). Everything it tells a player is a
 -- locale key under [ai-engineer-roster].
 local util = require("scripts.core.util")
+local spider_aim = require("scripts.core.spider_aim")
 local kept = require("scripts.core.kept")
 local names = require("scripts.core.names")
 local proto = require("scripts.core.proto")
@@ -212,7 +213,7 @@ function M.remove_engineer(id, forced)
   local e = rec.entity
   local carried, spilled = 0, 0
   ship.release(rec) -- (a schedule stop it asked for on a ship goes with it)
-  if jobs.restore_aim then jobs.restore_aim(rec) end -- (a spidertron's targeting it switched: as its owner had it)
+  spider_aim.restore(rec) -- (a spidertron's targeting it switched: as its owner had it)
   jobs.stop(rec) -- (before the pack is handed back: and a dead one's order for its drills)
   if e and e.valid then
     local summary, stuck = hand_back(rec, forced)

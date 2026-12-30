@@ -335,7 +335,7 @@ pub(super) async fn c79_trunk(server: &Server, feed: &mut Feed) -> R<()> {
              D.tune_vehicle_ammo(r,v,nil) local n=0 for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket' then n=n+1 end end out.plain=n b.destroy() \
              local function aim() local p=v.vehicle_automatic_targeting_parameters return tostring(p.auto_target_without_gunner)..' '..tostring(p.auto_target_with_gunner) end \
              out.used=aim() local other={{entity=e,defense={{}},id=99}} D.tune_vehicle_ammo(other,v,nil) out.other_was=other.defense.aim and (tostring(other.defense.aim.was.auto_target_without_gunner)..' '..tostring(other.defense.aim.was.auto_target_with_gunner)) \
-             D.restore_aim(r) out.back=aim() rcon.print(helpers.table_to_json(out))"
+             mod('core.spider_aim').restore(r) out.back=aim() rcon.print(helpers.table_to_json(out))"
         ),
     )
     .await?;

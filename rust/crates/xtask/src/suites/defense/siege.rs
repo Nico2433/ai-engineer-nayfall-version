@@ -361,7 +361,11 @@ pub(super) async fn siege(server: &Server) -> R<()> {
              rcon.print(1)",
         )
         .await?;
-    let set = modl(server, "local D=mod('defense') rcon.print(D.set_target_filter({storage.sturret},{'medium-worm-turret'}))").await?;
+    let set = modl(
+        server,
+        "rcon.print(mod('core.turret_filter').set({storage.sturret},{'medium-worm-turret'}))",
+    )
+    .await?;
     println!("siege mortar filter set on {} turret ({setup})", set.trim());
     server.lua("game.speed=5 rcon.print(1)").await?;
     tokio::time::sleep(std::time::Duration::from_secs(25)).await;
@@ -372,7 +376,7 @@ pub(super) async fn siege(server: &Server) -> R<()> {
     println!("siege mortar filtered: biters untouched / worm: {state} ({dbg})");
     modl(
         server,
-        "local D=mod('defense') D.clear_target_filter({storage.sturret}) rcon.print(1)",
+        "mod('core.turret_filter').clear({storage.sturret}) rcon.print(1)",
     )
     .await?;
     tokio::time::sleep(std::time::Duration::from_secs(20)).await;
@@ -388,9 +392,9 @@ pub(super) async fn siege(server: &Server) -> R<()> {
     let ended = modl(
         server,
         "local D=mod('defense') local J=mod('jobs') local r=storage.engineers[0] local t=storage.sturret \
-         D.set_target_filter({t},{'medium-worm-turret'}) r.job={kind='clear',describe='a siege',siege={filtered={t}}} J.cancel(r) \
+         mod('core.turret_filter').set({t},{'medium-worm-turret'}) r.job={kind='clear',describe='a siege',siege={filtered={t}}} J.cancel(r) \
          local cancelled=tostring(t.ignore_unprioritised_targets)..' '..#t.priority_targets \
-         D.set_target_filter({t},{'medium-worm-turret'}) r.job={kind='clear',describe='a siege',siege={filtered={t}}} r.entity.die() \
+         mod('core.turret_filter').set({t},{'medium-worm-turret'}) r.job={kind='clear',describe='a siege',siege={filtered={t}}} r.entity.die() \
          rcon.print(cancelled)",
     )
     .await?;

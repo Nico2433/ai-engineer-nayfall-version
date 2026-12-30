@@ -5,7 +5,7 @@ local M = shared.facade
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local group = require("scripts.core.group")
-local smelter = require("scripts.core.smelter")
+local feed = require("scripts.job.feed")
 local engineer = require("scripts.crew.engineer")
 local ledger = require("scripts.knowledge.goals_ledger")
 local base_supply = require("scripts.job.base_supply")
@@ -15,7 +15,6 @@ local marks = require("scripts.crew.marks")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_machines = require("scripts.job.jobs_machines")
-local crafts = require("scripts.crew.crafts")
 local takeable = jobs_machines.takeable
 local function over(job, m) return math.max(0, takeable(m, job.item) - job.floor) end
 
@@ -127,12 +126,7 @@ local function done(rec, job, why)
   if job.got == 0 then util.fail("Nothing to take (" .. job.item .. ") from the " .. job.label .. ": " .. why) end
   local visited = 0
   for _ in pairs(job.visited) do visited = visited + 1 end
-  if job.on_purpose then
-    rec.defense = rec.defense or {}
-    rec.defense.taken = rec.defense.taken or {}
-    rec.defense.taken[job.item] = game.tick
-    crafts.took(rec, {[job.item] = job.got})
-  end
+  if job.on_purpose then jobs_supply.took_on_purpose(rec, {{name = job.item, count = job.got}}) end
   local short = job.count and job.got < job.count
   return {taken = {{name = job.item, count = job.got}}, from = job.label, machines_visited = visited,
     you_now_have = rec.entity.get_item_count(job.item),
@@ -205,8 +199,8 @@ function M.group_tick(rec, job)
     job.round, job.round_at = {}, game.tick
     return nil
   end
-  -- (The same five minutes as a machine waited on by insert: smelter.LIMIT.)
-  if not job.count or idle >= smelter.LIMIT then
+  -- (The same five minutes as a machine waited on by insert: feed.LIMIT.)
+  if not job.count or idle >= feed.LIMIT then
     return done(rec, job, (job.count and "they made nothing for 5 minutes" or "nothing is ready") .. " (" .. states(job.group) .. ")")
   end
   job.look_at = game.tick + LOOK

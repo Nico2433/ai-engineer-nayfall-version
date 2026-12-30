@@ -14,6 +14,7 @@ local ap_upkeep = require("scripts.auto.autopilot_upkeep")
 local sorted = require("scripts.core.sorted")
 local feed = require("scripts.job.feed")
 local stopped = require("scripts.crew.stopped")
+local words = require("scripts.words.init")
 local LAB_LOW = ap_core.LAB_LOW
 local P = {}
 
@@ -59,8 +60,9 @@ local function machines(rec, k)
 end
 
 -- One steps job: the packs of the current research taken from where supply finds them, then put into every lab of `labs` below LAB_LOW
--- (up to LAB_FILL). Nil, why when a pack can't be had; nil when no lab is low.
-local function feed_labs(rec, labs)
+-- (up to LAB_FILL). Nil, why when a pack can't be had; nil when no lab is low. `by`: the player who gave the standing order. Third
+-- result, for a pack left where it lies: the item and the reason's code, which don't change as its count does.
+local function feed_labs(rec, labs, by)
   local e = rec.entity
   local tech = e.force.current_research
   if not tech then return nil end
@@ -79,13 +81,16 @@ local function feed_labs(rec, labs)
     end
   end
   if #lows == 0 then return nil end
-  local steps, avail, short = {}, {}, nil
+  local steps, avail, short, reason = {}, {}, nil, nil
   for _, item in ipairs(sorted.keys(total)) do
     local held = e.get_item_count(item)
-    local left, n, looking = supply.take_steps(rec, item, total[item] - held, steps, {row = "any", part = true})
+    local left, n, looking, _, _, no = supply.take_steps(rec, item, total[item] - held, steps, {row = "feed", by = by, part = true})
     avail[item] = held + n
     if looking then short = short or ("looking through the base for " .. item) end
-    if left > 0 then short = short or ("no " .. item .. " left to take for the labs") end
+    if left > 0 and not short then
+      local said = words.made(no)
+      short, reason = said or ("no " .. item .. " left to take for the labs"), said and (item .. ":" .. no.code)
+    end
   end
   local visits = {}
   for _, l in ipairs(lows) do
@@ -95,9 +100,10 @@ local function feed_labs(rec, labs)
       visits[#visits + 1] = ap_actions.insert(l.lab, l.item, give)
     end
   end
-  if #visits == 0 then return nil, short end
+  if #visits == 0 then return nil, short, reason end
   local job, why = ap_actions.round(rec, visits, "keeping the labs fed (standing order)", {first = steps})
-  return job, why or short
+  if why then return job, why end
+  return job, short, reason
 end
 
 -- The action the standing keep-fed orders ask for now, or nil. Looks at most every CHECK_TICKS.
@@ -109,8 +115,8 @@ function P.action(rec)
   for _, o in ipairs(orders) do
     local what = o.keep.what
     local labs, burners = machines(rec, o.keep)
-    local action, why
-    if what ~= "fuel" then action, why = feed_labs(rec, labs) end
+    local action, why, reason
+    if what ~= "fuel" then action, why, reason = feed_labs(rec, labs, o.by or rec.owner) end
     if not action and what ~= "labs" and #burners > 0 then
       -- (What a belt or a farm's arms feed is left to them, as autopilot does with its own: autopilot_survey.hand_fed.)
       local e, k = rec.entity, o.keep
@@ -124,7 +130,7 @@ function P.action(rec)
       local w = {burners = burners, furnaces = {}, plate_chests = {}, loop_drills = {}, loops = loops, rings = rings, count = {}, mine_chests = {}}
       action = ap_upkeep.maintenance(rec, w, true)
     end
-    memory.keep_note(rec, o, not action and why or nil)
+    memory.keep_note(rec, o, not action and why or nil, reason)
     -- (One left a while after failing the same way gives the next order its turn.)
     action = ap_core.open(rec, action)
     if action then return action end

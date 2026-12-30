@@ -8,6 +8,7 @@
 -- What it doesn't: hand-crafting (crew/crafts.lua has triggers.lua credit completed crafts) and buildings placed by script
 -- (triggers.built, from jobs' place). So each kind is credited once. Codes add NO_INGREDIENT (an ingredient this
 -- surface can't give now).
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
@@ -46,7 +47,7 @@ local function mine(rec, tech, trigger, h)
     elseif proto then cant[#cant + 1] = n end
   end
   if #names == 0 then
-    return nil, (cant[1] or "it") .. " can't be mined by hand (" .. tech.name .. ")", "UNSUPPORTED"
+    return nil, {code = "trigger_no_hand_mine", entity = cant[1], tech = tech.name}, "UNSUPPORTED"
   end
   -- A mature one of the trigger's entities is near home: the job mines one of that name, the nearest mature
   -- one when it starts (not necessarily this one), and after it the trigger is checked again. A resource
@@ -58,8 +59,8 @@ local function mine(rec, tech, trigger, h)
     return {kind = "mine", args = args, describe = "mining " .. target.name .. " to unlock " .. tech.name}
   end
   local soon, plant = sources.grown_in(e.surface, names, center)
-  if soon then return nil, plant .. " near home still growing, ready in " .. math.ceil(soon / 60) .. " s (to unlock " .. tech.name .. ")" end
-  return nil, "no " .. table.concat(names, " or ") .. " within " .. sources.REACH .. " tiles of home (to unlock " .. tech.name .. ")", "NOT_FOUND"
+  if soon then return nil, {code = "unlock_growing", plant = plant, secs = math.ceil(soon / 60), tech = tech.name} end
+  return nil, {code = "unlock_none_near", names = names, reach = sources.REACH, tech = tech.name}, "NOT_FOUND"
 end
 
 local makes = handcraft.makes
@@ -95,32 +96,31 @@ local function craft(rec, w, tech, trigger, h)
     if ing and plant then
       local origin = goals.any_player_goal(rec) and "PLAYER" or "AUTONOMOUS"
       local fg, why = goals.ensure_farm(rec, ing, 30, origin)
-      if fg then return nil, "the farm " .. fg.id .. " is growing " .. ing .. " for the " .. item .. " that " .. tech.name .. " asks for" end
-      if why then return nil, "no recipe the engineer can hand-craft makes " .. item .. " yet (" .. tech.name .. "): " .. ing .. " has no source left and no farm can be added: " .. tostring(why):sub(1, 200), "NO_RECIPE" end
+      if fg then return nil, {code = "unlock_farm_grows", farm = fg.id, plant = ing, item = item, tech = tech.name} end
+      if why then return nil, {code = "unlock_no_farm", item = item, tech = tech.name, plant = ing, no_farm = tostring(why):sub(1, 200)}, "NO_RECIPE" end
     end
   end
   if short then
     rec.unlock_short = short
-    return nil, item .. " for " .. tech.name .. " is smelted from " .. short.ore .. ", which can't be had here now: bring " ..
-      short.bill[short.ore] .. " " .. short.ore .. " (plates don't count)", "NO_INGREDIENT"
+    return nil, {code = "unlock_smelted_short", item = item, tech = tech.name, ore = short.ore, count = short.bill[short.ore]}, "NO_INGREDIENT"
   end
-  if not recipe then return nil, "no recipe the engineer can hand-craft makes " .. tostring(item) .. " yet (" .. tech.name .. ")", "NO_RECIPE" end
+  if not recipe then return nil, {code = "unlock_no_recipe", item = tostring(item), tech = tech.name}, "NO_RECIPE" end
   local queued = crafts.queued(rec, item)
   local remaining = (trigger.count or 1) - triggers.progress(e.force, tech.name) - queued
-  if remaining <= 0 then return nil, "crafting " .. item .. " to unlock " .. tech.name end
+  if remaining <= 0 then return nil, {code = "unlock_crafting", item = item, tech = tech.name} end
   local times = math.ceil(remaining / math.max(makes(recipe, item), 0.001))
   local list, bill, wanted = {}, {}, {}
   for _, i in ipairs(recipe.ingredients) do
-    if i.type ~= "item" then return nil, recipe.name .. " needs " .. i.name .. ", which isn't hand-crafted (" .. tech.name .. ")", "NO_RECIPE" end
+    if i.type ~= "item" then return nil, {code = "unlock_needs_fluid", recipe = recipe.name, fluid = i.name, tech = tech.name}, "NO_RECIPE" end
     list[#list + 1] = {i.name, i.amount * times}
     bill[i.name] = i.amount * times
-    wanted[#wanted + 1] = i.amount * times .. " " .. i.name
+    wanted[#wanted + 1] = {count = i.amount * times, item = i.name}
   end
   -- (What is held is made before anything more is fetched: the ground may not give the rest.)
   local held = math.min(handcraft.count(e, recipe), times)
   if held > 0 and not crafts.held(rec) then
     h.craft(rec, recipe.name, held)
-    return nil, "crafting " .. held .. " " .. recipe.name .. " to unlock " .. tech.name
+    return nil, {code = "unlock_crafting", count = held, item = recipe.name, tech = tech.name}
   end
   -- (Then only the next batch is fetched: a stack of each ingredient at most.)
   local batch = times
@@ -132,19 +132,18 @@ local function craft(rec, w, tech, trigger, h)
     for _, i in ipairs(recipe.ingredients) do
       list[#list + 1] = {i.name, i.amount * times}
       bill[i.name] = i.amount * times
-      wanted[#wanted + 1] = i.amount * times .. " " .. i.name
+      wanted[#wanted + 1] = {count = i.amount * times, item = i.name}
     end
   end
   -- (What this surface can't give and too little of is held for: given up on, not waited for.)
   if not goals.can_have(rec, bill, h.gathers, h.search_center(rec)) then
     rec.unlock_short = {bill = bill, tick = game.tick}
-    return nil, recipe.name .. " needs " .. table.concat(wanted, ", ") .. ", which can't be had here now (" .. tech.name ..
-      "): bring them, or what they're made of", "NO_INGREDIENT"
+    return nil, {code = "unlock_cant_have", recipe = recipe.name, wanted = wanted, tech = tech.name}, "NO_INGREDIENT"
   end
   local action, waiting, busy = h.get_items(rec, w, list, "unlocking " .. tech.name)
   if busy then return action, waiting end
   h.craft(rec, recipe.name, times)
-  return nil, "crafting " .. times .. " " .. recipe.name .. " to unlock " .. tech.name
+  return nil, {code = "unlock_crafting", count = times, item = recipe.name, tech = tech.name}
 end
 
 -- A legal spot for `name`: an offshore pump at the shore spot nearest home over every fluid of a tile (fluid_line.pump_step:
@@ -182,13 +181,13 @@ local function build(rec, w, tech, trigger, h)
   local proto = name and prototypes.entity[name]
   local place = proto and proto.items_to_place_this and proto.items_to_place_this[1]
   local item = place and (place.name or place)
-  if not item then return nil, tostring(name) .. " can't be placed (" .. tech.name .. ")", "UNSUPPORTED" end
+  if not item then return nil, {code = "unlock_unplaceable", entity = tostring(name), tech = tech.name}, "UNSUPPORTED" end
   local s = h.state(rec)
   local spot = s.unlock_site
   if not (spot and spot.tech == tech.name and util.can_build(e.surface, e.force, name, spot, spot.dir)) then
     local p, looking = build_site(rec, name, h)
-    if looking then return nil, "looking for a shore to build " .. name .. " on (" .. tech.name .. ")" end
-    if not p then return nil, "nowhere legal near home to build " .. name .. " (" .. tech.name .. ")", "NO_SITE" end
+    if looking then return nil, {code = "unlock_shore", entity = name, tech = tech.name} end
+    if not p then return nil, {code = "unlock_no_site", entity = name, tech = tech.name}, "NO_SITE" end
     spot = {x = p.x, y = p.y, dir = p.dir, tech = tech.name}
     s.unlock_site = spot
   end
@@ -198,7 +197,7 @@ local function build(rec, w, tech, trigger, h)
   if how == "done" then
     -- (Something of that name stands there already and the trigger didn't count it: another spot next time.)
     s.unlock_site = nil
-    return nil, name .. " already stands at the spot for " .. tech.name .. "; looking for another"
+    return nil, {code = "unlock_stands", entity = name, tech = tech.name}
   end
   return {kind = "steps", describe = "building a " .. name .. " to unlock " .. tech.name, args = {steps = steps}}
 end
@@ -206,11 +205,11 @@ end
 -- The next step toward `tech`'s research trigger (h: autopilot's helpers).
 function M.advance(rec, w, tech, h)
   local trigger = tech.prototype.research_trigger
-  if not trigger then return nil, tech.name .. " is researched in a lab", "UNSUPPORTED" end
+  if not trigger then return nil, {code = "lab_researched", tech = tech.name}, "UNSUPPORTED" end
   if trigger.type == "mine-entity" then return mine(rec, tech, trigger, h) end
   if trigger.type == "craft-item" then return craft(rec, w, tech, trigger, h) end
   if trigger.type == "build-entity" then return build(rec, w, tech, trigger, h) end
-  return nil, tech.name .. " unlocks when you " .. plan.trigger_text(trigger) .. ", which the engineer doesn't do by itself", "UNSUPPORTED"
+  return nil, {code = "trigger_not_mine", tech = tech.name, trigger = plan.trigger_text(trigger)}, "UNSUPPORTED"
 end
 
 -- Works toward `tech`, which something waits for: of what is ready on the way to it (its own prerequisites researched), a
@@ -224,15 +223,15 @@ function M.toward(rec, w, label, tech, h)
     elseif ready then lab = lab or t end
   end
   if lab then research_own.queue(rec, lab) end
-  if not doing then return nil, label .. ": waiting for " .. (lab or tech).name end
+  if not doing then return nil, {code = "unlock_waits", label = label, tech = (lab or tech).name} end
   local action, why = M.advance(rec, w, doing, h)
-  return action, label .. ": waiting for " .. techs.text(doing) .. (why and ("; " .. why) or "")
+  return action, words.wrap(why, {code = "unlock_doing", label = label, doing = techs.text(doing)})
 end
 
 -- The same for an item whose recipe no technology has opened yet.
 function M.waits(rec, w, label, item, h)
   local tech = techs.opening(rec.entity.force, item)
-  if not tech then return nil, label .. ": waiting for research" end
+  if not tech then return nil, {code = "unlock_waits", label = label} end
   return M.toward(rec, w, label, tech, h)
 end
 

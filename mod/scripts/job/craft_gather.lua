@@ -6,6 +6,7 @@
 local sorted = require("scripts.core.sorted")
 local crafts = require("scripts.crew.crafts")
 local supply = require("scripts.job.supply")
+local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local making = require("scripts.job.jobs_making")
 local jobs = require("scripts.job.jobs")
@@ -18,30 +19,38 @@ local P = {}
 local TOLD = 3 -- places named in one refusal
 local function bring(rec, list, steps, anyway, by, row)
   local e = rec.entity
-  local plain = handcraft.expand(e, list)
+  -- (Asked by somebody: what the orders waiting already hold isn't in the pack for this one.)
+  local free = {}
+  for item, n in pairs(by and crafts.waiting_uses(rec) or {}) do free[item] = math.max(0, e.get_item_count(item) - n) end
+  local function unheld()
+    local avail = {}
+    for item, n in pairs(free) do avail[item] = n end -- (into a table: the order is no matter)
+    return avail
+  end
+  local plain = handcraft.expand(e, list, {avail = unheld()})
   if not next(plain.raw) then return nil end
   local fetched, short, scanning, smelts = {}, {}, {}, {}
   local ore_used, said, wants, asked = {}, {}, {}, {}
   -- (The takes of `n` of an item, onto `to`: what is left, how many come, whether the base is still being looked through, why one was refused.)
   local function ask(item, n, to, told)
     local before = #to
-    local left, got, looking, why, stops = supply.take_steps(rec, item, n, to, {anyway = anyway, row = row or "craft", part = true, by = by})
+    local left, got, looking, why, stops, no = supply.take_steps(rec, item, n, to, {anyway = anyway, row = row or "craft", part = true, by = by})
     if stops then told[#told + 1] = item .. " from " .. stops .. " far chests." end
     local kit = 0
     for i = before + 1, #to do
       if to[i].from_kit then kit = kit + to[i].count end
     end
     if kit > 0 then told[#told + 1] = kit .. " " .. item .. " from the kit chest." end
-    return left, got, looking, why
+    return left, got, looking, why or words.made(no)
   end
   local function lacking(item, n)
     if n > 0 and not plain.raw[item] then wants[item] = (wants[item] or 0) + n end
   end
-  for _, w in ipairs(list) do lacking(w[1], w[2] - e.get_item_count(w[1])) end
+  for _, w in ipairs(list) do lacking(w[1], w[2] - (free[w[1]] or e.get_item_count(w[1]))) end
   for _, m in ipairs(plain.mid) do lacking(m[1], m[2]) end
   -- (Each made thing the walk comes to is asked for before it is taken apart, once, for the most it may take; the takes are planned once it is
   -- known how many.)
-  local x = handcraft.expand(e, list, {stock = function(item, used)
+  local x = handcraft.expand(e, list, {avail = unheld(), stock = function(item, used)
     if used or not wants[item] then return 0 end
     local _, got, looking, why = ask(item, wants[item], {}, {})
     if looking and not anyway then short[item], scanning[item] = wants[item], true end
@@ -61,7 +70,15 @@ local function bring(rec, list, steps, anyway, by, row)
     local from = left > 0 and not looking and making.smelted_from(rec, item)
     if from then
       local ore, ore_n, runs = handcraft.ore_for(from.prototype, item, left)
-      if making.in_store(rec, ore) - (ore_used[ore] or 0) >= ore_n then
+      -- (A caller's `row` holds for the ore too: what may not be taken isn't smelted. The furnace is then fed from the pack.)
+      local free, takes = making.in_store(rec, ore) - (ore_used[ore] or 0), {}
+      if row then
+        local lacks = ore_n - math.max(e.get_item_count(ore) - (ore_used[ore] or 0), 0)
+        local still, _, _, no = ask(ore, math.max(lacks, 0), takes, said)
+        free, why = ore_n - still, why or no
+      end
+      if free >= ore_n then
+        for _, step in ipairs(takes) do steps[#steps + 1] = step end
         ore_used[ore] = (ore_used[ore] or 0) + ore_n
         smelts[#smelts + 1] = {recipe = from, plate = item, count = left, runs = runs}
         left = 0
@@ -119,15 +136,16 @@ local function enough(rec, recipe, count, short)
   return n > 0 and handcraft.count(rec.entity, recipe.name) == 0 and "There is enough to be had for " .. n .. ": ask for " .. n .. "." or nil
 end
 
+-- (`row`: the one row all of it is asked by, where the asker's own holds rather than the craft's.)
 -- The steps that fetch what `count` hand-crafts of `recipe` lack and then craft it, or nil and {item = short} when something can't
 -- be had from any source (nothing is reserved then), plus a set of the items whose production view is still being made (not a shortage yet).
 -- Nil with no shortage: the craft needs no fetching. `hold`: reserve nothing (the caller will refuse the steps). `ordered`: the
 -- owner asked for this craft, so what is still lacking is also taken from the kit chest (which supply
 -- leaves for arming otherwise). Fourth, what to tell of it: with the steps, what comes from where that
 -- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
-function P.plan(rec, recipe, count, hold, ordered, anyway, part)
+function P.plan(rec, recipe, count, hold, ordered, anyway, part, row)
   local steps = {}
-  local fetched, _, short, scanning, told = bring(rec, ingredients(recipe, count), steps, anyway, ordered and rec.owner or ordered == false and "ai" or nil)
+  local fetched, _, short, scanning, told = bring(rec, ingredients(recipe, count), steps, anyway, ordered and rec.owner or ordered == false and "ai" or nil, row)
   if not fetched then return nil end
   if short then
     -- ("Still being looked for" is an answer only for who says so.)
@@ -155,5 +173,7 @@ end
 
 -- (For the kinds in this folder: a fetch asked again, kind_steps; an order's stock, jobs_chests.)
 jobs.fetch_steps = supply.take_steps
+-- (For a blueprint's bill and observe's ghosts: what a take would bring, so what they promise is what the job fetches.)
+jobs.have = supply.have
 
 return P

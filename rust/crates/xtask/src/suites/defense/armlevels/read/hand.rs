@@ -119,3 +119,96 @@ pub(super) async fn made_once(server: &Server, feed: &mut Feed, bad: &mut Vec<St
     }
     Ok(())
 }
+
+/// A status says what each gun was loaded as: the priority gun's rounds gone since, it is still that. One nobody armed with says so.
+pub(super) async fn said_roles(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local g,a=e.get_inventory(defines.inventory.character_guns),e.get_inventory(defines.inventory.character_ammo) \
+         local function said() local t={} for _,s in ipairs(mod('defense').kit.slot_roles(e)) do t[#t+1]=s.gun..' '..s.role end return table.concat(t,', ') end \
+         assert(e.insert{name='submachine-gun'}==1) assert(e.insert{name='rocket-launcher'}==1) e.insert{name='firearm-magazine',count=100} e.insert{name='rocket',count=40} \
+         mod('defense').arm(r,{quiet=true}) local armed=said() e.get_main_inventory().remove{name='rocket',count=1000} \
+         for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' and a[i].valid_for_read then a[i].count=5 end end local after=said() \
+         g[3].set_stack{name='shotgun'} rcon.print(armed..' / '..after..' / '..said())",
+    )
+    .await?;
+    println!("read\tarmrole\t{}", got.trim());
+    let parts: Vec<&str> = got.trim().split(" / ").collect();
+    if parts.len() != 3
+        || !parts[0].contains("rocket-launcher priority")
+        || parts[1] != parts[0]
+        || !parts[2].contains("shotgun not weighed yet")
+    {
+        bad.push(format!("armrole: {}", got.trim()));
+    }
+    Ok(())
+}
+
+/// A goal saving the plates: an order makes both guns it lacks out of them, its own pass neither.
+pub(super) async fn pays(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local D,C=mod('defense'),mod('crafts') \
+         for _,n in ipairs({'submachine-gun','rocket-launcher'}) do e.force.recipes[n].enabled=true end \
+         for _,n in ipairs({'iron-plate','copper-plate','iron-gear-wheel','electronic-circuit'}) do e.insert{name=n,count=100} end \
+         e.insert{name='firearm-magazine',count=100} e.insert{name='rocket',count=40} \
+         r.auto=r.auto or {} r.auto.saving_plates={goal=1,till=game.tick+36000} \
+         local function said() return tostring(C.pending(r,'submachine-gun') and true or false)..' '..tostring(C.pending(r,'rocket-launcher') and true or false) end \
+         D.arm(r,{surplus=true,quiet=true,unread=true}) D.kit.make_gun(r,e) local own=said() \
+         D.arm_up(r,{held_only=true,quiet=true}) rcon.print(own..' / '..said()) r.auto.saving_plates=nil",
+    )
+    .await?;
+    println!("read\tarmpays\t{}", got.trim());
+    if got.trim() != "false false / true true" {
+        bad.push(format!("armpays: {}", got.trim()));
+    }
+    Ok(())
+}
+
+/// Its own assembler is making the magazines: its upkeep takes without waiting there; an order waits, says where and for what, and an
+/// enemy near ends the wait.
+pub(super) async fn waiting(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local x,y=e.position.x,e.position.y \
+         local function put(n,dx,dy) local m=e.surface.create_entity{name=n,position={x+dx,y+dy},force=e.force} assert(m,n) return m end \
+         put('small-electric-pole',6.5,2.5) put('electric-energy-interface',9,4) local m=put('assembling-machine-1',6.5,0.5) \
+         m.set_recipe('firearm-magazine') m.insert{name='iron-plate',count=400} r.built=r.built or {} r.built[m.unit_number]=m storage.armwaiting=m",
+    )
+    .await?;
+    wait_ticks(server, 60).await?;
+    let plans = modl(
+        server,
+        "local r=storage.engineers[0] local K=mod('defense').kit r.own_view=nil storage.armwaiting.get_output_inventory().clear() \
+         local function waits(order) local steps={} K.take(r,K.at_hand(r,false,order),'firearm-magazine',20,steps,'x') local n=0 for _,t in ipairs(steps) do if t.action=='collect' then n=n+1 end end return n, steps end \
+         local own=waits(false) local order,steps=waits(true) mod('jobs').start(r,'steps',{steps=steps}) rcon.print(own..' '..order)",
+    )
+    .await?;
+    const SEEN: &str = "local r=storage.engineers[0] local c=r.job and r.job.current rcon.print(c and c.collect and not c.no_wait and c.said and c.describe or 'not waiting')";
+    wait_ticks(server, 60).await?;
+    let waiting = modl(server, SEEN).await?;
+    modl(server, "local e=storage.engineers[0].entity assert(e.surface.create_entity{name='small-biter',position={e.position.x+25,e.position.y},force='enemy'})").await?;
+    wait_ticks(server, 10).await?;
+    let after = modl(server, SEEN).await?;
+    println!(
+        "read\tarmwaiting\t{} | {} | {}",
+        plans.trim(),
+        waiting.trim(),
+        after.trim()
+    );
+    if plans.trim() != "0 1"
+        || !waiting.starts_with("waiting at the assembling-machine-1")
+        || after.trim() != "not waiting"
+    {
+        bad.push(format!(
+            "armwaiting: {} | {} | {}",
+            plans.trim(),
+            waiting.trim(),
+            after.trim()
+        ));
+    }
+    Ok(())
+}

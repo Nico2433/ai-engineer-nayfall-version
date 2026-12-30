@@ -41,6 +41,7 @@ end
 -- (What is spoken for: reservations, a build's hold, what an order has on the way, what a trip is after. crafts_spoken.lua.)
 local within, tidy, live, let_go, on_the_way, spoken_for = spoken.within, spoken.tidy, spoken.live, spoken.let_go, spoken.on_the_way, spoken.spoken_for
 M.reserve, M.release, M.free, M.asked, M.for_builds = spoken.reserve, spoken.release, spoken.free, spoken.asked, spoken.for_builds
+M.waiting_uses, M.ordered_away = spoken.waiting_uses, spoken.ordered_away
 M.took, M.trip, M.spare, M.spoken_for, M.gun_short, M.feeds = spoken.took, spoken.trip, spoken.spare, spoken.spoken_for, spoken.gun_short, spoken.feeds
 local TTL = 3 * 60 * 60 -- (a shortfall nobody read is let go after this)
 

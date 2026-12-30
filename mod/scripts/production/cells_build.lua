@@ -195,7 +195,7 @@ function P.init(M, shared)
     if #steps == 0 then
       local ok, why = fluid_line.built(rec, goal)
       -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
-      if ok == nil then return nil, "checking the " .. goal.item .. " fluid line" end
+      if ok == nil then return nil, {code = "line_checking", item = goal.item} end
       if not ok then return nil, "the " .. goal.item .. " fluid line: " .. why end
       b.placed = true
       return nil
@@ -435,7 +435,7 @@ function P.init(M, shared)
       if pending then
         local oa, ow = others()
         if oa or ow then return oa, ow end
-        return nil, "checking the " .. goal.item .. " fluid line before putting a part back"
+        return nil, {code = "line_checking", item = goal.item, before_put_back = true}
       end
       goals.keep_verdict(goal, c2, t2, st2, slot2)
       code, text = c2, t2

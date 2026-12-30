@@ -192,7 +192,7 @@ const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) d
     -- (None to be had: it says so, tries every minute, and puts it up once there is one.)
     chest = lose('container') e.clear_items_inside() decide(goal)
     for _ = 1, 3 do mod('autopilot').finished(rec, {describe = 'getting wood', auto = {goal_id = goal.id, label = 'feeding'}}, false, 'no wood within reach') end
-    local a, why = decide(goal) assert(goal.lost_why == 'no wood within reach', tostring(goal.lost_why))
+    local a, why = decide(goal) why = why and mod('words.init').say(why) assert(goal.lost_why == 'no wood within reach', tostring(goal.lost_why))
     assert(a or why:find('destroyed (1 ', 1, true) and why:find('no wood within reach', 1, true), why)
     kit() decide(goal) assert(not there('container', chest), 'asked at every decision') goal.parts_checked = game.tick - 3600 decide(goal)
     assert(there('container', chest), item .. ': it waits ten minutes for the next try') decide(goal)

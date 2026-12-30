@@ -6,6 +6,7 @@ local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
+local turret_filter = require("scripts.core.turret_filter")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
@@ -434,7 +435,10 @@ jobs.kinds.clear = {
   release = function(job)
     if job.volley then volley.release(job.volley) end
   end,
-  ended = function(job) if job.fleet then fleet.release(job) end end,
+  ended = function(job)
+    if job.fleet then fleet.release(job) end
+    turret_filter.off(job)
+  end,
   -- (A hunt it went on by itself, a sally: what it was doing goes on, and the sally told its own end.)
   finished = function(rec, job)
     if not job.sally then return false end
@@ -727,9 +731,8 @@ function M.tool(rec, args)
     -- replaced by the clear in this very tick and the gear never put on.)
     defense.arm_up(rec, {held_only = true, unread = true, vehicle = args.vehicle})
   end
-  local plan, why, lacks = choose(rec, job, found[1])
+  local plan, why, making, no, looking = clear_stages.judge(rec, job, found[1])
   if not plan then
-    local making, no, looking = clear_stages.gather(rec, job, lacks)
     if making then
       return {started = job.describe .. " (making " .. making .. " first)", spawners = spawners, worms = worms, groups = #found,
         note = "I fetch and craft what the fight lacks, then judge it again; job_done says what was cleared, job_failed what is missing."}
