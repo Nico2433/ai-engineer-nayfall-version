@@ -39,4 +39,6 @@ return {
   capsule_no = function(r, to, say) return r.name .. ": " .. say(r.because, to) end,
   fleet_would_wreck = function(r) return "the group would wreck them one by one: about " .. r.damage .. " damage could land on one with " .. r.health .. " health" end,
   fleet_taken = function(r) return r.who .. " got into it" end,
+  artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
+  artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
 }
