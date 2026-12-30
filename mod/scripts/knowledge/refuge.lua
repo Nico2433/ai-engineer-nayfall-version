@@ -137,17 +137,12 @@ local function round(e, at, seen)
   -- (What stands about is read once, as far as the farthest way goes; the legs before the one turned aside are clear, and stay so.)
   seen.about = seen.about or calm_round.about(e.surface, e.force, legs[1], legs[1], FAR + 64)
   local from = 1
-  -- (One turn more than ROUNDS: a way that still enters a reach then is no way round.)
-  for turn = 1, ROUNDS + 1 do
+  for _ = 1, ROUNDS do
     local found
     for i = from, #legs - 1 do
       local a, b = legs[i], legs[i + 1]
       local by, gun = calm_round.way_round(e.surface, e.force, nil, a, b, seen.about)
       if by then
-        if turn > ROUNDS then
-          seen.ways[key] = false
-          return nil
-        end
         table.insert(legs, i + 1, beside(e.surface, a, b, by, gun.position))
         found, from = true, i
         break
