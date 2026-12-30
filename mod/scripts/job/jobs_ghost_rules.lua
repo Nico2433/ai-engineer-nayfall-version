@@ -88,8 +88,9 @@ local function unsafe_spot(rec, job, ghost)
   -- (A second a ghost: a pole is one, forty ghosts under a worm are death.)
   local stay = e.surface.count_entities_filtered{area = {{cell.x - 4, cell.y - 4}, {cell.x + 4, cell.y + 4}}, type = "entity-ghost"}
   local ok, warning = pcall(function()
-    if job.set_out then return select(2, check_safe(rec, cell, nil, stay)) end
-    check_spot(rec, cell, stay)
+    -- (In and out again: whoever builds leaves.)
+    if job.set_out then return select(2, check_safe(rec, cell, nil, stay, true)) end
+    check_spot(rec, cell, stay, true)
   end)
   local why
   if ok then job.warning = job.warning or warning

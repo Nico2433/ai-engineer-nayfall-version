@@ -405,8 +405,8 @@ local CORPSE_NEAR = 8
 
 -- A place the mod's own job goes to (knowledge/calm.may, work): refused where the way there, or `stay` seconds of work at it,
 -- take too much of what it has, or a nest is by it.
-local function check_spot(rec, position, stay)
-  local may = how_near.may(rec.entity, position, "work", {stay = stay})
+local function check_spot(rec, position, stay, back)
+  local may = how_near.may(rec.entity, position, "work", {stay = stay, back = back})
   if not may.go then
     refuse(no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position))
   end
@@ -414,11 +414,11 @@ end
 
 -- An order to go to `position` (knowledge/calm.may, an order): where it goes and the warning; raises when it is sure death. What the
 -- player or the model asks for is one; what a job of the mod needs on the way isn't (check_spot).
-local function check_safe(rec, position, short, stay)
+local function check_safe(rec, position, short, stay, back)
   -- (Short of its own corpse is of no use: that order is refused, with what does go in for it.)
   local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
   local near = c and c.entity.surface == rec.entity.surface
-  local may = how_near.may(rec.entity, position, "order", {short = short and not near, stay = stay})
+  local may = how_near.may(rec.entity, position, "order", {short = short and not near, stay = stay, back = back})
   local spot, line = may.by, may.words
   if spot then
     local bare = how_near.outrun(rec.entity, position)

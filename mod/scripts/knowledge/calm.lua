@@ -300,8 +300,8 @@ local function at(p) return math.floor(p.x) .. ", " .. math.floor(p.y) end
 
 -- The answer to an order to go to `to`: where it goes, and the line the reply says when that isn't a safe way; nil and why not
 -- when it is sure death. `short`: it may stop at the last spot short of one that is (a walk to look at something).
-local function ordered(e, to, short, stay)
-  local level, v = walk(e, to, nil, nil, nil, stay)
+local function ordered(e, to, short, stay, back)
+  local level, v = walk(e, to, back, nil, nil, stay)
   if level == "safe" then return to end
   if level == "risky" then return to, warning(v) end
   local spot = short and M.short_of(e, to)
@@ -322,12 +322,13 @@ end
 -- as far as isn't), "work" (the mod's own on the way of its job: below MUCH of what it can take and never by a nest; `back`), "trip" (one that can wait: its
 -- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged
 -- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"; "risky" is nothing against work), `by`
--- (where an order goes), `words`, `v` (the figures); "nest": the end is by one. `stay` (order, work): seconds it works there.
+-- (where an order goes), `words`, `v` (the figures); "nest": the end is by one. `stay` (order, work): seconds it works there;
+-- `back`: and comes out the same way.
 -- Changes nothing.
 function M.may(e, to, who, about_way)
   local o = about_way or {}
   if who == "order" then
-    local spot, line = ordered(e, to, o.short, o.stay)
+    local spot, line = ordered(e, to, o.short, o.stay, o.back)
     return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line}
   end
   if who == "trip" then
