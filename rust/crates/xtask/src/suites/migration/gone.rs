@@ -248,11 +248,12 @@ async fn check_loaded(server: &Server) -> R<()> {
     check!(CASE, errors.is_empty(), "no script error: {errors:?}");
     let left: Value =
         serde_json::from_str(&modl(server, LEFT).await?).map_err(|e| e.to_string())?;
-    // (Only said: what a goal was for, what a task asked, what the app is still to be told.)
+    // (Only said: what a goal was for, what a task asked, what the app is still to be told, why a remembered place is no longer valid.)
     let said = |l: &str| {
         let goal =
             l.contains("storage.goals.") && (l.contains(".item = ") || l.contains(".gone = "));
-        goal || l.contains("storage.tasks.") || l.contains("storage.events.")
+        let place = l.contains(".memory.places.") && l.contains(".gone.");
+        goal || place || l.contains("storage.tasks.") || l.contains("storage.events.")
     };
     let bad: Vec<Value> = list(&left["left"])
         .into_iter()

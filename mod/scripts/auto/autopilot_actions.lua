@@ -66,6 +66,10 @@ local function visits_to(rec, places)
         asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: walking there " ..
           (may.code == "death" and "is sure death" or "may well kill me") .. " (" ..
           (may.v.units + may.v.guns + may.v.unknown) .. " enemies). I go back once it's safe."
+      elseif not how_near.rested(rec, spot, may) then
+        asked[key] = "I leave the machines near " .. serpent.line(util.pos(spot)) .. " alone: I turned back on the way there."
+      end
+      if asked[key] ~= true then
         local s = state(rec)
         if game.tick - (s.left_for_death or -LEFT_SAID) >= LEFT_SAID then tell(rec, asked[key]) end
         s.left_for_death = game.tick

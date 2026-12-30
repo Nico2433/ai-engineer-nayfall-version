@@ -40,7 +40,10 @@ return {
   -- Electric drills.
   drills_no_power = function() return "electric drills: waiting for power" end,
   drills_no_spare_power = function(r) return "electric drills: waiting for spare power (power at " .. r.percent .. "%)" end,
-  no_safe_ore = function(r) return "there's no " .. r.ore .. " within " .. r.reach .. " tiles that's safe from enemy nests" end,
+  no_safe_ore = function(r)
+    return "there's no " .. r.ore .. " within " .. r.reach .. " tiles that's " ..
+      (r.kept and "out of reach of the worms, turrets or nests that kept me from it" or "safe from enemy nests")
+  end,
   electric_spot_search = function(r) return "looking for a clear spot for an electric drill on " .. r.on end,
   no_electric_room = function(r) return "there's no room for an electric drill on " .. r.ore .. " near the others" end,
   -- The power plant.

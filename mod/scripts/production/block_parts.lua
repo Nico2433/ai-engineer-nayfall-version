@@ -11,7 +11,6 @@ local gui = require("scripts.ui.gui")
 local parts = require("scripts.knowledge.parts")
 local ledger = require("scripts.knowledge.goals_ledger")
 local bus_read = require("scripts.production.bus_read")
-local base_supply = require("scripts.job.base_supply")
 
 local P = {}
 local blocked, doing, goal_of -- (block_build's, given by init)
@@ -112,8 +111,8 @@ function P.in_hole(b, s)
   return left ~= nil and (left[parts.key(s.position)] or (s.old and s.old.position and left[parts.key(s.old.position)])) == true
 end
 
--- The quality to put a lost `name` back at: `wanted` where one can be had (held, in a chest it may take from, or the
--- force's production), else the best below it that can, else normal. Never above what stood.
+-- The quality to put a lost `name` back at: `wanted` where one can be had (held, or where the take that brings it looks:
+-- supply's row `build`), else the best below it that can, else normal. Never above what stood.
 local function quality_for(rec, name, wanted)
   if not wanted or wanted == "normal" then return "normal" end
   local item, ladder = item_of(name), {}
@@ -123,15 +122,13 @@ local function quality_for(rec, name, wanted)
     if q.name == wanted then break end
     q = q.next
   end
+  local have = supply.have(rec, "build")
   for i = #ladder, 2, -1 do
-    local id = {name = item, quality = ladder[i]}
-    if rec.entity.get_item_count(id) > 0 or jobs.allowed_chests(rec, id)[1]
-        or base_supply.available(rec, item, ladder[i]) + supply.by_index(rec, item, ladder[i]) > 0 then
-      return ladder[i]
-    end
+    if rec.entity.get_item_count({name = item, quality = ladder[i]}) > 0 or have(item, 1, ladder[i]) > 0 then return ladder[i] end
   end
   return "normal"
 end
+P.quality_for = quality_for
 
 -- A ghost carries the block that made it (the game's own, left where a part of it died, too). One found without it is a
 -- player's: used, never taken away.
@@ -370,7 +367,7 @@ function P.mend(b, rec, goal)
   if m.tries >= TRIES then
     if not m.told then
       gui.note(rec.id, b.goal .. " block: " .. #lost .. " of its destroyed parts aren't built again" ..
-        (b.job_error and (" (" .. b.job_error .. ")") or "") .. ". Bring them to a chest you give me")
+        (b.job_error and (" (" .. words.say(b.job_error) .. ")") or "") .. ". Bring them to a chest you give me")
     end
     m.tries, m.told = 0, true
     return

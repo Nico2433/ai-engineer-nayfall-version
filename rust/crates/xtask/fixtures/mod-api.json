@@ -486,6 +486,7 @@
   },
   "autopilot_failed": {
     "last": "function",
+    "left": "function",
     "over": "function",
     "trip": "function"
   },
@@ -777,6 +778,7 @@
     "surplus": "function",
     "take_off": "function",
     "take_out": "function",
+    "taken": "function",
     "tell_due": "function",
     "tick": "function",
     "touch": "function",
@@ -880,6 +882,7 @@
     "ordered": "function",
     "ours": "function",
     "placed": "function",
+    "quality_for": "function",
     "scrap": "function",
     "start_job": "function",
     "taps_news": "function",
@@ -1161,16 +1164,21 @@
     "ghosts": "number",
     "give_back": "number",
     "gun_at": "function",
+    "guns_along": "function",
     "help": "function",
+    "kept_ground": "function",
     "may": "function",
     "mine": "number",
     "outrun": "function",
     "replace": "number",
+    "rest": "function",
+    "rested": "function",
     "seen": "function",
     "shelter": "number",
     "short_of": "function",
     "sight": "function",
     "stand": "number",
+    "stays": "function",
     "stuck": "number",
     "take": "number",
     "turn_back": "number",
@@ -1182,11 +1190,13 @@
   },
   "calm_round": {
     "about": "function",
+    "of": "function",
     "way_round": "function"
   },
   "calm_walk": {
     "carries": "function",
-    "estimate": "function"
+    "estimate": "function",
+    "reached": "function"
   },
   "capsule": {
     "auto": "boolean",
@@ -2154,6 +2164,7 @@
     "somebody": "function",
     "spared": "function",
     "spawned": "function",
+    "stands_at": "function",
     "walk_counts": "function"
   },
   "engineer": {
@@ -2595,6 +2606,7 @@
     "recycler_route_gone": "function",
     "resume_to_retry": "function",
     "side_means_nothing": "function",
+    "stands_holds": "function",
     "surface_gone": "function",
     "taps_cant_get": "function",
     "taps_dont_go_in": "function",
@@ -2772,6 +2784,7 @@
     "research_changed": "function",
     "reservation": "function",
     "resolve": "function",
+    "restate_bill": "function",
     "resume_blocked": "function",
     "resume_conflict": "function",
     "retry_blocked": "function",
@@ -2782,6 +2795,7 @@
     "seed_stock": "function",
     "seed_with_farm": "function",
     "share_parts": "function",
+    "short_of": "function",
     "site": "function",
     "size_row": "function",
     "slow": "function",
@@ -2794,6 +2808,7 @@
     "stood": "function",
     "stood_long": "function",
     "stopped_by": "function",
+    "stopped_text": "function",
     "summary": "function",
     "supplied_here": "function",
     "suppliers": "function",
@@ -3766,9 +3781,14 @@
     "warm": "function"
   },
   "knowledge_words": {
+    "left_rests": "function",
+    "left_stands": "function",
+    "not_gone": "function",
+    "not_gone_death": "function",
     "order_death": "function",
     "trip_died": "function",
     "trip_units": "function",
+    "turned_bare": "function",
     "turned_death": "function",
     "turned_hostiles": "function",
     "turned_reaches": "function",

@@ -10,6 +10,7 @@ local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local source = require("scripts.job.blueprint_source")
 local ground = require("scripts.job.ground")
+local words = require("scripts.words.init")
 
 local M = {}
 
@@ -37,7 +38,7 @@ function M.bill(rec, cost)
       if quality ~= "normal" then
         why = "needs " .. quality .. " " .. c.name .. ", and none is held"
       else
-        why = jobs_ghost_rules.ghost_unobtainable(rec, c.name, c.count - e.get_item_count(c.name))
+        why = jobs_ghost_rules.ghost_unobtainable(rec, c.name, c.count - e.get_item_count(c.name), nil, not by_build_order(rec) and rec.owner or nil)
       end
       if why then cannot[#cannot + 1] = {item = c.name, quality = row.quality, short = row.short, why = why} end
     end
@@ -271,7 +272,7 @@ local function why_blocked(rec, entry, info, position, direction)
     for i = 1, math.min(#blockers, BLOCKERS_SHOWN) do
       local b = blockers[i]
       b.blocked_by = ground.said(ground.at(rec, {name = b.entity, position = b.at, direction = b.dir}, "blueprint")) -- (only the ones shown are looked up)
-      shown[i] = b.entity .. " at " .. geometry.short_text(b.at) .. " (" .. b.blocked_by .. ")"
+      shown[i] = b.entity .. " at " .. geometry.short_text(b.at) .. " (" .. words.say(b.blocked_by) .. ")"
     end
     return "doesn't fit there: " .. #blockers .. " of its " .. #expected .. " entities can't be placed: " .. table.concat(shown, "; ") ..
       (#blockers > #shown and ("; and " .. (#blockers - #shown) .. " more") or ""), blockers

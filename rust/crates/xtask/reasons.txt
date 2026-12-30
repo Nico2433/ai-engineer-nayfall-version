@@ -22,7 +22,7 @@
 1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody
 2 said job/jobs_ghost_rules: held by getting: kind_ghosts joins it into a key
 1 said job/jobs_policy: stays: a label (who it is), beside the code
-3 said job/jobs_walking: held by way
+4 said job/jobs_walking: held by way (its next piece turns them to codes)
 1 said job/kind_deconstruct: stays: reply field (the skipped list of the answer), read by nobody
 1 said job/kind_fetch_craft: stays: a note of the answer and a thrown message
 9 said job/kind_ghosts: held by getting

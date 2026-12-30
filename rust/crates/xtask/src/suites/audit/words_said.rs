@@ -423,6 +423,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "drills_no_power"}, "electric drills: waiting for power"},
           {{code = "drills_no_spare_power", percent = 90}, "electric drills: waiting for spare power (power at 90%)"},
           {{code = "no_safe_ore", ore = "coal", reach = 256}, "there's no coal within 256 tiles that's safe from enemy nests"},
+          {{code = "no_safe_ore", ore = "coal", reach = 256, kept = true},
+            "there's no coal within 256 tiles that's out of reach of the worms, turrets or nests that kept me from it"},
           {{code = "electric_spot_search", on = "coal"}, "looking for a clear spot for an electric drill on coal"},
           {{code = "no_electric_room", ore = "coal"}, "there's no room for an electric drill on coal near the others"},
           {{code = "no_water", reach = 512}, "there's no water within 512 tiles"},

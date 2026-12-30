@@ -63,10 +63,10 @@ return {
     return room_for(r.room) .. asked_side(r) .. say(r.why_first, to) .. (r.far and ". It can be done " or ". There is room ") .. r.second .. " of the bus" ..
       (r.ask_side and (": ask again with side " .. r.ask_side) or ": mark there, or on the bus itself, and ask again")
   end,
-  taps_lay_unreached = function(r)
-    return "I couldn't get to " .. at(r.at) .. " to lay the rest of them, " .. r.rounds .. " times over" .. (r.last and (": " .. r.last) or "")
+  taps_lay_unreached = function(r, to, say)
+    return "I couldn't get to " .. at(r.at) .. " to lay the rest of them, " .. r.rounds .. " times over" .. (r.last and (": " .. say(r.last, to)) or "")
   end,
-  taps_unreached = function(r) return "the taps at " .. at(r.at) .. " can't be reached" .. (r.job and (": " .. r.job) or "") end,
+  taps_unreached = function(r, to, say) return "the taps at " .. at(r.at) .. " can't be reached" .. (r.job and (": " .. say(r.job, to)) or "") end,
   taps_lack_item = function(r) return "I have no " .. r.item .. " left for it" end,
   taps_step_failed = function(r) return "the " .. r.name .. " at " .. at(r.at) .. " couldn't be " .. r.op .. "d" end,
   dive_not_joined = function(r) return "a dive at " .. at(r.at) .. " didn't join" end,
@@ -98,6 +98,7 @@ return {
   side_means_nothing = function(r, to, say) return say(r.because, to) .. "; side " .. r.side .. " only means something for a block on a bus" end,
 
   waited_for_nothing = function(r, to, say) return "it has waited ten minutes and nothing here gives it: " .. say(r.because, to) end,
+  stands_holds = function(r) return r.why .. ": it goes on by itself once what stands at " .. r.at .. " is gone" end,
   gun_holds_off = function(r) return r.gun .. ": it goes on by itself once that gun is gone" end,
   bring_parts = function(r, to, say) return say(r.because, to) .. "; bring ore, plates, or the parts themselves (" .. table.concat(r.parts, ", ") .. ")" end,
   surface_gone = function(r) return "SURFACE_GONE: " .. r.name .. " was removed, with everything on it" end,

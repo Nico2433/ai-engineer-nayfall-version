@@ -251,7 +251,7 @@ return {
     return say(r.because, to) .. " (no farm can be added yet: " .. r.no_farm .. ")"
   end,
   and_cycle = function(r, to, say)
-    return say(r.because, to) .. "; " .. r.cycle
+    return say(r.because, to) .. "; " .. say(r.cycle, to)
   end,
   -- Built, and looked at before it counts.
   line_checking = function(r)
