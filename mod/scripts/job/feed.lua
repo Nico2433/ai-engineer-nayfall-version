@@ -15,11 +15,18 @@ local smelter = require("scripts.core.smelter")
 local D = require("scripts.job.feed_decide")
 local by_type = require("scripts.core.built")
 local parts = require("scripts.knowledge.parts")
+local rates = require("scripts.core.rates")
 local words = require("scripts.words.init")
 
 local M = {}
 M.OTHER_FILL = D.OTHER_FILL
 M.levels = D.levels
+M.amount = D.amount
+
+-- The fuel `name` that `runs` of `recipe` take in a machine `proto` (feed_decide.batch).
+function M.batch(proto, recipe, runs, name)
+  return D.batch(runs, recipe.energy / proto.get_crafting_speed(), rates.burner_watts(proto), prototypes.item[name].fuel_value)
+end
 
 -- Whether a recipe a furnace of prototype `p` crafts takes `item`.
 local function made_there(p, item)

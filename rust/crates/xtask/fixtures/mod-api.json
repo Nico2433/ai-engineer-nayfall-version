@@ -2339,8 +2339,10 @@
   "feed": {
     "LIMIT": "number",
     "OTHER_FILL": "number",
+    "amount": "function",
     "answer": "function",
     "asked": "function",
+    "batch": "function",
     "change_recipe": "function",
     "choose": "function",
     "fuel_out": "function",
@@ -2358,6 +2360,7 @@
     "OTHER_FILL": "number",
     "RESERVE": "number",
     "amount": "function",
+    "batch": "function",
     "fuel": "function",
     "levels": "function",
     "may": "function",

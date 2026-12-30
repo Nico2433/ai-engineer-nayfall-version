@@ -135,7 +135,11 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   end
   -- (This world's fuel: coal where the map makes it.)
   local fuel_item = goals.work_fuel(e, 5)
-  if e.get_item_count(fuel_item) < 5 then
+  -- (What this batch burns.)
+  local smelt = prototypes.recipe[plate]
+  local batch = math.min(wanted, 50)
+  local lit = smelt and feed.batch(prototypes.entity[FURNACE], smelt, math.ceil(batch / smelt.ingredients[1].amount), fuel_item) or util.PRIME_FUEL
+  if e.get_item_count(fuel_item) < lit then
     if fuel_item == "coal" then return get_coal(rec, w, 15) end
     local action, why = M.obtain(rec, w, fuel_item, 15)
     return action, why or ("needs " .. fuel_item .. " to smelt " .. plate)
@@ -145,7 +149,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     if f.valid and f.get_output_inventory().is_empty() and not smelter.holding(f) then
       local x, y = f.position.x, f.position.y
       local steps = {
-        {action = "insert", item = fuel_item, count = 5, x = x, y = y},
+        {action = "insert", item = fuel_item, count = lit, x = x, y = y},
         {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
       }
       local out = feed.fuel_out(f, fuel_item)
@@ -158,7 +162,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   local x, y = p.x, p.y + 2
   return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, spot = p, args = {steps = {
     {action = "place", item = FURNACE, x = x, y = y},
-    {action = "insert", item = fuel_item, count = 5, x = x, y = y},
+    {action = "insert", item = fuel_item, count = lit, x = x, y = y},
     {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
   }}}
 end

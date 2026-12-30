@@ -381,7 +381,7 @@ function P.burner_lab(rec, w, name)
   -- (Only a burner lab needs fuel; a heat or void one is warmed or needs nothing: its spot is what matters, hand_spot.)
   local fuel_item
   if util.energy_kind(proto) == "burner" then
-    fuel_item = goals.work_fuel(e, 5)
+    fuel_item = goals.work_fuel(e, util.PRIME_FUEL)
     if not M.reach.burns(proto.burner_prototype, fuel_item) then
       fuel_item = M.reach.fuel_for(proto, e.surface, e.force, M.search_center(rec))
     end
@@ -397,10 +397,10 @@ function P.burner_lab(rec, w, name)
     spot = {x = p.x, y = p.y, name = name}
     s.burner_lab = spot
   end
-  local how, steps, why = ap_place.stage(rec, w, {label = "lab", places = {{item.name, {position = {x = spot.x, y = spot.y}}}}, extra = fuel_item and {{fuel_item, 5}} or nil, works = not rec.deciding_goal and s.works or nil, row = "try", as_stands = true})
+  local how, steps, why = ap_place.stage(rec, w, {label = "lab", places = {{item.name, {position = {x = spot.x, y = spot.y}}}}, extra = fuel_item and {{fuel_item, util.PRIME_FUEL}} or nil, works = not rec.deciding_goal and s.works or nil, row = "try", as_stands = true})
   if how == "wait" then return steps, why end
   if how == "done" and steps.out then return nil, steps.out end
-  if fuel_item then steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y} end
+  if fuel_item then steps[#steps + 1] = {action = "insert", item = fuel_item, count = util.PRIME_FUEL, x = spot.x, y = spot.y} end
   return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
 end
 H.burner_lab = M.burner_lab
@@ -517,10 +517,13 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   end
   local spot = furnace and furnace.position or M.hand_spot(rec, machine)
   if not spot then return nil, "there's no " .. (by_recipe and "warm " or "") .. "room near home for a " .. machine .. " to smelt " .. plate end
-  local add_fuel = math.max(0, (by_recipe and 2 or 5) - (furnace and fuel(furnace) or 0))
+  -- (What this batch burns. A recipe machine's fuel it makes itself, and the first are few: two at most.)
+  local lit = feed.batch(proto, recipe.prototype, math.ceil(count / per), fuel_item)
+  if by_recipe then lit = math.min(lit, 2) end
+  local add_fuel = math.max(0, lit - (furnace and fuel(furnace) or 0))
   -- (Too little of another fuel in its slot: taken back, or ours doesn't go in.)
   local fuel_out = furnace and add_fuel > 0 and feed.fuel_out(furnace, fuel_item)
-  if fuel_out then add_fuel = by_recipe and 2 or 5 end
+  if fuel_out then add_fuel = lit end
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
   if not furnace then list[#list + 1] = {item, 1} end
