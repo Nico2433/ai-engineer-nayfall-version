@@ -191,6 +191,7 @@ local function at(p) return serpent.line(util.pos(p.position)) end
 -- Said once a place and a code, until the answer changes.
 local function tell(rec, p, answer)
   local code = answer.no or answer.wait
+  if answer.done then p.answer = nil end
   if not (code and answer.why) or p.answer == code then return end
   p.answer = code
   news.tell(rec, answer.needs and (answer.why .. " " .. answer.needs) or answer.why)
@@ -500,7 +501,9 @@ function M.next(rec, ask)
       end
       if goes(rec, answer) then
         local cost = answer.under_way.cost
-        p.by, p.claimed, p.answer, p.urgent_until = rec.id, game.tick, nil, nil
+        p.by, p.claimed, p.urgent_until = rec.id, game.tick, nil
+        -- (A wait for plates stays said: paying a pair doesn't make the wait for the next one news.)
+        if p.answer ~= "cant_pay" then p.answer = nil end
         if cost > 0 and not (p.paid_till and game.tick < p.paid_till) then
           p.paying = {plates = cost, n = answer.under_way.n, from = p.stand, tick = game.tick}
           p.paid_till = game.tick + PAID_FOR

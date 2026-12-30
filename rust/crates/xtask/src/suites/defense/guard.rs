@@ -344,6 +344,20 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         placed.len() == 2 && got["said"] == json!("cant_pay") && got["lines"] == json!(1),
         format!("{} placed, {got}", placed.len()),
     );
+    // Plates come for one pair more: the wait for the one after is the same news.
+    ask(server, "plates(1000) says(1)").await?;
+    let placed = looks(server, 900, 5).await?;
+    let got = ask(
+        server,
+        "local out = {lines = 0} for _, x in ipairs(storage.engineers[900].auto.log or {}) do if x.text:find('turrets stand at', 1, true) then out.lines = out.lines + 1 end end says(out)",
+    )
+    .await?;
+    row(
+        &mut wrong,
+        "a pair paid later, the wait for plates isn't said again",
+        placed.len() == 2 && got["lines"] == json!(1),
+        format!("{} placed, {got}", placed.len()),
+    );
 
     fresh(server).await?;
     ask(
