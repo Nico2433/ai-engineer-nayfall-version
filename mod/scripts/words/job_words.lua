@@ -9,6 +9,16 @@ local function lies(r) return r.have .. " " .. r.item .. " in the " .. r.at.name
 local NAMED = 8
 
 return {
+  -- Something on a goal's part's spot (production/goals_shared: ground_words). `stands` {thing, x, y, item}: the first of them, `more` beyond.
+  part_ground = function(r)
+    local said = {}
+    for i, x in ipairs(r.stands) do
+      said[i] = "a " .. x.thing .. " at (" .. math.floor(x.x) .. ", " .. math.floor(x.y) .. ") stands where the " .. r.label .. "'s " .. x.item .. " goes"
+    end
+    return table.concat(said, "; ") .. (r.more > 0 and ("; and " .. r.more .. " more") or "") ..
+      (r.stood and ": it goes back up once that is cleared" or ": clear it, then resume goal " .. r.goal)
+  end,
+  machines_stay = function(r, to, say) return say(r.because, to) .. "; the finished machines stay: clear it, or goal resume with x, y to move them" end,
   -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.
   vehicle_broke = function(r)
     local said = {}

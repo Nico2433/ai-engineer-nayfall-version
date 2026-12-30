@@ -123,6 +123,7 @@ function P.init(M, shared)
     end
     -- (One being built says it as what it waits for.)
     if goal.lost and goal.lost_says and goal.status ~= "ACTIVE" then d.problem = goal.lost_says end
+    if goal.ground then d.problem = words.say(goal.ground.why) end
     if full then
       d.tasks = {}
       for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(goal, t) end

@@ -52,6 +52,7 @@ Date: 26. 12. 2026
     - A hunt it turns down says what it expects to lose. If you insist, it goes, unless that would kill it.
     - A goal's belt line or machine column with something of yours on a spot builds the rest, then says what stands where, at once, instead of failing three times; it gathers nothing for that spot and moves nothing for a goal.
     - A goal stopped by something on its spot goes on by itself once that is gone.
+    - A finished goal with something on a lost part's spot says so once, shows it until it is gone and no longer asks for a resume it refuses.
     - A farm with no harvest for ten minutes no longer holds back the plates everything else waits for.
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
     - A siege now uses your mortars and other turrets that reach from near its position, even when your gun reaches farther, and they keep their ammo while it shoots.

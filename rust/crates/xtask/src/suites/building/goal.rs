@@ -125,6 +125,53 @@ pub(super) async fn line_back(server: &Server) -> R<String> {
     wall_away(server, &id).await
 }
 
+/// A line that stood, a drill of it destroyed and a wall put where it was: the goal isn't stopped, shows what stands where (never "resume",
+/// which refuses it), and the drill goes back up once the wall is gone, with nothing said any more.
+pub(super) async fn line_stood(server: &Server) -> R<String> {
+    let (_, _, id) = taken_line(server).await?;
+    let built = wall_away(server, &id).await?;
+    if built != "built" {
+        return Ok(built);
+    }
+    let view =
+        format!("local g = G.get(0, '{id}') local said = G.describe(g, false, rec).problem or '' ");
+    lua(
+        server,
+        "local d = s.find_entities_filtered{name = 'burner-mining-drill', force = f}[1] \
+         storage.t_drills = s.count_entities_filtered{name = 'burner-mining-drill', force = f} local p = d.position d.die() \
+         storage.t_wall = put('stone-wall', p.x - 0.5, p.y - 0.5) rcon.print(1)",
+    )
+    .await?;
+    let said = until(
+        server,
+        "the wall shown",
+        36000,
+        &format!("{view}rcon.print(said:find('stands where') and (g.status .. ' ' .. said) or '')"),
+    )
+    .await;
+    let Ok(said) = said else {
+        return lua(
+            server,
+            &format!("{view}rcon.print(g.status .. ' ' .. said:sub(1, 200))"),
+        )
+        .await;
+    };
+    if said.starts_with("BLOCKED") || said.contains("resume") {
+        return Ok(said);
+    }
+    lua(server, "storage.t_wall.destroy() rcon.print(1)").await?;
+    until(
+        server,
+        "the drill back and nothing shown",
+        36000,
+        &format!(
+            "{view}rcon.print(not said:find('stands where') and s.count_entities_filtered{{name = 'burner-mining-drill', force = f}} == storage.t_drills and 'back' or '')"
+        ),
+    )
+    .await?;
+    Ok("shown, back".to_string())
+}
+
 /// A goal that never stood, with a part lost, fails three trips at one part and is blocked: whether its counts are kept.
 pub(super) async fn lost_block(server: &Server) -> R<String> {
     let v = json(

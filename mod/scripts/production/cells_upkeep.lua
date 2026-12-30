@@ -195,12 +195,14 @@ function P.init(M, shared)
     if not goal.lost_why then return nil end
     local names = {}
     for _, x in ipairs(lost) do names[x[2].name] = (names[x[2].name] or 0) + 1 end
-    goal.lost_says = "what was destroyed (" .. parts.counts_text(names) .. "): " .. goal.lost_why
+    goal.lost_says = "what was destroyed (" .. parts.counts_text(names) .. "): " .. words.say(goal.lost_why)
     return nil, goal.lost_says
   end
 
   -- The next job for a goal, or nil and what it's waiting for.
   local function decide_goal(rec, w, goal, h)
+    -- (What stood on a part's spot of a goal that stood, and is gone, isn't shown any more. Here, as every kind of goal passes here.)
+    if goal.ground and not goals.still_taken(rec, goal) then goal.ground = nil end
     local decide = goal_kinds.of(goal).decide
     if decide then return decide(rec, w, goal, h, M, goals) end
     goals.evaluate(rec, goal)
