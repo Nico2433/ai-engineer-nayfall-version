@@ -36,9 +36,7 @@ const GOAL: &str = r#"e.teleport({-18, -18}) storage.goals = {} storage.parts = 
     goals.news = function(_, _, text) said[#said + 1] = text end
     local function take(k) parts.taken(made[k].unit_number) made[k].destroy() end
     -- (The parts' second on the clock.)
-    local function second()
-      if parts.tick then parts.tick() else parts.free_arms() goals.parts_watch() end
-    end
+    local function second() parts.free_arms() goals.parts_watch() end
     local function quiet() goal.parts_news.tick = game.tick - 600 second() end
     local works = rec.auto and rec.auto.works
     local function done() goals.news = news storage.goals = {} storage.parts = nil if rec.auto then rec.auto.works = works end end

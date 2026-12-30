@@ -89,7 +89,7 @@ local function check_drill_spot(e, proto, center, direction)
   end
   if #names == 1 then
     local n = counts[names[1]]
-    if n < size * size then return nil, "only " .. n .. " of " .. size * size .. " tiles have " .. names[1] end
+    if n < size * size then return nil, {code = "few_ore_tiles", n = n, of = size * size, resource = names[1]} end
     return nil
   end
   local best, best_name = full_drill_spot(e, proto, center, center, direction, 8, counts)
@@ -237,9 +237,8 @@ local function container_at_drill(rec, proto, p)
       "), not where you asked: a chest beside a drill takes nothing", best.drill
   end
   if nearest then
-    return nil, "not at any drill's output: the " .. nearest.drill.name .. " at " .. serpent.line(util.pos(nearest.drill.position)) ..
-      (nearest.fed and (" already feeds the " .. nearest.fed.name) or (" drops at " .. serpent.line(util.pos(nearest.tile)) ..
-        (nearest.dist > DRILL_SNAP and ", too far from here to snap to it (place the chest there)" or ", where it can't be placed")))
+    return nil, {code = "not_at_drill", name = nearest.drill.name, at = util.pos(nearest.drill.position), feeds = nearest.fed and nearest.fed.name,
+      drop = not nearest.fed and util.pos(nearest.tile) or nil, far = not nearest.fed and nearest.dist > DRILL_SNAP or nil}
   end
 end
 M.container_at_drill = container_at_drill

@@ -232,7 +232,8 @@ function M.far_note(rec, item, per_minute, plain, order)
   if not left then return not plain and "" or nil end
   local why = left.why
   if left.quality then
-    why = "I fetch the normal quality only"
+    -- (Of this ask, which is for normal ones: a ghost of a quality is fetched at it.)
+    why = "this takes normal quality, not " .. left.quality
   elseif order then
     why = why or left.death and "the way there is sure death" or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. "take it from there first"
   else

@@ -211,6 +211,21 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         &got,
     );
 
+    // One figure for "this engineer's": what is noted is what somebody sets out for.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "eng(900, 0, 0) for _, x in ipairs({180.5, 220.5}) do put('stone-wall', x, 0.5).die('enemy', biter(x, 10)) end \
+         local P = mod('knowledge.guard_places') says({P.at(s.index, f.index, {x = 180.5, y = 0.5}) ~= nil, P.at(s.index, f.index, {x = 220.5, y = 0.5}) ~= nil})",
+    )
+    .await?;
+    row(
+        wrong,
+        "a loss is noted 180 from home, and not 220 from it, where nobody goes",
+        got == json!([true, false]),
+        &got,
+    );
+
     // Turrets taken out stay out past half an hour, until something there is attacked again.
     fresh(server).await?;
     ask(
@@ -228,7 +243,11 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
     ask(server, "plates(20000) says(1)").await?;
     wait_ticks(server, 3).await?;
     let later = looks(server, 900, 3).await?;
-    let told = ask(server, "says(lines(900, 'A turret was taken out'))").await?;
+    let told = ask(
+        server,
+        "says({lines(900, 'A turret was taken out'), lines(900, 'on an order'), lines(900, 'by hand')})",
+    )
+    .await?;
     ask(
         server,
         "local w = s.find_entities_filtered{name = 'stone-wall'}[1] local b = group(40, 40, 24, 4, 24, 4) \
@@ -239,7 +258,7 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
     row(
         wrong,
         "taken out: none back after half an hour, said once; some again after an attack",
-        at_once.is_empty() && later.is_empty() && told == json!(1) && !attacked.is_empty(),
+        at_once.is_empty() && later.is_empty() && told == json!([1, 1, 0]) && !attacked.is_empty(),
         format!(
             "at once {}, 31 minutes on {}, said {told}, after a bite {}",
             at_once.len(),

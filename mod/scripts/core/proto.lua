@@ -68,7 +68,7 @@ function M.recipe_refusal(p, recipe, surface)
 end
 
 -- Sets `machine` to `recipe`: whether it has it now, read back from the machine (set_recipe raises nothing for one it can't take),
--- and the stacks the change took out of it, which are the caller's to keep.
+-- and the stacks the change took out of it, which are the caller's to keep (job/feed.lua `change_recipe` puts them in the pack).
 function M.set_recipe(machine, recipe)
   local ok, removed = pcall(machine.set_recipe, recipe)
   local now = ok and machine.get_recipe()

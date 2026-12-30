@@ -5,6 +5,7 @@
 -- said so: the silo it launches is the pack's copy (the real one launches only by a player's button), and the arrival is a teleport.
 -- Everything that can refuse is asked before the launch; from there the flight is `rec.ride`, run by `sweep` whatever becomes of the job,
 -- with `rec.travel` as in any pod (crew/ship.lua). The pack never leaves the character.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local walkable = require("scripts.core.walkable")
 local memory = require("scripts.crew.memory")
@@ -115,8 +116,7 @@ local function pick(rec, ride, force_it)
       elseif hold_of(rocket).is_empty() then nearer("empty", rocket)
       else
         local items, used = cargo_of(hold_of(rocket))
-        loaded[#loaded + 1] = "the one at " .. serpent.line(util.pos(rocket.silo.position)) .. " carries " .. few(items, 3) .. " (" .. used .. " of " ..
-          #hold_of(rocket) .. " slots)"
+        loaded[#loaded + 1] = {at = util.pos(rocket.silo.position), items = items, used = used, slots = #hold_of(rocket)}
         nearer("loaded", rocket)
       end
     end
@@ -125,11 +125,9 @@ local function pick(rec, ride, force_it)
   if best.empty then return best.empty.rocket, false, free end
   if best.loaded and force_it then return best.loaded.rocket, true, free end
   if best.loaded then
-    table.sort(loaded)
-    return nil, "every ready rocket left here is loaded: " .. table.concat(loaded, "; ") ..
-      ". I fly with that cargo aboard if my owner says so: ask them which (a ping on it), or if they already said to, travel again with force true"
+    return nil, {code = "rockets_loaded", rockets = loaded}
   end
-  return nil, "no rocket of yours here is ready (each of us needs their own)"
+  return nil, {code = "no_rocket_ready"}
 end
 
 -- Where it will stand on `surface`: ground near the spawn it can walk from, else nil.
@@ -145,7 +143,7 @@ function P.start(rec, ride, args, by)
   local why = ride.refusal(e.force)
   if why then util.fail("I can't take the one-way rocket: " .. why) end
   local rocket, cargo, free, named = pick(rec, ride, args.force)
-  if not rocket then util.fail("I can't take the one-way rocket: " .. cargo) end
+  if not rocket then util.fail("I can't take the one-way rocket: " .. words.say(cargo)) end
   local others = 0
   for _, player in pairs(e.force.players) do
     if player.physical_surface == e.surface then others = others + 1 end

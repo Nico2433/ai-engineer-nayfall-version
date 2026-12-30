@@ -1,4 +1,5 @@
 -- Job part, job kinds walk, follow and come.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local engineer = require("scripts.crew.engineer")
@@ -78,6 +79,12 @@ local function behind(surface, name, position, from)
   return surface.find_non_colliding_position(name, spot, FOLLOW_GAP + 1, 0.5) or {x = position.x, y = position.y}
 end
 
+-- jobs_policy.person, with why they can't be reached in words.
+local function whom(rec, key)
+  local character, label, why, elsewhere = person(rec, key)
+  return character, label, why and words.say(why), elsewhere
+end
+
 -- Nobody to go to for now: stand, wait for them, say so once; given up after FOLLOW_GIVE_UP. `doing`: "following" or "coming".
 local function await(rec, job, label, why, doing)
   if not job.away then engineer.halt(rec); job.walk = nil; job.away = game.tick end
@@ -94,7 +101,7 @@ local kind_follow = {
   endless = true, -- (never ends by itself: nothing may wait for it to, jobs_making's wait_for_drills)
   start = function(rec, args)
     local key = person_arg(rec, args, true)
-    local character, label, why = person(rec, key)
+    local character, label, why = whom(rec, key)
     if not character then util.fail((label or "Your owner") .. " " .. why) end
     if loops(rec, key) then
       util.fail(label .. " is following you (or someone who follows you): two engineers following each other would only circle. " ..
@@ -106,7 +113,7 @@ local kind_follow = {
     local id = engineer_key(job.player)
     if id and not storage.engineers[id] then util.fail((job.label or "The engineer") .. " is gone (removed), so there's nobody to follow") end
     if id and loops(rec, job.player) then util.fail(job.label .. " now follows you: two engineers following each other would only circle") end
-    local character, label, why = person(rec, job.player)
+    local character, label, why = whom(rec, job.player)
     if not character then
       await(rec, job, label, why, "following")
       return nil
@@ -129,12 +136,12 @@ local kind_follow = {
 local kind_come = {
   start = function(rec, args)
     local key = person_arg(rec, args, true)
-    local character, label, why = person(rec, key)
+    local character, label, why = whom(rec, key)
     if not character then util.fail((label or "Your owner") .. " " .. why) end
     return {player = key, label = label, describe = "coming to " .. (label or "you")}
   end,
   tick = function(rec, job)
-    local character, label, why, elsewhere = person(rec, job.player)
+    local character, label, why, elsewhere = whom(rec, job.player)
     -- (On another surface, whichever of the two crossed: waited for, as following does.)
     if elsewhere then
       await(rec, job, label, why, "coming")

@@ -152,7 +152,7 @@ const BUS: &str = r#"fresh(58) e.teleport({-30, 20}) kit() e.insert{name = 'iron
         local n = prototypes.item[st.item].place_result.name
         if e.get_item_count(st.item) == 0 then e.insert{name = st.item, count = 20} end
         local m, _, why = B.create(e, {name = n, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe, type = st.belt_type}, st.item, {rec = rec})
-        if m then e.remove_item{name = st.item, count = 1} rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) else refused = refused or why end
+        if m then e.remove_item{name = st.item, count = 1} rec.built[m.unit_number] = m mod('parts').bind(rec.id, goal, m) else refused = refused or mod('words.init').say(why) end
       end
     end
     assert(not refused, 'refused: ' .. tostring(refused))
@@ -250,12 +250,14 @@ const BOUNDED: &str = r#"fresh(58) e.teleport({-55, 55})
   local goal = {id = 'g9', item = 'iron-plate', kit = {inserter = 'burner-inserter', chest = 'wooden-chest'},
     line = {resource = 'iron-ore', drill = 'burner-mining-drill', furnace = 'stone-furnace', recipe = 'iron-plate', units = 2, unit_rate = 15}}
   local _, why for i = 1, 6 do _, why = mod('lines').place(rec, goal, {x = 0, y = 0}, all) assert((why ~= nil) == (i == 6), 'a hundred corners a call: ' .. i) end
+  why = why and mod('words.init').say(why)
   assert(why:find('600 iron-ore tiles nearest', 1, true) and why:find('of 2000', 1, true), 'line: ' .. why)
   -- (Few enough for the coal the engineer brings by hand: the coal patch a fuel drill would stand on is there or not by the cases before.)
   local belted = G.add(rec, 'iron-plate', 130, 'PLAYER')
   assert(belted.line and belted.line.mode == 'belt', 'not a belt line: ' .. belted.status .. ' ' .. tostring(belted.no_line or belted.reason))
   local code
   for i = 1, 3000 do _, code, why = mod('belt_line').step(rec, belted, {x = 0, y = 0}, all) if code then break end end
+  why = why and mod('words.init').say(why)
   assert(code and why:find('800 iron-ore tiles nearest', 1, true), 'belt: ' .. tostring(code) .. ' ' .. tostring(why))
   storage.goals = {}
   mod('tools').run(0, 'mine_patch', {resource = 'iron-ore', per_second = 0.5})

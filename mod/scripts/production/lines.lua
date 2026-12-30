@@ -98,8 +98,7 @@ local function pick_belt(force, ctx, need, held)
     best = math.max(best, c.lane)
   end
   if #list > 0 then
-    return nil, string.format("%.2f items/s don't fit one lane of the fastest belt here (%.2f/s): a belt of its own for the ore " ..
-      "and the fuel isn't built yet; ask for less", need, best), nil, best
+    return nil, {code = "line_lane_short", need = need, best = best}, nil, best
   end
   -- (The research unlocking one, by name: the same answer every time.)
   local names = {}
@@ -107,8 +106,7 @@ local function pick_belt(force, ctx, need, held)
     for _, name in ipairs(util.unlockers(recipe)) do names[#names + 1] = name end
   end
   local tech = techs.best(force, names)
-  return nil, "a belt line needs a transport belt, and none can be made here yet" ..
-    (tech and ("; research " .. techs.text(tech) .. ", then ask again") or ""), "NO_BELT"
+  return nil, {code = "line_no_belt", research = tech and techs.text(tech) or nil}, "NO_BELT"
 end
 
 M.pick_belt = pick_belt
@@ -202,8 +200,8 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
   size.made = spec.made
   local per_drill_min = size.per_drill / spec.amount * spec.made * 60
   if size.drills > BELT_MAX then
-    return nil, util.rate_text(rate) .. " of " .. line.product .. " takes " .. size.drills .. " " .. line.drill .. "s and a belt line's one row holds " ..
-      BELT_MAX .. ": ask for at most " .. util.rate_text_down(BELT_MAX * per_drill_min) .. " (split fields aren't built yet)"
+    return nil, {code = "line_too_long", rate = rate, product = line.product, drills = size.drills, drill = line.drill, holds = BELT_MAX,
+      most = BELT_MAX * per_drill_min}
   end
   local drill, furnace = prototypes.entity[line.drill], prototypes.entity[line.furnace]
   local item = inserter and prototypes.item[inserter]
@@ -214,8 +212,7 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
   if fuel_min > 0 then
     local budget = fuel_budget(force, fuel)
     if not budget then
-      return nil, "a belt line burns " .. util.per_s(fuel_min) .. " " .. fuel .. "/s, and " .. fuel ..
-        " isn't mined from a patch here, so neither the engineer by hand nor fuel drills can keep it in"
+      return nil, {code = "line_fuel_unmined", burns = fuel_min, fuel = fuel}
     end
     if fuel_min > budget then
       -- The fastest rate whose line stays within the budget (a direct line always does).
@@ -225,12 +222,11 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
         s.made = spec.made
         if math.max(s.drills, s.furnaces) <= M.DIRECT_MAX or fuel_use(s, drill, furnace, ins, fuel) * 60 <= budget then most = r; break end
       end
-      over = string.format("%s of %s burns %s %s/s in its drills, furnaces and inserters, more than the %s/s " ..
-        "the engineer can keep in by hand: ask for at most %s", util.rate_text(rate), line.product, util.per_s(fuel_min), fuel, util.per_s(budget), util.rate_text_down(most))
+      over = {code = "line_fuel_over", rate = rate, product = line.product, burns = fuel_min, fuel = fuel, budget = budget, most = most}
       -- Past the budget: fuel drills, when the fuel is mined from a patch near home. (The engineer then refuels the
       -- line's burners from their output, mining none by hand: nothing is left over the budget.)
       fd = fuel_drills(force, ctx, fuel, fuel_min)
-      if not fd then return nil, over .. " (and there's no " .. fuel .. " patch near home for fuel drills)" end
+      if not fd then return nil, {code = "line_no_fuel_patch", fuel = fuel, because = over} end
     end
   end
   -- (With fuel drills, the fuel lane carries all they mine.)
@@ -246,7 +242,7 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
   if fd then
     line.fuel_drills, line.fuel_drill, line.fuel_resource = fd.count, fd.drill, fd.resource
     line.fuel_mined = math.floor(fd.gross * 10 + 0.5) / 10
-    -- (Kept for when no patch is near enough the line's head: belt_line.place blocks the goal with it.)
+    -- (Kept for when no patch is near enough the line's head: belt_line.step blocks the goal with it.)
     line.over_budget = over
     line.fuel_by = "its own " .. fuel .. " drills (" .. fd.count .. " " .. fd.drill .. "s mining " .. util.per_s(line.fuel_mined) .. " " .. fuel ..
       "/s onto the fuel lane), " .. util.per_s(line.fuel_min) .. " " .. fuel .. "/s in all"
@@ -276,13 +272,12 @@ function M.plan(force, surface, center, entry, rate, fuel, inserter)
   if not reach.present(ctx, resource.name) then
     -- (A plant gives it here: its route is a farm goal, which ends at its harvest chest.)
     local hint = reach.plant_hint(ctx, ingredient.name)
-    return nil, "a line that runs by itself needs a " .. resource.name .. " patch near home, and there's none" ..
-      (hint and ("; " .. ingredient.name .. " comes from a plant here: a goal for " .. hint.seed .. " farms it, and a farm ends at its harvest chest (not connected to furnaces)") or "")
+    return nil, {code = "line_no_patch", resource = resource.name, plant_item = hint and ingredient.name or nil, seed = hint and hint.seed or nil}
   end
   local drill, fits = burner_drill(ctx, force, resource.resource_category)
   if not drill then
-    return nil, fits and ("a line that runs by itself needs a burner drill for " .. resource.name .. ", and none can be made here yet")
-      or ("no available burner drill can mine the " .. resource.name .. " patch here (a drill that fits one needs its own kind of deposit)")
+    if fits then return nil, {code = "line_no_burner_drill", resource = resource.name} end
+    return nil, {code = "line_drill_unfit", resource = resource.name}
   end
   -- What one unit makes a minute: the drill's ore, limited by what the furnace can smelt.
   local props = resource.mineable_properties
@@ -377,7 +372,7 @@ function M.place(rec, goal, home, avoid)
   local S = goal.line_search
   if not S then
     local list, total = corners(e, line, home, avoid)
-    if not list then return nil, "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
+    if not list then return nil, {code = "line_no_resource", resource = line.resource, reach = SEARCH} end
     S = {list = list, total = total, i = 1}
     goal.line_search = S
   end
@@ -399,8 +394,7 @@ function M.place(rec, goal, home, avoid)
   end
   if last < #S.list then S.i = last + 1 return nil end
   goal.line_search = nil
-  return nil, "there's no room for " .. line.units .. " " .. line.drill .. "s in a row on the " .. line.resource .. " near home" ..
-    layout.bounded(TILES, S.total, line.resource, "goal resume with x, y on a free part of the patch")
+  return nil, {code = "line_no_room", units = line.units, drill = line.drill, resource = line.resource, tried = TILES, total = S.total}
 end
 
 -- What the line's block is made of, in the order it goes up: drills, furnaces, then the inserters and chests.

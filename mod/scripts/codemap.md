@@ -14,9 +14,13 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `words/init.lua` | `say(reason, to)`: the sentence of a reason ({code, facts}, a bare code, or an old save's sentence) |
 | `words/classes.lua` | Which codes (or phrases) are of a class (searching, permanent, cycle, checking), and reasons compared |
+| `words/combat_words.lua` | The templates of combat/'s codes, and of what of a unit's harm can't be read |
+| `words/core_words.lua` | The templates of core/'s codes |
+| `words/crew_words.lua` | The templates of crew/'s codes |
 | `words/job_words.lua` | The templates of job/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
+| `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
 | `words/production_words.lua` | The templates of production/'s codes |
 
 ## core: shared helpers, reached through `util`
