@@ -31,6 +31,7 @@ D.ROWS = {
   build_order = {own = true, given = true, force = true, far = true, keeps = "left", belts = "left", put_away = "left", calm = true}, -- a player's ghosts
   feed = {own = true, given = true, force = true, far = true, calm = true}, -- its goals' labs and machines
   feed_order = {own = true, given = true, force = true, far = "part", keeps = "left", calm = true}, -- a player's standing order (keep-fed)
+  fuel = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true}, -- keep-fed's fuel
   -- a mend's repair pack, the artillery's shells, a vehicle's fuel and rounds
   supplies = {own = true, given = "anywhere", force = true, far = "part", keeps = "left", put_away = "left", calm = true, kit = "given"},
   -- better rounds for the turrets

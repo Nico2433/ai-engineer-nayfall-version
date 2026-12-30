@@ -558,7 +558,7 @@ function M.advance(rec, w, intent, h, unlock)
     if not tile then return answer(action, why) end
   end
   local lab = util.standing_type(e.surface, nil, "lab", at(tile, "lab"), 0.3)
-  if not lab or (rec.built or {})[lab.unit_number] ~= lab then return nil end
+  if not lab or not by_type.own(rec, lab.unit_number) then return nil end
   research_own.queue(rec, e.force.technologies[tech.name])
   if e.force.current_research and e.force.current_research.name ~= tech.name then return nil, {code = "being_researched", tech = e.force.current_research.name} end
   local left = math.ceil(tech.research_unit_count * (1 - (e.force.current_research and e.force.research_progress or 0)))

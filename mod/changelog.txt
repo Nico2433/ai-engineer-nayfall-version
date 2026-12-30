@@ -114,6 +114,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - With two tanks side by side, a clear now fits equipment into the tank it fights from, also when it has to fetch from chests first.
     - Buildings its vehicle destroyed weren't mentioned; arriving or failing, it names them and where they stood.
     - Setting a machine's recipe to hand-feed it destroyed modules the new recipe didn't allow; they go to its pack now.
     - What it has written in the chat window (its corpse, gear it can't put away) isn't said again by the AI, and its corpse lines follow your language (English, Spanish).

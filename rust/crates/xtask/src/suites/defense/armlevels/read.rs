@@ -509,24 +509,9 @@ async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
         .await?;
     let cleared = feed.game.tool("clear", json!({"x": 0, "y": 90})).await?;
     server.lua("game.speed=3 rcon.print(1)").await?;
-    // (The handles are the scenario's: the mod is asked for the unit number.)
-    let first = num(server, "rcon.print(storage.lv_t1.unit_number)").await?;
-    let sat = server
-        .until("armtwo: in a tank", 60.0, async || {
-            let n = modl(
-                server,
-                "local v=storage.engineers[0].entity.vehicle rcon.print(v and v.unit_number or 0)",
-            )
-            .await?;
-            let n: f64 = n.trim().parse().map_err(|e| format!("armtwo: {e}: {n}"))?;
-            Ok((n > 0.0).then_some(if n == first {
-                "the first tank"
-            } else {
-                "the second tank"
-            }))
-        })
-        .await;
+    let sat = hand::seat(server).await?;
     let after = server.lua(grids).await?;
+    hand::fitted("armtwo", sat.as_ref().ok().copied(), &after, bad);
     println!(
         "read\tarmtwo\tclear\tin {}\tgrid pieces {}\tok {}\tanswer {}",
         sat.unwrap_or("none"),
@@ -540,10 +525,8 @@ async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     );
     server.lua("game.speed=1 rcon.print(1)").await?;
     feed.game.tool("stop", json!({})).await?;
-    server
-        .lua("for _,k in ipairs({'lv_t1','lv_t2'}) do if storage[k].valid then storage[k].set_driver(nil) storage[k].destroy() end end rcon.print(1)")
-        .await?;
-    Ok(())
+    server.lua(hand::NO_TANKS).await?;
+    hand::two_fetch(server, feed, bad).await
 }
 
 /// The scenes, run with the other cases of `armlevels`.
