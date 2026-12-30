@@ -10,7 +10,6 @@ local match = require("scripts.combat.match")
 local M = {}
 
 local CLEAR = 8 -- tiles beyond a unit's own range, for a spot a turret under attack is loaded from
-local NEST = 16 -- tiles: no nearer a nest than this
 local FARTHEST = 60 -- tiles: no enemy's range and CLEAR reach farther
 local NEAR = how_near.turret
 
@@ -34,14 +33,14 @@ local function open_way(e, from, to)
   return true
 end
 -- Where a turret under attack is loaded from: within the hand's reach on its far side from the nearest enemy, out of every enemy's
--- reach and not up against a nest; nil: there is none now.
+-- own reach and where the mod's own work may go (knowledge/calm, the walk's own question); nil: there is none now.
 function M.far_side(e, t)
   local foe = enemies.nearest(e.surface, e.force, t.position, FARTHEST)
   if not foe then return nil end
   local dx, dy = t.position.x - foe.position.x, t.position.y - foe.position.y
   local d, back = math.max(math.sqrt(dx * dx + dy * dy), 0.1), e.reach_distance - 2 -- (a floor: one standing on its centre)
   local at = {x = t.position.x + dx / d * back, y = t.position.y + dy / d * back}
-  if not enemies.any_near(e.surface, e.force, at, NEST, {"unit-spawner"}) and open_way(e, e.position, at) then return at end
+  if how_near.may(e, at, "work").go and open_way(e, e.position, at) then return at end
 end
 
 -- What the engineer's best loaded gun adds against `enemies` (nothing with a blast: not fired among its own turrets).
