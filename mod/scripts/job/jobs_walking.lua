@@ -10,6 +10,7 @@ local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
 local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
+local calm_round = require("scripts.knowledge.calm_round")
 local arms = require("scripts.knowledge.arms")
 local engineer = require("scripts.crew.engineer")
 local motion = require("scripts.crew.motion")
@@ -301,7 +302,7 @@ local function step_walk(rec, walk, job)
         rest = {}
         for i = walk.index, #walk.path do rest[#rest + 1] = walk.path[i] end
       end
-      local by = danger.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target)
+      local by = calm_round.way_round(e.surface, e.force, rest, e.position, walk.by or walk.goal or walk.target)
       if by then
         walk.by, walk.path, walk.detours = e.surface.find_non_colliding_position("character", by, 8, 0.5) or by, nil, (walk.detours or 0) + 1
         return nil
@@ -410,13 +411,14 @@ local function check_spot(rec, position)
   end
 end
 
--- An order to go to `position` (knowledge/calm.ordered): where it goes and the warning; raises when it is sure death. What the
+-- An order to go to `position` (knowledge/calm.may, an order): where it goes and the warning; raises when it is sure death. What the
 -- player or the model asks for is one; what a job of the mod needs on the way isn't (check_spot).
 local function check_safe(rec, position, short)
   -- (Short of its own corpse is of no use: that order is refused, with what does go in for it.)
   local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
   local near = c and c.entity.surface == rec.entity.surface
-  local spot, line = how_near.ordered(rec.entity, position, short and not near)
+  local may = how_near.may(rec.entity, position, "order", {short = short and not near})
+  local spot, line = may.by, may.words
   if spot then
     local bare = how_near.outrun(rec.entity, position)
     return spot, bare and (line and (line .. ". " .. bare) or bare) or line

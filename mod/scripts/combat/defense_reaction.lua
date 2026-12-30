@@ -92,6 +92,7 @@ local function behind(e, job, turret, list, now)
   end
   return b.at
 end
+local LOOK_AGAIN = 24 -- tiles run before the way round is looked at again
 -- The point to flee to and what it is, `list` the attackers about; `job` keeps what was chosen (`refuge`) and given up (`spent`).
 local function flee_to(rec, job, list, now)
   local e = rec.entity
@@ -115,6 +116,13 @@ local function flee_to(rec, job, list, now)
     return at, where, near or 6
   end
   if to.kind == "turrets" then
+    -- (Round the worms and guns on the way: looked at when the turrets are chosen, at the point gone by and every LOOK_AGAIN tiles.)
+    local r = job.round
+    if not r or r.turret ~= to.turret.unit_number or r.by and util.distance(e.position, r.by) <= 4 or util.distance(e.position, r.from) > LOOK_AGAIN then
+      r = {turret = to.turret.unit_number, from = {x = e.position.x, y = e.position.y}, by = flight.by(e, to.turret.position)}
+      job.round = r
+    end
+    if r.by then return toward(r.by, "its loaded turrets", 3.5) end
     local spot = behind(e, job, to.turret, list, now)
     return toward(spot or to.at, "its loaded turrets", spot and 1 or 3.5)
   end

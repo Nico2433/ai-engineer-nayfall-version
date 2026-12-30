@@ -88,7 +88,7 @@ function M.grab_under_fire(rec)
   end)
 end
 
--- Why an ordered trip to the corpse `c` isn't begun (knowledge/calm.trip), or nil; with the figures it was judged by and the line
+-- Why an ordered trip to the corpse `c` isn't begun (knowledge/calm.may, a trip), or nil; with the figures it was judged by and the line
 -- the reply says of a risky way. An arming under way is waited for: the way is asked again as it sets out (the job's tick).
 local function refused(rec, c, armed)
   local e = rec.entity
@@ -98,11 +98,12 @@ local function refused(rec, c, armed)
     local now = no and ("As I am now: " .. no:gsub("^Not started: ", "")) or warning
     return nil, nil, now and ("I judge the trip again once I'm armed, and may refuse it then. " .. now) or nil
   end
-  local stop, v, why = how_near.trip(e, c.entity.position, false, c.tried)
-  if not stop then return nil, v, why end
+  local trip = how_near.may(e, c.entity.position, "trip", {asked = true, died = c.tried})
+  local v, why = trip.v, trip.words
+  if trip.go then return nil, v, why end
   local left = deaths.seconds_left(c)
   local lasts = left and (". The corpse lasts " .. math.ceil(left / 60) .. " more minutes") or ""
-  if stop == "death" then why = "the trip to the corpse at " .. serpent.line(c.position) .. " is " .. why end
+  if trip.code == "death" then why = "the trip to the corpse at " .. serpent.line(c.position) .. " is " .. why end
   return "Not started: " .. why .. ". What would make it possible: " .. how_near.would_help(v) .. lasts, v
 end
 

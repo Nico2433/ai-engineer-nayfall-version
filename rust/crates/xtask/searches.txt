@@ -103,4 +103,5 @@
 1 G ui/director: a free spot for the camera
 2 G knowledge/arms_line: a part of knowledge/arms (the engine of what is in a line of fire): what of ours and which trees and rocks stand in it
 1 G knowledge/calm: where the body fits beside the last safe point of a walk
-1 G knowledge/refuge: whether the body has ground to stand on where it would run
+1 N knowledge/calm_round: the worms and others' guns whose reach a path crosses, to find a way round (moved from knowledge/danger)
+2 G knowledge/refuge: whether the body has ground to stand on where it would run, and where it would go round a worm

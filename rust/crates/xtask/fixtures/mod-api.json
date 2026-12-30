@@ -1042,8 +1042,8 @@
     "ghosts": "number",
     "give_back": "number",
     "gun_at": "function",
+    "may": "function",
     "mine": "number",
-    "ordered": "function",
     "outrun": "function",
     "refuge": "function",
     "replace": "number",
@@ -1053,13 +1053,15 @@
     "stand": "number",
     "stuck": "number",
     "take": "number",
-    "trip": "function",
     "turn_back": "number",
     "turns": "function",
     "turret": "number",
-    "walk": "function",
+    "way": "function",
     "withdraw": "number",
     "would_help": "function"
+  },
+  "calm_round": {
+    "way_round": "function"
   },
   "calm_walk": {
     "carries": "function",
@@ -1424,8 +1426,7 @@
     "assess_route": "function",
     "describe": "function",
     "reach": "function",
-    "record_death": "function",
-    "way_round": "function"
+    "record_death": "function"
   },
   "deaths": {
     "GEAR_BONUS": "number",
@@ -1889,6 +1890,7 @@
     "is_gun": "function",
     "is_roaming": "function",
     "keeps_off": "function",
+    "kept": "function",
     "left_out": "function",
     "max_health": "function",
     "moves": "function",
@@ -1899,6 +1901,8 @@
     "off_nests": "function",
     "reach": "function",
     "sends": "function",
+    "settled": "function",
+    "somebody": "function",
     "spared": "function",
     "spawned": "function",
     "walk_counts": "function"
@@ -4068,6 +4072,7 @@
     "FAR": "number",
     "RANGED": "number",
     "behind": "function",
+    "by": "function",
     "of": "function",
     "outruns": "function",
     "range_of": "function",

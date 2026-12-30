@@ -236,6 +236,7 @@ To add a job kind:
 | `knowledge/danger.lua` | How dangerous a spot is |
 | `knowledge/calm.lua` | How near an enemy has to be to matter, by what is to be done there |
 | `knowledge/calm_walk.lua` | What a walk on foot would cost, by what it has on and what is seen (a part of calm) |
+| `knowledge/calm_round.lua` | The way round worms and others' guns a path goes into (a part of calm) |
 | `knowledge/refuge.lua` | Where to run from what is on the engineer: turrets, home or open ground |
 | `knowledge/faster.lua` | Whether a unit outruns the engineer |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |

@@ -75,8 +75,8 @@ flowchart TD
 | `idle` | `crew/corpse.lua` `tick`; `crew/deaths.lua` `due`, `ranked` | `corpse/safe` |
 | `held`, `stays` | `job/jobs.lua` `stop`; `crew/corpse.lua` `tick` | `corpse/stopped` |
 | `night`, `dawn` | `core/lightning.lua` `waits_for_dawn` | `planets/night-corpse` |
-| `near`, `safe`, `later` | `crew/corpse.lua` `tick`; `knowledge/calm.lua` `trip` | `survive/near`, `corpse/unsafe`, `defense/judges` |
-| `order`, `deadly`, `no` | `tool/tools_combat.lua` `recover_corpse`; `job/kind_recover.lua` `next_corpse`; `knowledge/calm.lua` `trip` | `corpse/tool`, `survive/list`, `defense/again` |
+| `near`, `safe`, `later` | `crew/corpse.lua` `tick`; `knowledge/calm.lua` `may` | `survive/near`, `corpse/unsafe`, `defense/judges` |
+| `order`, `deadly`, `no` | `tool/tools_combat.lua` `recover_corpse`; `job/kind_recover.lua` `next_corpse`; `knowledge/calm.lua` `may` | `corpse/tool`, `survive/list`, `defense/again` |
 | `go` | `job/kind_recover.lua` `next_corpse` | `corpse/safe` |
 | `meet`, `back` | `job/jobs_walking.lua` `approach`; `knowledge/calm.lua` `turns` | `defense/calmcloser`, `corpse/turn` |
 | `grab`, `done` | `job/kind_recover.lua` `grab_corpse`, `take_corpse` | `corpse/safe`, `full/recover`, `full/gear-first` |
