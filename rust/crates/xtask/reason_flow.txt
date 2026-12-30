@@ -33,9 +33,7 @@ knowledge/milestones r.reason: settle is given sentences
 knowledge/milestones v.why: skip_for is given words.say's
 production/block_shape bus: a list of parts, no reason
 production/block_taps b.why: blocked and cancel write sentences
-production/block_taps last.why: jobs keeps tostring of the message
 production/cells_build retry.why: tostring(result) of a job
-production/fluid_line_outlets why: the verdict is sentences
 production/goals_create goal.reason: goal.reason is a goal's status words (goals.block says them)
 production/goals_graph b.why: a travel blocker's words
 production/goals_index goal.reason: goal.reason is a goal's status words (goals.block says them)
