@@ -52,7 +52,7 @@ local function stock(rec, opts)
       n = had(item, ALL, "gear_near")
       -- (Less than a stack near: what the places farther off bring of one, though it be less.)
       local stack = prototypes.item[item].stack_size
-      if n < stack then
+      if n < stack and not opts.near then -- (`near`: nothing farther than a walk near by is counted)
         n = math.max(n, had(item, stack, "gear"))
         -- (And what its own machines are making of it, for who waits there for that.)
         if opts.waits and n < stack then

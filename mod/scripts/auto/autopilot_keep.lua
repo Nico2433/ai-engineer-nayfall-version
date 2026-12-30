@@ -89,7 +89,7 @@ local function feed_labs(rec, labs, by)
     local held = e.get_item_count(item)
     local left, n, looking, refused, _, no = supply.take_steps(rec, item, total[item] - held, steps, {row = "feed", by = by, part = true, feeds = feeds})
     avail[item] = held + n
-    if looking and not short then short, reason = "looking through the base for " .. item, false end
+    if looking and not short then short, reason = words.say({code = "looking_through", item = item}), false end
     if left > 0 and not short then
       short, reason = words.made(no) or refused or ("no " .. item .. " left to take for the labs"), item .. ":" .. (no and no.code or "none")
     end

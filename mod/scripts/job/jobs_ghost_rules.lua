@@ -67,25 +67,36 @@ end
 -- Why the engineer isn't to build at `ghost`, or nil. A chunk with nothing near it is judged once (`job.safe`); else each ghost
 -- at its own place, and a refusal holds for REASK: enemies come and go. An order is told once of a risky way (`job.warning`).
 local REASK = 60 * 60
+local NEAR_FOR = 600
+-- Seconds it is at a cell of 8 tiles with the items in the pack: it builds a ghost a tick, the rest is the steps between them (played on
+-- foot: 8 ghosts 38 ticks, 16 of 2 tiles 59, 64 walls 117).
+local STOP, A_GHOST = 1, 1 / 64
 local function unsafe_spot(rec, job, ghost)
   local e, p = rec.entity, ghost.position
   local chunk = geometry.chunk_key(p)
   local middle = {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16}
-  if job.safe[chunk] == nil then job.safe[chunk] = how_near.foe(e.surface, e.force, middle, "ghosts") == nil end
-  if job.safe[chunk] == true then return nil end
+  local seen_chunk = job.safe[chunk]
+  -- (Nobody near is looked at again as time goes: a job may last half an hour.)
+  if type(seen_chunk) ~= "table" or game.tick >= seen_chunk.till then
+    seen_chunk = {clear = how_near.foe(e.surface, e.force, middle, "ghosts") == nil, till = game.tick + NEAR_FOR}
+    job.safe[chunk] = seen_chunk
+  end
+  if seen_chunk.clear then return nil end
   -- (Asked by cell, at its middle: under 6 tiles from any ghost of it, less than the margin a worm's reach is given.)
   local cell = {x = math.floor(p.x / 8) * 8 + 4, y = math.floor(p.y / 8) * 8 + 4}
   job.spots = job.spots or {}
   local key = geometry.tile_key(cell)
   local seen = job.spots[key]
   if seen and game.tick < seen.till then return seen.why end
+  local stay = STOP + A_GHOST * e.surface.count_entities_filtered{area = {{cell.x - 4, cell.y - 4}, {cell.x + 4, cell.y + 4}}, type = "entity-ghost"}
   local ok, warning = pcall(function()
-    check_spot(rec, cell)
-    if job.set_out then return select(2, check_safe(rec, cell)) end
+    -- (In and out again: whoever builds leaves.)
+    if job.set_out then return select(2, check_safe(rec, cell, nil, stay, true)) end
+    check_spot(rec, cell, stay, true)
   end)
   local why
   if ok then job.warning = job.warning or warning
-  elseif type(warning) == "table" and warning.expected then why = "too dangerous there (enemies)"
+  elseif type(warning) == "table" and warning.expected then why = "too dangerous there (" .. (warning.walk and warning.walk.foe or "enemies") .. ")"
   else
     util.unexpected("whether a ghost's place is safe", warning)
     why = "I couldn't tell whether it is safe there"

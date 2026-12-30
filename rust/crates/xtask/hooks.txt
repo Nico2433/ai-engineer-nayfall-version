@@ -20,22 +20,22 @@ job/jobs.get_items tool/tools_action # the opening's getting; job can't require 
 job/jobs.import_note tool/tools_advice # tool's words; job can't require tool
 job/jobs.insert_equipment combat/defense_equipment # the grid's fit; job can't require combat
 job/jobs.kinds.arm combat/arm # a job kind in a file of its own
-job/jobs.kinds.arty combat/defense_artillery # a job kind in a file of its own
+job/jobs.kinds.arty combat/turret_lists # a job kind in a file of its own
 job/jobs.kinds.clear combat/clear_job # a job kind in a file of its own
 job/jobs.kinds.door combat/door # a job kind in a file of its own
 job/jobs.kinds.drive combat/vehicle # a job kind in a file of its own
 job/jobs.kinds.equip combat/defense_status # a job kind in a file of its own
 job/jobs.kinds.evade combat/defense_reaction # a job kind in a file of its own
-job/jobs.kinds.fortify_fire combat/defense_artillery # a job kind in a file of its own
+job/jobs.kinds.fortify_fire combat/turret_lists # a job kind in a file of its own
+job/jobs.kinds.kit combat/own_trips # a job kind: the kit's own lists
 job/jobs.kinds.made combat/arm # a job kind in a file of its own
 job/jobs.kinds.repair combat/mend # a job kind in a file of its own
 job/jobs.kinds.ride combat/vehicle # a job kind in a file of its own
 job/jobs.kinds.shelter combat/storm # a job kind in a file of its own
-job/jobs.kinds.upkeep combat/defense_upkeep # a job kind in a file of its own
+job/jobs.kinds.upkeep combat/turret_lists # a job kind in a file of its own
 job/jobs.kinds.volley combat/defense_artillery # a job kind in a file of its own
 job/jobs.look combat/defense_reaction # the look before the trigger; job can't require combat
 job/jobs.on_auto_finished auto/autopilot # job can't require auto
-job/jobs.on_defense_finished combat/defense_fortify # job can't require combat
 job/jobs.on_placed events/events_wiring # job can't require production, and several want to hear
 job/jobs.place_guard events/events_wiring # goals' say on a spot; job can't require production here
 job/jobs.plan_fetch tool/tools_recipes # crafting's plan; job can't require tool

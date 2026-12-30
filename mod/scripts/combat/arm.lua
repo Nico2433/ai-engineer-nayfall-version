@@ -71,10 +71,19 @@ function M.more(rec, step, report, to_make)
   local function after(what, ticks)
     return what .. " would be made after what I'm crafting now, about " .. math.ceil(ticks / 3600) .. " minutes: ask me again then"
   end
+  -- What isn't begun for taking long by hand is said once a piece (`rec.defense.said_long`: its minutes), and again when that changes.
+  local d = rec.defense or {}
+  rec.defense = d
+  local function news(name, minutes)
+    d.said_long = d.said_long or {}
+    if d.said_long[name] == minutes then return nil end
+    d.said_long[name] = minutes
+    return name .. " could be made, about " .. minutes .. " minutes: ask me to craft it"
+  end
   -- Fetched or made, `n` of the first of `of` that can be had: its steps go on the list. Returns its name; second, whether what kept it
   -- from it has been said.
   local function get(of, n)
-    local long, why
+    local long, why, known
     for _, name in ipairs(of) do
       if crafts.pending(rec, name) then
         if queued <= LONG then return name end
@@ -82,10 +91,16 @@ function M.more(rec, step, report, to_make)
       else
         local ticks = hand_ticks(e, handcraft.expand(e, {{name, n}}).crafts)
         if ticks > LONG then
-          long = long or (name .. " could be made, about " .. math.ceil(ticks / 3600) .. " minutes: ask me to craft it")
+          if not (long or known) then
+            long = news(name, math.ceil(ticks / 3600))
+            known = not long
+          end
         else
+          if d.said_long then d.said_long[name] = nil end
           local list = {{name, e.get_item_count(name) + n}}
-          local plan, _, _, told = jobs.plan_gather(rec, list, true, nil, true) -- (held: nothing is reserved yet)
+          -- (By the gear's row, not a craft's: what a chest keeps for what it feeds or an order put away stays. Held: nothing
+          -- is reserved yet.)
+          local plan, _, _, told = jobs.plan_gather(rec, list, true, "gear", true)
           if plan then
             local crafted = {}
             for _, s in ipairs(plan) do
@@ -95,7 +110,7 @@ function M.more(rec, step, report, to_make)
             if made > 0 and queued + planned + made > LONG and queued + planned > 0 then
               long = long or after(name, queued + planned + made)
             else
-              for _, s in ipairs(jobs.plan_gather(rec, list, true) or {}) do steps[#steps + 1] = s end
+              for _, s in ipairs(jobs.plan_gather(rec, list, true, "gear") or {}) do steps[#steps + 1] = s end
               planned = planned + made
               return name
             end
@@ -107,7 +122,7 @@ function M.more(rec, step, report, to_make)
     end
     if long then say(long) end
     if why then say(why) end
-    return nil, long ~= nil
+    return nil, long ~= nil or known == true
   end
   local gun, rounds = unfed(e)
   if gun then
@@ -123,7 +138,14 @@ function M.more(rec, step, report, to_make)
     elseif ordered[1] then
       say(table.concat(ordered, ", ") .. " made after what I'm crafting now, about " .. math.ceil(queued / 3600) .. " minutes")
     end
-    for _, l in ipairs(to_make or {}) do get(l.names, l.n) end
+    -- (`with`: of use only beside that one.)
+    local had = {}
+    for _, l in ipairs(to_make or {}) do
+      if not l.with or had[l.with] then
+        local got = get(l.names, l.n)
+        if got then had[got] = true end
+      end
+    end
   end
   local making = false
   for _, name in ipairs(names) do making = making or crafts.pending(rec, name) end
@@ -185,7 +207,7 @@ jobs.kinds.arm = {
 }
 
 -- The lists that have a job kind of their own, by their tag. A save from before holds them as plain lists of steps.
-local OWN_KIND = {arm = true}
+local OWN_KIND = {arm = true, kit = true}
 
 function M.migrate()
   for _, id in ipairs(util.engineer_order()) do

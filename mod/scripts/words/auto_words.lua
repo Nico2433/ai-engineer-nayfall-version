@@ -4,6 +4,7 @@ local pos_text = require("scripts.words.pos_text")
 local function at_xy(p) return p.x .. "," .. p.y end
 
 return {
+  looking_through = function(r) return "looking through the base for " .. r.item end,
   -- A belt route (autopilot_belts.lua).
   belt_end_blocked = function(r) return "the belt's end at " .. at_xy(r) .. " is blocked" end,
   belt_start_blocked = function(r) return "the field's belt start at " .. at_xy(r) .. " is blocked" end,

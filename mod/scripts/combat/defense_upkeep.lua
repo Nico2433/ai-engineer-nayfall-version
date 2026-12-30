@@ -380,20 +380,14 @@ local function upkeep(rec, e)
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end
 end
--- The turrets' lists (loading them, better ammo, a reload under attack), run by the steps kind, with their own end: no word to the model.
-jobs.kinds.upkeep = {
-  start = jobs.kinds.steps.start, tick = jobs.kinds.steps.tick,
-  shows = "steps", was = {tag = "upkeep"},
-  finished = function(rec, job)
-    local d = rec.defense or {}
-    rec.defense = d
-    -- (A step that can't be done waits longer each time in a row, up to a minute: never the same walk every few seconds for ever.)
-    d.skips = job.skipped and #job.skipped > 0 and (d.skips or 0) + 1 or nil
-    if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
-    jobs.go_on(rec, job.aside_upkeep)
-    return true
-  end,
-}
+-- A turrets' list ended, `skipped` its steps that couldn't be done: a step that can't be done waits longer each time in a row, up to a
+-- minute (never the same walk every few seconds for ever).
+function M.upkeep_tried(rec, skipped)
+  local d = rec.defense or {}
+  rec.defense = d
+  d.skips = skipped and #skipped > 0 and (d.skips or 0) + 1 or nil
+  if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
+end
 
 -- Whether a gun of the engineer is empty with ammo for it in the pack - looked at again only after it has moved (where it stood area ammo was kept
 -- out beside own buildings, and nothing changes while it stays), or after a minute.

@@ -628,8 +628,13 @@ local function coal_mine(rec, w)
   places[#places + 1] = {POLE, {position = plan.pole}}
   places[#places + 1] = {EDRILL, {position = plan.drill, direction = SOUTH}}
   places[#places + 1] = {CHEST, {position = plan.chest}}
-  local how, steps, partial = ap_place.stage(rec, w, {label = "coal mine", places = places, works = s.works, row = "try", as_stands = true})
+  local how, steps, partial = ap_place.stage(rec, w, {label = "coal mine", places = places, works = s.works, row = "plan", key = "coal_mine"})
   if how == "wait" then return steps, partial end
+  -- (Planned again at the same drill spot: the line's way there is looked for anew.)
+  if how == "taken" then
+    s.mine_plan = nil
+    return nil
+  end
   if how == "done" then
     s.mine_plan = nil
     return nil

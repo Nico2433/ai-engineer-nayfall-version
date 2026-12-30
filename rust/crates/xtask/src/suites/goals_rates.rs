@@ -313,6 +313,11 @@ async fn plans_over_ticks(server: &Server) -> R<()> {
              out.took, out.other = took[rec.id], took[77] \
              local h = G.add(rec, item, 30, 'AUTONOMOUS') out.same = told(h) == once G.cancel(rec.id, h) \
              out.once = not G.planned(rec, item, 30) storage.goal_plans = nil \
+             local yes, turns = {}, nil for c = 1, 10 * out.took do local rate = c % 2 == 0 and 30 or 50 if G.planned(rec, item, rate) then yes[rate] = true end \
+               local job = G.plan_wanted(rec) if job then G.plan_step(rec, job) end if yes[30] and yes[50] then turns = c break end end \
+             out.turns, out.turns_in = turns ~= nil and turns <= 3 * out.took, turns \
+             storage.goal_plans = nil G.planned(rec, item, 30) local j = G.plan_wanted(rec) while j do G.plan_step(rec, j) j = G.plan_wanted(rec) end \
+             local k = G.add(rec, item, 80, 'AUTONOMOUS') out.other_rate = #((storage.goal_plans or {})[rec.id] or {}) == 0 G.cancel(rec.id, k) storage.goal_plans = nil \
              storage.engineers[77] = nil storage.engineer_order = nil \
              G.planned(rec, 'production-science-pack', 30) G.plan_step(rec, G.plan_wanted(rec)) \
              mod('kept').changed('research') out.begun_again = G.plan_wanted(rec) == nil \
@@ -330,6 +335,8 @@ async fn plans_over_ticks(server: &Server) -> R<()> {
         "plain",
         "same",
         "once",
+        "turns",
+        "other_rate",
         "begun_again",
         "waits",
         "dropped",
