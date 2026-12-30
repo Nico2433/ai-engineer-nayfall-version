@@ -380,19 +380,8 @@ function M.slots_to_fill(rec, e)
   d.slot_probe = {x = p.x, y = p.y, tick = game.tick}
   return arms.slot_unloaded(e)
 end
--- Keep-busy's jobs and the upkeep's take turns (autopilot asks before it decides): the upkeep goes first when it has
--- something to do, then keep-busy has one, so neither starves the other.
-function M.upkeep_turn(rec)
-  local d = rec.defense or {}
-  rec.defense = d
-  if d.had_turn then
-    d.had_turn = nil
-    return false
-  end
-  upkeep(rec, rec.entity)
-  d.had_turn = (rec.job or rec.crafting) and true or nil
-  return d.had_turn == true
-end
+-- The upkeep's try outside its own clock, for the turn it gets beside keep-busy's jobs (job/jobs_break.upkeep_turn).
+function M.try_upkeep(rec) upkeep(rec, rec.entity) end
 -- The turrets' clock is three entries, run in the order events_ticks has them: the turrets (here), mending (combat/mend), its own guns
 -- and the kit.
 function M.tick()
