@@ -50,6 +50,8 @@ Date: 26. 12. 2026
     - It judges fights on foot better: fewer it takes are lost, but it now turns down some shotgun and spitter fights it used to win.
     - It puts the shotgun away for a target so far off that another gun it carries does more than the pellets that would land.
     - A hunt it turns down says what it expects to lose. If you insist, it goes, unless that would kill it.
+    - A goal's belt line or machine column with something of yours on a spot builds the rest, then says what stands where, at once, instead of failing three times; it gathers nothing for that spot and moves nothing for a goal.
+    - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
     - Before a build it gets everything it takes in one go, what it moves aside included, instead of waiting for its crafts and then gathering again.
     - A bug in the mod no longer stops the game: the chat and the log say what broke, and play goes on.
     - Asked about turrets, it says which guard your base and which were left out after a fight, and says so when taking one leaves a place with none.
@@ -115,8 +117,12 @@ Date: 26. 12. 2026
     - Turrets it can't load are reported once, not every five minutes.
     - A guard turret put up again where a better-quality one was lost takes a better one, if the engineer holds it.
     - Putting gear away is reported as that, not as turrets loaded.
+    - Stopped, attacked and out of ammo, the engineer goes once to a chest of yours or its own near by for more, then stays stopped.
     - A mining outpost short of power or fuel is no longer paused in your name for a drill you took out.
     - Bitten, it runs to its turrets without slowing down to shoot, and stands behind them.
+    - "Keep it fed" now fuels burner labs, and leaves drills that fuel each other alone until they have all run out, then gives one coal.
+    - A fluid line no longer burns fuel kept for something else (rocket fuel) in its burner inserters.
+    - Two of them refueling the same machines no longer fill each with twice the fuel.
     - With "Take from the force's production" on, it no longer says your chests lack something before it has looked through them.
     - Better turret ammo is no longer held back for ever by a destroyed thing or a guard turret that can't be put up: after 5 minutes with nothing lost or restored, it is made.
     - A destroyed building with a better one of its kind already in its place no longer starts an empty job over and over.

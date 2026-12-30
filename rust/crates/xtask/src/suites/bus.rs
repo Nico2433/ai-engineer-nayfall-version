@@ -13,13 +13,15 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 mod pack;
+mod taken;
 
 pub async fn run() -> R<()> {
     with_session("bus", async |s: &Session| {
         let mut extra = StartOptions::port(ports::BUS_PACK);
         extra.fixture_mods = vec![pack::fixture()];
         s.server(extra, pack::run).await?;
-        s.server(StartOptions::port(ports::BUS), body).await
+        s.server(StartOptions::port(ports::BUS), body).await?;
+        s.server(StartOptions::port(ports::BUS), taken::run).await
     })
     .await
 }

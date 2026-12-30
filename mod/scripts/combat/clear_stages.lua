@@ -55,7 +55,7 @@ local function gather(rec, job, lacks)
   if job.made_left and standing_now < job.made_left then job.gathered, job.swept, job.made_left = nil, nil, nil end
   if not lacks or (job.gathered or 0) >= MAKES or rec.starter or rec.held_order or not jobs.plan_gather
     or defense.kit.chased(rec) then return nil end
-  local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally) -- (a clear asked for is the owner's order: its stock as a craft's)
+  local steps, raw, scanning, told = jobs.plan_gather(rec, lacks, not job.sally, "gear") -- (a clear asked for is the owner's order: the gear chests count; all by the row the estimate counts by)
   if not steps then
     if scanning then
       job.looking = job.looking or game.tick

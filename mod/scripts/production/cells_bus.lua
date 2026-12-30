@@ -47,49 +47,28 @@ function P.init(M, shared)
 
   goals.bus_release = bus_release
 
-  -- Once the column's parts are gathered (`steps`, else they aren't yet): the old plate belts' end comes out, or goes back. True and
-  -- what `build` gives when that is what there is to do now.
-  local function bus_ends(rec, w, goal, h, steps)
+  -- The old plate belts' end, where the bus is to go: the steps that take its inserter and chest out (the chest emptied first), and the
+  -- parts that put them back while the column's aren't gathered yet (taken away too early, no plates come out at all).
+  local function bus_ends(rec, h)
     local s, e = h.state(rec), rec.entity
     local surface = e.surface
-      -- The inserter and chest where the plate belts used to end come out (the chest emptied first), but
-      -- only once everything is gathered: until the bus's taps are there, they're where plates come from.
-      local g = bus.geometry(s.ore_plan)
-      local _, old = bus.base(g)
-      local room, back, need = {}, {}, {}
-      for _, o in ipairs(old) do
-        local inserter, chest = ledger.stands_at(surface, e.force, INSERTER, o.inserter), ledger.stands_at(surface, e.force, CHEST, o.chest)
-        if inserter then room[#room + 1] = {action = "pick_up", x = o.inserter.x, y = o.inserter.y} end
-        if chest then
-          if not chest.get_inventory(defines.inventory.chest).is_empty() then room[#room + 1] = {action = "take", x = o.chest.x, y = o.chest.y} end
-          room[#room + 1] = {action = "pick_up", x = o.chest.x, y = o.chest.y}
-        end
-        -- (Taken away too early, and the bus's belt not there yet: put back, or no plates come out at all.
-        -- The chest first: an inserter with nothing to drop into drops onto the ground.)
-        if not steps and not ledger.stands_at(surface, e.force, "transport-belt", o.inserter) then
-          if not chest then
-            back[#back + 1] = {action = "place", item = CHEST, x = o.chest.x, y = o.chest.y, exact = true}
-            need[CHEST] = (need[CHEST] or 0) + 1
-          end
-          if not inserter then
-            back[#back + 1] = {action = "place", item = INSERTER, x = o.inserter.x, y = o.inserter.y, direction = bus.toward(g, 1, 0)}
-            need[INSERTER] = (need[INSERTER] or 0) + 1
-          end
-        end
+    local g = bus.geometry(s.ore_plan)
+    local _, old = bus.base(g)
+    local room, back = {}, {}
+    for _, o in ipairs(old) do
+      local inserter, chest = ledger.stands_at(surface, e.force, INSERTER, o.inserter), ledger.stands_at(surface, e.force, CHEST, o.chest)
+      if inserter then room[#room + 1] = {action = "pick_up", x = o.inserter.x, y = o.inserter.y} end
+      if chest then
+        if not chest.get_inventory(defines.inventory.chest).is_empty() then room[#room + 1] = {action = "take", x = o.chest.x, y = o.chest.y} end
+        room[#room + 1] = {action = "pick_up", x = o.chest.x, y = o.chest.y}
       end
-      if #back > 0 then
-        local list = {}
-        for _, item in ipairs({CHEST, INSERTER}) do if need[item] then list[#list + 1] = {item, need[item]} end end
-        local get, get_why, busy = h.get_items(rec, w, list, "plate chests")
-        if busy then return true, get, get_why end
-        return true, {kind = "steps", describe = "putting the plate chests back at the smelting area's end until the bus is built",
-          args = {steps = back}, info = {label = "main bus for " .. goal.item, partial = true}}
+      if not ledger.stands_at(surface, e.force, "transport-belt", o.inserter) then
+        -- (The chest first: an inserter with nothing to drop into drops onto the ground.)
+        if not chest then back[#back + 1] = {CHEST, {position = o.chest}} end
+        if not inserter then back[#back + 1] = {INSERTER, {position = o.inserter, direction = bus.toward(g, 1, 0)}} end
       end
-      if steps and #room > 0 then
-        return true, {kind = "steps", describe = "making room for the main bus at the smelting area's end", args = {steps = room},
-          info = {label = "main bus for " .. goal.item}}
-      end
-    return false
+    end
+    return room, back
   end
 
   shared.bus_ends = bus_ends

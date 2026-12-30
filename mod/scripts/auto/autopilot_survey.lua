@@ -256,8 +256,7 @@ local function survey(rec)
     elseif t == "furnace" and recycles(name) then
       -- (A recycler, salvage.lua's: no fuel, no ore, never given a drill.)
     elseif smelter.is_kind(t, name) then
-      -- (An electric one burns nothing: it was offered coal three times, set aside, and that said.)
-      if burns(name) then w.burners[#w.burners + 1] = entity end
+      w.burners[#w.burners + 1] = entity
       w.furnaces[#w.furnaces + 1] = entity
     elseif t == "container" then
       if not barred(rec, entity) then w.chests[#w.chests + 1] = entity end

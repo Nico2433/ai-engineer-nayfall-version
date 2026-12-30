@@ -117,7 +117,7 @@ function P.init(M, shared)
   -- `gun`: {x, y} of another force's gun that a walk for it was refused for.
   function M.block(rec, goal, code, text, gun)
     local nest, resource
-    if SITELESS[code] then nest, resource = nest_in_the_way(rec, goal) end
+    if SITELESS[code] and goal.ground_taken ~= game.tick then nest, resource = nest_in_the_way(rec, goal) end
     if nest then
       local at = math.floor(nest.at.x) .. "," .. math.floor(nest.at.y)
       text = "an enemy " .. nest.enemy .. " at " .. at .. " holds " .. (resource and ("the " .. resource .. " by it") or "ground near home") ..

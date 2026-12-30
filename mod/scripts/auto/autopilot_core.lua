@@ -19,8 +19,6 @@ local MAX_FAILS = 3
 P.MAX_FAILS = MAX_FAILS -- (for test:lines-race)
 -- Refuel when a machine is below LOW coal, then top up every machine below REFUEL to FILL (big top-ups
 -- mean fewer trips around the base).
-local LOW, REFUEL, FILL = 3, 10, 20
-P.OTHER_FILL = 6 -- (a fuel of another kind: topped up to this)
 -- Furnace outputs are collected from this many plates (a stone furnace stops at 100).
 local COLLECT_AT = 40
 -- Plates collected only while holding fewer than this many of them (10 stacks).
@@ -128,9 +126,6 @@ function P.stop_rests(rec, x, y)
   if not (entry and game.tick < entry.till) then return nil end
   return entry.said or "a machine at " .. geometry.short_text({x = x, y = y}) .. " refused " .. MAX_FAILS .. " times: " .. entry.why
 end
-P.REFUEL = REFUEL
-P.LOW = LOW
-P.FILL = FILL
 P.COLLECT_AT = COLLECT_AT
 P.CARRY_MAX = CARRY_MAX
 P.COAL_RESERVE = COAL_RESERVE
