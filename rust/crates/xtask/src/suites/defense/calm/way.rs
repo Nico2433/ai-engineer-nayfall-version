@@ -1,4 +1,4 @@
-//! Where the mod's own walks, trips and ghosts may go: `CASE=calmghost,wayedge,waybehind,waycrowd,waylost`.
+//! Where the mod's own walks, trips and ghosts may go: `CASE=calmghost,wayedge,waybehind,waycrowd,waylost,wayorder`.
 use super::*;
 
 /// A ghost under a worm's reach goes by who asks, like any way: the player's order unless it is sure death, the risk said; so
@@ -195,5 +195,40 @@ pub(super) async fn lost_behind(server: &Server) -> R<()> {
         behind.trim() == "waits" && other.trim() == "goes",
         "behind the pack it {behind}, the other way it {other}"
     );
+    Ok(())
+}
+
+/// An order for what lies in its own chest past a worm is fetched where the way isn't sure death, though its own work wouldn't go.
+pub(super) async fn order_past(server: &Server) -> R<()> {
+    let case = "defense/wayorder";
+    stage(server, "small-biter", 0, 0, 0).await?;
+    let asked = modl(
+        server,
+        &format!("{ME}s.request_to_generate_chunks({{0,0}},7) s.force_generate_chunk_requests() e.force.chart(s,{{{{-200,-200}},{{200,200}}}}) \
+            e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).clear() e.health=250 s.create_entity{{name='medium-worm-turret',position={{75,1}},force='enemy'}} \
+            local from=s.create_entity{{name='iron-chest',position={{150,0}},force=e.force}} r.built=r.built or {{}} mod('core.built').add(r,from) from.insert{{name='steel-plate',count=200}} s.create_entity{{name='iron-chest',position={{4,4}},force=e.force}} \
+            local c=mod('knowledge.calm') local w,o=c.may(e,from.position,'work'),c.may(e,from.position,'order') rcon.print(tostring(w.go)..' '..tostring(o.go)..' '..math.floor(w.v.damage)..' of '..math.floor(w.v.pool))"),
+    )
+    .await?;
+    println!("{case}: {asked}");
+    check!(
+        case,
+        asked.starts_with("false true"),
+        "scene: work, order: {asked}"
+    );
+    let mut said = String::new();
+    for _ in 0..30 {
+        said = modl(
+            server,
+            &format!("{ME}local ok,why=pcall(mod('jobs').start,r,'insert',{{x=4.5,y=4.5,item='steel-plate',count=60,external=true}}) rcon.print(ok and 'fetches' or tostring(type(why)=='table' and why.message or why))"),
+        )
+        .await?;
+        // (The base is still being looked through: asked again.)
+        if !said.contains("looking through") {
+            break;
+        }
+        wait_ticks(server, 30).await?;
+    }
+    check!(case, said.trim() == "fetches", "the order: {said}");
     Ok(())
 }

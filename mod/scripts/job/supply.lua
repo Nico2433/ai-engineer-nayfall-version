@@ -24,6 +24,7 @@ local decide = require("scripts.job.supply_decide")
 local chest_spare = require("scripts.job.chest_spare")
 local jobs = shared.facade
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
+local jobs_policy = require("scripts.job.jobs_policy")
 local jobs_machines = require("scripts.job.jobs_machines")
 local making, fed_by_drill, takeable = jobs_machines.making, jobs_machines.fed_by_drill, jobs_machines.takeable
 local crafts = require("scripts.crew.crafts")
@@ -211,12 +212,14 @@ end
 -- What stands at one place shares its way there (tiles a side).
 local PLACE = 16
 local function way_to(p) return math.floor(p.x / PLACE) .. "," .. math.floor(p.y / PLACE) end
--- Whether the way to `p` is sure death, and whether it was judged just now: once in the own view's 30 ticks for all that stands at one place.
+-- Whether the way to `p` is refused (calm: sure death for an order, three quarters of what it can take for its own work), and whether it was
+-- judged just now: once in the own view's 30 ticks for all that stands at one place.
 local function deadly(rec, p)
-  local view, at = jobs_own_stock.kept_view(rec), way_to(p)
+  local who = jobs_policy.by_itself(rec) and "work" or "order"
+  local view, at = jobs_own_stock.kept_view(rec), who .. way_to(p)
   view.ways = view.ways or {}
   local new = view.ways[at] == nil
-  if new then view.ways[at] = not how_near.may(rec.entity, {x = p.x, y = p.y}, "work").go end
+  if new then view.ways[at] = not how_near.may(rec.entity, {x = p.x, y = p.y}, who).go end
   return view.ways[at], new
 end
 
