@@ -54,7 +54,7 @@ Data decides, words only tell (docs/architecture.md).
 | `core/steps.lua` | How many steps one `steps` job takes, and cutting a longer list |
 | `core/rates.lua` | How fast things work, with the productivity that applies: what a drill or a well gives, what a craft gives with productivity, burner fuel, rounding machines up |
 | `core/status.lua` | What a machine's status means, for sums over machines (`kind`) |
-| `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: the owner's setting, put back by the last holder |
+| `core/spider_aim.lua` | A spidertron's targeting while engineers switch it: switched here, and the owner's setting put back by the last holder |
 | `core/gun_proto.lua` | A prototype's attack_parameters and vehicle guns, read once per load (the game builds them anew at every read) |
 | `core/lightning.lua` | Where and when lightning strikes, the rods held, whether a long walk waits for dawn |
 | `core/smelter.lua` | Recognizes furnaces, indexes what they smelt, sets recipes for those that need one, and is the one rule for whether a furnace or recycler can be fed now (`ready`, `holding`) |
@@ -71,7 +71,7 @@ Data decides, words only tell (docs/architecture.md).
 |---|---|
 | `crew/engineer.lua` | Facade: the engineer is a character entity owned by a player |
 | `crew/engineer_body.lua` | Identity, spawn, respawn, saved body color, labels, leaving a vehicle; the hand that mines |
-| `crew/motion.lua` | How a body moves: every step is written here (where to is chosen by who asks) |
+| `crew/motion.lua` | How a body and its vehicles move: every step, pedal and spidertron's way is written here, and every path asked (where to is chosen by who asks) |
 | `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
