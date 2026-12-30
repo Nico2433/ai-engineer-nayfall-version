@@ -134,13 +134,12 @@ function P.init(M, shared)
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
     local chests = containers.starters(surface, home)
-    for _, f in ipairs(reach.fuels()) do
-      if reach.burns(burner, f.name) then
-        for _, c in ipairs(chests) do
-          if c.get_item_count(f.name) > 0 then return f.name, false, chests end
-        end
+    local name = feed.first(proto, goals.work_fuel(e, 1), {function(fuel)
+      for _, c in ipairs(chests) do
+        if c.get_item_count(fuel) > 0 then return true end
       end
-    end
+    end})
+    if name then return name, false, chests end
     F.chest_at = game.tick + FLUID_CHEST_CHECK
     return nil, false, {}
   end
