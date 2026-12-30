@@ -335,8 +335,8 @@ async fn spider_aim_shared(server: &Server) -> R<()> {
         local function is() local p = v.vehicle_automatic_targeting_parameters return p.auto_target_without_gunner and not p.auto_target_with_gunner end \
         local job, defense = rec.job, rec.defense local out = {} \
         local function held() v.vehicle_automatic_targeting_parameters = off rec.defense = {aim = {vehicle = v, was = own}} rec.job = {kind = 'clear', fleet = {{vehicle = v, was = own}}} end \
-        held() mod('jobs').restore_aim(rec) out.defense_first = is() mod('clear_fleet').release(rec.job) out.then_fleet = is() \
-        held() mod('clear_fleet').release(rec.job) out.fleet_first = is() mod('jobs').restore_aim(rec) out.then_defense = is() \
+        held() mod('core.spider_aim').restore(rec) out.defense_first = is() mod('clear_fleet').release(rec.job) out.then_fleet = is() \
+        held() mod('clear_fleet').release(rec.job) out.fleet_first = is() mod('core.spider_aim').restore(rec) out.then_defense = is() \
         rec.job, rec.defense = job, defense v.destroy() rcon.print(helpers.table_to_json(out))").await?;
     check_eq!(
         "defense/audit-spider-aim",

@@ -1508,7 +1508,6 @@
     "real_attack": "function",
     "refuel": "function",
     "remote_for": "function",
-    "restore_aim": "function",
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
@@ -1705,7 +1704,6 @@
     "real_attack": "function",
     "refuel": "function",
     "remote_for": "function",
-    "restore_aim": "function",
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
@@ -1789,7 +1787,6 @@
     "real_attack": "function",
     "refuel": "function",
     "remote_for": "function",
-    "restore_aim": "function",
     "ride_hit": "function",
     "ride_vehicle": "function",
     "roboport_worth": "function",
@@ -3019,7 +3016,6 @@
     "refusal_why": "function",
     "release": "function",
     "resolve": "function",
-    "restore_aim": "function",
     "resume": "function",
     "robots_cover": "function",
     "robots_leave": "function",
@@ -4143,7 +4139,10 @@
   },
   "spider_aim": {
     "owners": "function",
-    "put_back": "function"
+    "put_back": "function",
+    "restore": "function",
+    "switch": "function",
+    "tick": "function"
   },
   "staged": {
     "names": "function",

@@ -269,9 +269,9 @@ async fn kept(server: &Server) -> R<()> {
         rec.defense = rec.defense or {}
         local aim = {vehicle = {valid = true}, was = true}
         rec.defense.aim = aim
-        with(mod('core.spider_aim'), "put_back", boom("an aim"), function() jobs.restore_aim(rec) end)
+        with(mod('core.spider_aim'), "put_back", boom("an aim"), function() mod('core.spider_aim').restore(rec) end)
         want(rec.defense.aim == aim, "the aim is forgotten")
-        with(mod('core.spider_aim'), "put_back", function() end, function() jobs.restore_aim(rec) end)
+        with(mod('core.spider_aim'), "put_back", function() end, function() mod('core.spider_aim').restore(rec) end)
         want(rec.defense.aim == nil, "the aim isn't put back at the next try")
         rec.defense.aim = nil
         local spider = put("spidertron", 12, 12)

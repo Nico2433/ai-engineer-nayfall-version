@@ -398,9 +398,6 @@ end
 function M.tick()
   util.each_engineer("the guard", function(rec)
     local e = rec.entity
-    -- (Done with a spidertron - no clear or drive under way and out of its seat -: its own aim again as its owner had it.)
-    local aim = rec.defense and rec.defense.aim
-    if aim and not (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) and not (e and e.valid and e.vehicle == aim.vehicle) then M.restore_aim(rec) end
     -- (No ground to work aboard, and a trip empties the pack and the ammo slots on purpose: nothing is placed, loaded, restocked or crafted until it lands.)
     if e and e.valid and not (locate.aboard(rec) or ship.traveling(rec)) then upkeep(rec, e) end
   end)

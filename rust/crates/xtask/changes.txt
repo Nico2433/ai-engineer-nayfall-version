@@ -25,7 +25,6 @@
 2 mining job/kind_pickup: the pickup job mines itself
 2 mining job/shut_in: mines the way out itself
 1 spider-aim combat/clear_fleet: a fleet switches its spidertrons itself (mend L5)
-1 spider-aim combat/defense_vehicle: the defense switches its own vehicle itself (mend L5)
 1 spill compat/lignumis: drops what its own swap couldn't carry over
 1 spill core/smelter: drops what neither the furnace nor the pack takes
 1 spill crew/roster: drops a removed engineer's things by the chest

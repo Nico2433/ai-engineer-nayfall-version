@@ -36,7 +36,6 @@ job/jobs.place_guard events/events_wiring
 job/jobs.plan_fetch tool/tools_recipes
 job/jobs.plan_gather tool/tools_recipes
 job/jobs.range_note combat/defense_artillery
-job/jobs.restore_aim combat/defense_vehicle
 job/jobs.saving_plates tool/tools_action
 job/jobs.to_hand tool/tools_action
 job/tasks.on_changed net/bridge_chat

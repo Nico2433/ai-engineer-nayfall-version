@@ -68,26 +68,6 @@ function M.aboard(v, name)
   local trunk = containers.trunk_of(v)
   return (guns and guns.get_item_count(name) or 0) + (trunk and trunk.get_item_count(name) or 0)
 end
--- A spidertron's own aim (the game fires its guns by itself), switched by the engineer while it uses one: off where its rockets would reach
--- what is ours. What its owner had set is remembered the first time and put back once the engineer is done with it (defense upkeep).
-function M.restore_aim(rec)
-  local aim = rec.defense and rec.defense.aim
-  if not aim then return end
-  -- (Forgotten once it is put back: tried again by the next upkeep.)
-  local ok, err = pcall(spider_aim.put_back, aim.vehicle, aim.was, aim)
-  if ok then rec.defense.aim = nil else util.unexpected("putting back a spidertron's aim", err) end
-end
-jobs.restore_aim = M.restore_aim -- (roster.lua, when an engineer is removed: it can't require defense)
-local function set_aim(rec, v, on)
-  rec.defense = rec.defense or {}
-  if not (rec.defense.aim and rec.defense.aim.vehicle == v) then
-    M.restore_aim(rec)
-    local ok, was = pcall(spider_aim.owners, v)
-    if not ok then return false end
-    rec.defense.aim = {vehicle = v, was = was}
-  end
-  return (pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = on, auto_target_without_gunner = on} end))
-end
 -- Moves up to `n` of `name` into `slot`, the trunk's first (then the pack).
 local function load_slot(trunk, main, slot, name, n)
   for _, from in ipairs({trunk or main, main}) do
@@ -202,7 +182,7 @@ function M.fill_vehicle(rec, v, enemies)
   if v.type == "spider-vehicle" then
     local unsafe = area_loaded > 0 and arms.own_near(e, v.position, area_loaded + BLAST_MARGIN + 6, v) ~= nil
     if e.vehicle == v or (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) then
-      note = set_aim(rec, v, not unsafe) and (unsafe and "its own targeting is off while I use it: its rockets would reach buildings of yours"
+      note = spider_aim.switch(rec, v, not unsafe) and (unsafe and "its own targeting is off while I use it: its rockets would reach buildings of yours"
         or "its own targeting is on (the game aims and fires)") or nil
     else
       local okp, p = pcall(function() return v.vehicle_automatic_targeting_parameters end)
@@ -341,7 +321,7 @@ function M.tune_vehicle_ammo(rec, v, center)
     local widest = 0
     for i = 1, #inv do if inv[i].valid_for_read then widest = math.max(widest, (threat.blast(inv[i].name))) end end
     local unsafe = widest > 0 and not clear_of(widest, 4)
-    set_aim(rec, v, not unsafe)
+    spider_aim.switch(rec, v, not unsafe)
   end
   if swapped > 0 then state.last = table.concat(notes, "; ") end
   return {swapped = swapped, notes = notes}
