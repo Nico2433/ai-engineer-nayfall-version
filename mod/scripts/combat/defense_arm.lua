@@ -259,9 +259,28 @@ function M.arm(rec, args)
   local missing, crafting, grids = {}, {}, {}
   -- What it goes without and the pack doesn't make: an arming that is a job fetches the parts (combat/arm).
   local to_make = {}
-  local function lacks(name, n)
-    local r = handcraft.named(e, name)
-    if r and r.enabled then to_make[#to_make + 1] = {name, n} end
+  -- (`names`: any one of them will do, the best by `value` first.)
+  local function lacks(names, n, value)
+    local can = {}
+    for _, name in ipairs(names) do
+      local r = handcraft.named(e, name)
+      if r and r.enabled then can[#can + 1] = name end
+    end
+    if value then
+      table.sort(can, function(a, b)
+        local x, y = value(a), value(b)
+        if x ~= y then return x > y end
+        return a < b
+      end)
+    end
+    if can[1] then to_make[#to_make + 1] = {names = can, n = n} end
+  end
+  local function lacks_rounds(cats)
+    local rounds = {}
+    for _, a in ipairs(arms.ammo_list()) do
+      if cats[a.category] and not threat.hits_area(a.name) then rounds[#rounds + 1] = a.name end
+    end
+    lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
   end
   local notes = {}
   local at, why_there = M.arm_target(rec, args)
@@ -320,9 +339,8 @@ function M.arm(rec, args)
     local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
     if try then
       missing[#missing + 1] = "gun: " .. why_not(e, try)
-      lacks(try, 1)
-      local round = arms.makeable(e.force, {cats = categories_of(gunproto.attack(prototypes.item[try])), hand = true, enemies = enemies})
-      if round then lacks(round, 10) end
+      lacks({try}, 1)
+      lacks_rounds(categories_of(gunproto.attack(prototypes.item[try])))
     end
   end
 
@@ -374,7 +392,7 @@ function M.arm(rec, args)
             if cats[a.category] then left = left or jobs.far_note(rec, a.name, 20, true) end
           end
           missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made") .. (left and (". " .. left) or "")
-          if named then lacks(named, 10) end
+          lacks_rounds(cats)
         end
       end
     end
@@ -419,7 +437,7 @@ function M.arm(rec, args)
     end
     if top then
       missing[#missing + 1] = "armor: " .. why_not(e, top)
-      lacks(top, 1)
+      lacks(items_of_type("armor"), 1, function(a) return armor_value(a, incoming) end)
     end
   end
 

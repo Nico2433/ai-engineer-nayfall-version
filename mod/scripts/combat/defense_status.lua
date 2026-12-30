@@ -281,8 +281,8 @@ jobs.kinds.equip = {
       return nil
     end
     local report = sub.report
-    -- (What is still lacking is fetched and made, or waited for, and equipped by another of these at the end: once.)
-    local more = not step.last and arm_job.more(rec, step, report, sub.to_make)
+    -- (What is still lacking is fetched and made, or waited for, and equipped by another of these at the end.)
+    local more = arm_job.more(rec, step, report, sub.to_make)
     if more then
       job.arm_report = report -- (what there is to say should it be cut short)
       for _, s in ipairs(more) do job.steps[#job.steps + 1] = s end

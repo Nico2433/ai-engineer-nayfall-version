@@ -17,6 +17,7 @@ local jobs = require("scripts.job.jobs")
 local M = {}
 
 local LONG = 2 * 60 * 60 -- ticks of hand work: what takes more isn't begun by itself
+local ROUNDS = 2 -- times it fetches and makes: the second for what the first one's gun or armor turns out to want
 
 local function chased(rec) return shared.kit.chased(rec) end
 
@@ -56,42 +57,49 @@ end
 -- `report.missing`.
 function M.more(rec, step, report, to_make)
   local e, job = rec.entity, rec.job
-  if chased(rec) or not jobs.may_leave(rec) then return nil end
+  local round = step.round or 0
+  if round >= ROUNDS or chased(rec) or not jobs.may_leave(rec) then return nil end
   local waiting = job and job.defense == "arm" and job.then_job
   local steps, names = {}, {}
   local function say(text)
     report.missing = report.missing or {}
     report.missing[#report.missing + 1] = text
   end
-  -- Fetched or made, `n` of `name`: true once its steps are on the list.
-  local function get(name, n)
-    local ticks = hand_ticks(e, name, n)
-    if ticks > LONG then
-      say(name .. " could be made, about " .. math.ceil(ticks / 3600) .. " minutes: ask me to craft it")
-      return false
+  -- Fetched or made, `n` of the first of `of` that can be had: its steps go on the list. Returns its name.
+  local function get(of, n)
+    local long, why
+    for _, name in ipairs(of) do
+      if crafts.pending(rec, name) then return name end
+      local ticks = hand_ticks(e, name, n)
+      if ticks > LONG then
+        long = long or (name .. " could be made, about " .. math.ceil(ticks / 3600) .. " minutes: ask me to craft it")
+      else
+        local plan, _, _, told = jobs.plan_gather(rec, {{name, e.get_item_count(name) + n}}, true)
+        if plan then
+          for _, s in ipairs(plan) do steps[#steps + 1] = s end
+          return name
+        end
+        why = why or told and (name .. ": " .. told)
+      end
     end
-    local plan = jobs.plan_gather(rec, {{name, e.get_item_count(name) + n}}, true)
-    for _, s in ipairs(plan or {}) do steps[#steps + 1] = s end
-    return plan ~= nil
+    if long then say(long) end
+    if why then say(why) end
   end
   local gun, rounds = unfed(e)
   if gun then
-    local got = false
-    for _, a in ipairs(rounds) do
-      got = got or crafts.pending(rec, a) and true or get(a, shared.kit.targets(rec).ammo)
-      if got then names[#names + 1] = a break end
-    end
-    if not got then say(rounds[1] .. ": none to fetch or make for the " .. gun .. ", the one gun I hold that hits what is next to me") end
+    local got = get(rounds, math.min(shared.kit.targets(rec).ammo, 10))
+    if got then names[#names + 1] = got
+    else say(rounds[1] .. ": none to fetch or make for the " .. gun .. ", the one gun I hold that hits what is next to me") end
   end
   if step.args.tell and not waiting then
     for _, c in ipairs(report.crafting or {}) do names[#names + 1] = c:match("^%S+") end
-    for _, l in ipairs(to_make or {}) do
-      if not crafts.pending(rec, l[1]) then get(l[1], l[2]) end
-    end
+    for _, l in ipairs(to_make or {}) do get(l.names, l.n) end
   end
-  if not (steps[1] or names[1] and crafts.pending(rec, names[1])) then return nil end
+  local making = false
+  for _, name in ipairs(names) do making = making or crafts.pending(rec, name) end
+  if not (steps[1] or making) then return nil end
   if names[1] then steps[#steps + 1] = {action = "made", tag = "arm", names = names} end
-  steps[#steps + 1] = {action = "equip", tag = "arm", last = true, args = step.args, wants = step.wants, before = {}}
+  steps[#steps + 1] = {action = "equip", tag = "arm", round = round + 1, args = step.args, wants = step.wants, before = {}}
   return steps
 end
 
@@ -127,8 +135,8 @@ jobs.kinds.arm = {
   start = jobs.kinds.steps.start,
   tick = function(rec, job)
     -- (Enemies near: what was still to be fetched or made is left, and it equips what there is. What is in the hands' queue goes on.)
-    for i = job.index, #job.steps do
-      if job.steps[i].last then
+    for i = job.index + 1, #job.steps do
+      if job.steps[i].round then
         if i > job.index + 1 and chased(rec) then
           jobs.stop_moving(job.current or {})
           job.current, job.index = nil, i - 1
