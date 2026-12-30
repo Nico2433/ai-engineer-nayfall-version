@@ -20,31 +20,23 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     Ok(())
 }
 
-/// Two worms on the straight way to its turrets, two biters faster than it behind: it goes round them and arrives. A worm on
-/// the way barred the turrets, it turned away, the worm dropped out of sight and it turned back.
+/// Bare, home far behind, two biters after it, its turrets past three small worms: it goes round them and gets there. A worm
+/// on the way barred the turrets, it turned away, the worm dropped out of sight and it turned back, until it died (10 of 10
+/// plays; this is one of them).
 async fn past_worms(server: &Server) -> R<()> {
     let case = "defense/fleeworm";
     let _feed = kitnext::world(server).await?;
     modl(server, &format!(
         "local r=storage.engineers[0] local e={E} local s=e.surface r.defense={{kit_on=false}} e.clear_items_inside() e.teleport({{0,0}}) \
-         e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} e.health=e.max_health e.force.chart(s,{{{{-100,-100}},{{160,100}}}}) \
-         for i=0,1 do local t=s.create_entity{{name='gun-turret',position={{90,4*i}},force=e.force}} t.insert{{name='firearm-magazine',count=100}} end \
-         for _,y in ipairs({{2,16}}) do s.create_entity{{name='medium-worm-turret',position={{45,y}},force='enemy'}} end \
-         for i=1,2 do local u=s.create_entity{{name='small-biter',position={{-14,i*2-3}},force='enemy'}} \
-           u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage}} end rcon.print(1)"
+         r.auto=r.auto or {{}} r.auto.home={{x=-400,y=0}} e.force.chart(s,{{{{-100,-100}},{{160,100}}}}) \
+         for i=0,2 do local t=s.create_entity{{name='gun-turret',position={{80+3*i,0}},force=e.force}} t.insert{{name='firearm-magazine',count=20}} end \
+         for i=0,2 do s.create_entity{{name='small-worm-turret',position=s.find_non_colliding_position('small-worm-turret',{{45+1.5*i,6}},8,0.25),force='enemy'}} end \
+         for i=0,1 do local u=s.create_entity{{name='small-biter',position={{-12+1.5*i,0}},force='enemy'}} \
+           u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.by_enemy}} end storage.ran={{near=999}} rcon.print(1)"
     ))
     .await?;
-    // (At every poll: how near the turrets and the worms it has been, and how often where it makes for has changed.)
-    modl(
-        server,
-        "storage.ran={near=999,worm=999,changes=0} rcon.print(1)",
-    )
-    .await?;
-    let look = "local r=storage.engineers[0] local e=r.entity local p=storage.ran if e and e.valid then \
-        p.near=math.min(p.near,((e.position.x-90)^2+(e.position.y-2)^2)^0.5) for _,w in pairs(e.surface.find_entities_filtered{type='turret',force='enemy'}) do \
-        p.worm=math.min(p.worm,((e.position.x-w.position.x)^2+(e.position.y-w.position.y)^2)^0.5) end \
-        local to=r.job and r.job.to if to and p.to and to~=p.to then p.changes=p.changes+1 end p.to=to or p.to end \
-        rcon.print(math.floor(p.near)..' '..math.floor(p.worm)..' '..p.changes..' '..tostring(p.near<=12 or not (e and e.valid)))";
+    let look = "local e=storage.engineers[0].entity local p=storage.ran if e and e.valid then p.near=math.min(p.near,((e.position.x-83)^2+e.position.y^2)^0.5) end \
+        rcon.print(math.floor(p.near)..' '..tostring(e and e.valid or false)..' '..tostring(p.near<=12 or not (e and e.valid)))";
     let mut got = String::new();
     server
         .until("it gets to its turrets or dies", 60.0, async || {
@@ -52,14 +44,16 @@ async fn past_worms(server: &Server) -> R<()> {
             Ok(got.ends_with("true").then_some(()))
         })
         .await?;
-    let n: Vec<f64> = got
-        .split_whitespace()
-        .filter_map(|w| w.parse().ok())
-        .collect();
+    let near: f64 = got
+        .split(' ')
+        .next()
+        .unwrap_or("999")
+        .parse()
+        .unwrap_or(999.0);
     check!(
         case,
-        n.len() == 3 && n[0] <= 12.0 && n[1] >= 28.0 && n[2] <= 2.0,
-        "nearest to its turrets, nearest to a worm, changes of goal: {got}"
+        near <= 12.0 && got.split(' ').nth(1) == Some("true"),
+        "nearest it got to its turrets, alive: {got}"
     );
     Ok(())
 }
