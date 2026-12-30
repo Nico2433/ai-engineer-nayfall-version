@@ -23,7 +23,7 @@ const DRY: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -4
 /// What the next call asks with, the furnaces at work by now.
 const ASK: &str = r#"local was, built = storage.t_was, storage.t_built
     local AP = mod('autopilot')
-    local function ask() return AP.get_items(rec, AP.survey(rec), {{"copper-plate", 74}}, "x") end
+    local function ask() local a, why = AP.get_items(rec, AP.survey(rec), {{"copper-plate", 74}}, "x") return a, why and mod('words.init').say(why) end
     local dry = s.find_entities_filtered{name = "stone-furnace", position = {-2, 0}, radius = 0.5}[1]
     "#;
 
@@ -93,7 +93,7 @@ pub(super) async fn other_fuel(server: &Server) -> R<()> {
         local function order(a, why)
           local out = {}
           for _, st in ipairs(a and a.args and a.args.steps or {}) do out[#out + 1] = st.action .. " " .. tostring(st.item) end
-          return table.concat(out, ", "), tostring(why)
+          return table.concat(out, ", "), tostring(why and mod('words.init').say(why))
         end
         local said, why = order(AP.get_items(rec, AP.survey(rec), {{"iron-plate", 5}}, "x"))
         assert(said:find("take wood, insert coal", 1, true), "a pair's batch: " .. said .. " " .. why)
