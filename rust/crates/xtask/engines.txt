@@ -183,7 +183,7 @@
 3 raw-count job/jobs_making: what a make can be had from: obtain waits for the look before it
 4 raw-count job/kind_ghosts: the ghost job waits for the look before its first part
 1 raw-count production/block_parts: whether a part is carried or to hand, for a next pass
-3 raw-count production/cells_feed: a trip's size, to_hand's count
+1 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count production/goals_capabilities: the coal count its caller gives (upkeep's, index added)
 1 raw-count tool/tools_action: hands to_hand to the job engine
 2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
