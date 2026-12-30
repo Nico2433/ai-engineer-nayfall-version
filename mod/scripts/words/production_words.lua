@@ -1,6 +1,7 @@
 -- The sentences of production/'s reasons (words/init.lua).
 local rates = require("scripts.words.rate_text")
 local pos_text = require("scripts.words.pos_text")
+local bounded = require("scripts.words.bounded").bounded
 
 -- (`drill`: the item to put down, where one is known.)
 local function by_hand(drill)
@@ -19,6 +20,16 @@ end
 
 local function ask(rate)
   return rate and ("; ask for at most " .. rates.rate_text_down(rate)) or ""
+end
+
+-- What a column's refusal adds when spots froze (`heat`: site.heat_help's words).
+local function froze(heat)
+  if not heat then return "" end
+  return " that stays warm (the ground freezes machines here away from heat, and I don't lay heat pipes: heat a clear spot first" .. heat .. ")"
+end
+
+local function resume_at(r)
+  return r.site and "" or "; name an open spot: goal resume with x, y"
 end
 
 local function no_graph_for(r)
@@ -308,7 +319,7 @@ return {
     return "waiting: " .. r.tech .. " is being researched"
   end,
   researching = function(r)
-    return "researching " .. r.tech
+    return "researching " .. r.tech .. (r.percent and (" (" .. r.percent .. "%)") or "")
   end,
   waiting_power_lab = function(r)
     return "waiting for the " .. r.power .. " to power the lab"
@@ -445,6 +456,163 @@ return {
   end,
   outpost_fuel = function(r)
     return "gathering " .. r.fuel .. " for the " .. r.item .. " outpost's fuel chests"
+  end,
+  -- A line of drills and furnaces (lines.lua), and a belt line (belt_line.lua).
+  line_lane_short = function(r)
+    return string.format("%.2f items/s don't fit one lane of the fastest belt here (%.2f/s): a belt of its own for the ore " ..
+      "and the fuel isn't built yet; ask for less", r.need, r.best)
+  end,
+  line_no_belt = function(r)
+    return "a belt line needs a transport belt, and none can be made here yet" ..
+      (r.research and ("; research " .. r.research .. ", then ask again") or "")
+  end,
+  line_too_long = function(r)
+    return rates.rate_text(r.rate) .. " of " .. r.product .. " takes " .. r.drills .. " " .. r.drill .. "s and a belt line's one row holds " ..
+      r.holds .. ": ask for at most " .. rates.rate_text_down(r.most) .. " (split fields aren't built yet)"
+  end,
+  line_fuel_unmined = function(r)
+    return "a belt line burns " .. rates.per_s(r.burns) .. " " .. r.fuel .. "/s, and " .. r.fuel ..
+      " isn't mined from a patch here, so neither the engineer by hand nor fuel drills can keep it in"
+  end,
+  line_fuel_over = function(r)
+    return string.format("%s of %s burns %s %s/s in its drills, furnaces and inserters, more than the %s/s " ..
+      "the engineer can keep in by hand: ask for at most %s", rates.rate_text(r.rate), r.product, rates.per_s(r.burns), r.fuel,
+      rates.per_s(r.budget), rates.rate_text_down(r.most))
+  end,
+  line_no_fuel_patch = function(r, to, say)
+    return say(r.because, to) .. " (and there's no " .. r.fuel .. " patch near home for fuel drills)"
+  end,
+  line_no_patch = function(r)
+    return "a line that runs by itself needs a " .. r.resource .. " patch near home, and there's none" ..
+      (r.seed and ("; " .. r.plant_item .. " comes from a plant here: a goal for " .. r.seed .. " farms it, and a farm ends at its harvest chest (not connected to furnaces)") or "")
+  end,
+  line_no_burner_drill = function(r)
+    return "a line that runs by itself needs a burner drill for " .. r.resource .. ", and none can be made here yet"
+  end,
+  line_drill_unfit = function(r)
+    return "no available burner drill can mine the " .. r.resource .. " patch here (a drill that fits one needs its own kind of deposit)"
+  end,
+  line_no_resource = function(r)
+    return "there's no " .. r.resource .. " within " .. r.reach .. " tiles"
+  end,
+  line_no_room = function(r)
+    return "there's no room for " .. r.units .. " " .. r.drill .. "s in a row on the " .. r.resource .. " near home" ..
+      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+  end,
+  -- (`feedless`: rows with room and a patch near, none a feeder could be built to; else all were `far` from any.)
+  line_no_fuel_site = function(r, to, say)
+    local where = r.feedless
+      and (" a " .. r.resource .. " patch is within " .. r.window .. " tiles of the head of " .. r.feedless ..
+        " rows with room, but no feeder for its " .. r.drills .. " fuel drills could be built there (room, other resources, or areas kept clear)")
+      or (" there's no " .. r.resource .. " patch within " .. r.window .. " tiles of a belt line's head for its " ..
+        r.drills .. " fuel drills (" .. r.far .. " rows too far from any)")
+    return say(r.because, to) .. ", and" .. where
+  end,
+  line_frozen = function(r)
+    return "the only room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt on the " .. r.resource .. " near home freezes (no heat there)"
+  end,
+  belt_line_no_room = function(r)
+    return "there's no room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt with " .. r.furnaces .. " " .. r.furnace .. "s beside it on the " ..
+      r.resource .. " near home (" .. r.tries .. " layouts tried)" ..
+      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+  end,
+  line_recipe_changed = function()
+    return "planning the line's parts changed its recipe, so it's built as cells fed by hand"
+  end,
+  -- A column's place (cells_search.lua). `size`: the area's length, 7 wide.
+  pipe_taken_out = function(r)
+    return "the pipe joining your " .. r.fluid .. " line was taken out; it isn't laid again for this goal"
+  end,
+  column_needs_both = function(r)
+    return "a column that needs both power poles and " .. r.fluid .. " pipes isn't built yet"
+  end,
+  net_unknown = function(r)
+    return "what the " .. r.what .. " on it takes can't be told"
+  end,
+  net_spares = function(r)
+    return "it spares " .. rates.per_s(r.spare) .. " of the " .. rates.per_s(r.wanted) .. " a second wanted"
+  end,
+  no_fluid_line = function(r, to, say)
+    return "no " .. r.fluid .. " line of yours near home to join" .. (r.because and (": " .. say(r.because, to)) or "")
+  end,
+  column_beside_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines beside your " .. r.fluid .. " line"
+  end,
+  column_no_area_beside = function(r)
+    return "there's no clear area for the " .. r.item .. " machines within " .. r.runs .. " pipes of your " .. r.fluid .. " line" .. froze(r.heat)
+  end,
+  column_no_pipe = function(r)
+    return "no pipe can be made here yet for the " .. r.fluid .. " of the " .. r.item .. " machines"
+  end,
+  column_output_unfaced = function(r)
+    return "the " .. r.machine .. "'s " .. r.fluid .. " output can't face the column"
+  end,
+  column_supply_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines and their " .. r.fluid .. " supply"
+  end,
+  column_no_area_supply = function(r)
+    return "there's no clear area near home for the " .. r.item .. " machines and their " .. r.fluid .. " supply" .. froze(r.heat)
+  end,
+  column_search = function(r)
+    return "looking for a clear spot for the " .. r.item .. " machines" .. (r.cold and " that stays warm" or "")
+  end,
+  column_no_area_seen = function(r)
+    local where, cold = r.site and "the site" or "home", r.cold
+    return "there's no clear 7x" .. r.size .. " area near " .. where ..
+      (cold and (" that stays warm (machines freeze here away from heat; " ..
+        (cold.lava and ("the nearest lava is " .. cold.lava .. " tiles from home") or "no lava within 96 tiles of home") ..
+        ", and no 7x" .. cold.stretch .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
+        "clear the rock plants and buildings along that shore, or heat a clear spot near " .. where .. ":" .. cold.heat .. ")") or "")
+  end,
+  no_powered_pole = function()
+    return "there's no powered pole to connect to"
+  end,
+  column_no_pole_way = function(r)
+    return "no way for poles to a clear 7x" .. r.size .. " area near the power network (water, cliffs, buildings or ground others hold)" .. resume_at(r)
+  end,
+  column_no_area_power = function(r)
+    return "there's no clear 7x" .. r.size .. " area near the power network" .. froze(r.heat) .. resume_at(r)
+  end,
+  column_fewer = function(r)
+    return "no room for all the " .. r.item .. " machines; looking for room for fewer"
+  end,
+  -- A lab for a technology (cells_labs.lua). `out`: what ruled out each lab that takes the packs.
+  no_lab_takes = function(r, to, say)
+    local out = {}
+    for i, why in ipairs(r.out or {}) do out[i] = say(why, to) end
+    return "no lab the engineer can build takes " .. table.concat(r.packs, ", ") .. (#out > 0 and (" (" .. table.concat(out, "; ") .. ")") or "")
+  end,
+  lab_recipe_locked = function(r)
+    return r.name .. "'s recipe is locked"
+  end,
+  lab_unfit_here = function(r)
+    return r.name .. " doesn't work here"
+  end,
+  lab_needs_supply = function(r)
+    return r.name .. " needs a " .. r.kind .. " supply"
+  end,
+  lab_no_fuel = function(r)
+    return r.name .. " has no fuel here"
+  end,
+  lab_none_of_base = function(r, to, say)
+    return say(r.because, to) .. " (no lab of mine and none of the base's I may use" ..
+      (r.off and ": using the force's production is off in the map settings" or "") .. ")"
+  end,
+  -- A column's parts going up (cells_build.lua).
+  line_fuel_gathering = function(r)
+    return "gathering " .. r.fuel .. " for the " .. r.item .. " line's fuel chest"
+  end,
+  fluid_line_unbuilt = function(r, to, say)
+    return "the " .. r.item .. " fluid line: " .. say(r.because, to)
+  end,
+  machines_moving = function(r)
+    return "moving the " .. r.item .. " machines: looking for another site"
+  end,
+  machines_wiring = function(r)
+    return "wiring the " .. r.item .. " machines to the power network again"
+  end,
+  machines_no_power = function(r)
+    return "the machines for " .. r.item .. " have no power"
   end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
