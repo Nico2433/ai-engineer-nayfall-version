@@ -570,6 +570,13 @@ pub(super) async fn alone(server: &Server, feed: &mut Feed, bad: &mut Vec<String
         let worn = modl(server, "local a=storage.engineers[0].entity.get_inventory(defines.inventory.character_armor)[1] rcon.print(a.valid_for_read and a.name or 'none')").await?;
         Ok::<_, String>((after, worn.trim().to_string()))
     };
+    // (A save from before holds the kit's own lists as plain lists of steps: they end as quietly as they did.)
+    let kind = modl(server, "local r=storage.engineers[0] r.job={kind='steps', defense='kit', steps={}, index=0, results={}} mod('arm').migrate() \
+         local k=r.job.kind r.job=nil rcon.print(k)")
+        .await?;
+    if kind.trim() != "kit" {
+        bad.push(format!("armalone saved: {kind}"));
+    }
     modl(
         server,
         "mod('stopped').hold(storage.engineers[0],'player') rcon.print(1)",
