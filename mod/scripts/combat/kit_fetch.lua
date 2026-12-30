@@ -102,7 +102,7 @@ end
 -- standing loadout only. `away`: what is put away before anything is taken (swap_steps), its slots room too. `no_room` on the answer: what
 -- the chests hold of it that the pack has no room for, as a sentence. `feeds`: every ammo it feeds a gun or a turret with, {name = true}: this
 -- arming gives none of it back (M.surplus), though a job's turrets take more kinds than the standing kit keeps.
-function M.fetch_plan(rec, more, named, from, away)
+function M.fetch_plan(rec, more, named, from, away, chosen)
   local e = rec.entity
   local main = e.get_main_inventory()
   local hand = not from and M.at_hand(rec, false, true) or nil
@@ -256,7 +256,7 @@ function M.fetch_plan(rec, more, named, from, away)
   -- The vehicle the loadout includes (vehicle.lua's search: the nearest free one of the force with an equipment grid): its grid is planned by
   -- the same planner as the armor's, round what is fitted (never taken out), from what is left of the pack and the chests after the armor's
   -- plan; its guns get the ammo they fire. `out.vehicle` says where it stands, so arm walks there.
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec, named)
+  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec, named, chosen)
   local vehicle_info
   -- (Fetched and walked for only with a grid to fit; a car is loaded where it stands within reach.)
   if vehicle and vehicle.grid then

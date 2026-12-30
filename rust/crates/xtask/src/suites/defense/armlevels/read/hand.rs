@@ -554,3 +554,81 @@ async fn fluid(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()>
     }
     Ok(())
 }
+
+pub(super) const NO_TANKS: &str = "for _,k in ipairs({'lv_t1','lv_t2'}) do if storage[k] and storage[k].valid then storage[k].set_driver(nil) storage[k].destroy() end end rcon.print(1)";
+
+/// The tank of the two it gets into, within a minute of the game's time.
+pub(super) async fn seat(server: &Server) -> R<Result<&'static str, String>> {
+    // (The handles are the scenario's: the mod is asked for the unit number.)
+    let first = num(server, "rcon.print(storage.lv_t1.unit_number)").await?;
+    Ok(server
+        .until("armtwo: in a tank", 60.0, async || {
+            let n = modl(
+                server,
+                "local v=storage.engineers[0].entity.vehicle rcon.print(v and v.unit_number or 0)",
+            )
+            .await?;
+            let n: f64 = n.trim().parse().map_err(|e| format!("armtwo: {e}: {n}"))?;
+            Ok((n > 0.0).then_some(if n == first {
+                "the first tank"
+            } else {
+                "the second tank"
+            }))
+        })
+        .await)
+}
+
+/// Two tanks and a clear: the one it fights from (`sat`) is the one that got the grid pieces (`grids`: "n and m", the first's first).
+pub(super) fn fitted(what: &str, sat: Option<&str>, grids: &str, bad: &mut Vec<String>) {
+    let pieces: Vec<&str> = grids.trim().split(" and ").collect();
+    let of_it = sat.map(|tank| pieces[usize::from(tank != "the first tank")]);
+    if of_it.is_none_or(|n| n == "0") {
+        bad.push(format!(
+            "{what}: fought from {sat:?}, grid pieces {pieces:?}"
+        ));
+    }
+}
+
+/// Two tanks with no rounds; the gun, the magazines and the grid's pieces lie in the kit chest: the clear has to fetch first, and
+/// the tank it then fights from is the one fitted.
+pub(super) async fn two_fetch(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    server
+        .lua("local s=game.surfaces[1] for k,y in pairs{lv_t1=-3.5,lv_t2=3.5} do local t=assert(s.create_entity{name='tank',position={4,y},force='player'}) \
+              t.insert{name='solid-fuel',count=50} storage[k]=t end rcon.print(1)")
+        .await?;
+    chest(
+        server,
+        "lv",
+        30.5,
+        0.5,
+        "{{'submachine-gun',1},{'firearm-magazine',200},{'fission-reactor-equipment',1},{'energy-shield-mk2-equipment',2},\
+         {'battery-mk2-equipment',1},{'personal-laser-defense-equipment',1}}",
+    )
+    .await?;
+    role(server, 30.5, 0.5, "kit").await?;
+    server
+        .lua("assert(game.surfaces[1].create_entity{name='biter-spawner',position={0,90},force='enemy'}) rcon.print(1)")
+        .await?;
+    let cleared = feed.game.tool("clear", json!({"x": 0, "y": 90})).await?;
+    server.lua("game.speed=3 rcon.print(1)").await?;
+    let sat = seat(server).await?;
+    let grids = server
+        .lua("rcon.print(#storage.lv_t1.grid.equipment..' and '..#storage.lv_t2.grid.equipment)")
+        .await?;
+    fitted("armtwo fetch", sat.as_ref().ok().copied(), &grids, bad);
+    println!(
+        "read\tarmtwo\tfetch\tin {}\tgrid pieces {}\tanswer {}",
+        sat.unwrap_or("none"),
+        grids.trim(),
+        if cleared.ok {
+            cleared.result.to_string()
+        } else {
+            cleared.error
+        }
+    );
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    feed.game.tool("stop", json!({})).await?;
+    server.lua(NO_TANKS).await?;
+    Ok(())
+}

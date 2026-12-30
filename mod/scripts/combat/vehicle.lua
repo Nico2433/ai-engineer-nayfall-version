@@ -93,17 +93,78 @@ local function meant(rec, list, name, going)
   return known and at(known.entity)
 end
 
--- The vehicle a drive takes, wherever it stands on the surface - which the engineer walks to (or, called by remote, that walks to it):
--- the one meant; else by the kind a name means to memory; without a name the nearest free one. nil when the surface has none.
-local function find_vehicle(rec, e, name, going)
-  local all = candidates(rec, nil, true)
-  local v = meant(rec, all, name, going)
-  if v then return v end
-  if not name then return all[1] end
-  local known = memory.vehicle(rec, name)
-  for _, c in ipairs(all) do
-    if known and known.entity == c then return c end
+-- The best fuel the engineer carries for the vehicle (the most energy in its categories) and its quality, or nil.
+local function carried_fuel(e, v)
+  local cats = defense.fuel_categories(v)
+  if cats then return defense.fuel_for(e.get_main_inventory(), cats) end
+end
+
+-- Which vehicle, for whoever asks, told what for. `name`: what the owner called it, or its kind.
+--   "drive"  the one meant (above), wherever it stands on the surface; else the one memory has under the name; without one, the
+--            nearest free. `ask`: where the drive is headed.
+--   "arm"    the one a fight has chosen (`ask`); else the one meant, of the free ones near; without a name, else the only one with
+--            guns or a grid (one within arm's reach first) unless another player's. Second: the ones with guns or a grid.
+--   "ride"   the one memory has under the name, else the nearest free one of that kind: the first that is at hand and can move, or
+--            comes when called.
+--   "fight"  of the free ones near (a named one anywhere), the one whose plan loses the least of its health, then is soonest done:
+--            `ask(v)` gives the plan for `v`, or nil. Returns the plan, how many were free, and who has the others.
+function M.which(rec, what, name, ask)
+  local e = rec.entity
+  if what == "fight" then
+    local best, free, busy = nil, 0, {}
+    for _, v in ipairs(route.vehicles(e, not name and SEARCH or nil)) do
+      if not name or M.is_named(rec, v, name) then
+        local taken = route.taken(rec, v)
+        if taken then busy[#busy + 1] = taken
+        else
+          free = free + 1
+          local plan = ask(v)
+          if plan and (not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds)) then best = plan end
+        end
+      end
+    end
+    return best, free, busy
   end
+  if what == "ride" then
+    -- (One the owner named and no other: if that one isn't at hand it walks.)
+    local known = name and memory.vehicle(rec, name)
+    local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(rec, name)
+    for _, v in ipairs(list) do
+      if route.free_for(rec, v) and v.surface == e.surface then
+        if util.distance(v.position, e.position) <= RIDE_NEAR then
+          local fuel = v.get_fuel_inventory()
+          if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end
+        elseif remote.refusal(rec, v) == nil then
+          return v
+        end
+      end
+    end
+    return nil
+  end
+  -- (One a fight has chosen counts while it is there and free.)
+  if what == "arm" and ask and not (ask.valid and ask.surface == e.surface and route.free_for(rec, ask)) then ask = nil end
+  local all = candidates(rec, nil, what == "drive")
+  local v = meant(rec, all, name, what == "drive" and ask or nil)
+  if what == "drive" then
+    if v or not name then return v or all[1] end
+    local known = memory.vehicle(rec, name)
+    for _, c in ipairs(all) do
+      if known and known.entity == c then return c end
+    end
+    return nil
+  end
+  local combat, near = {}, {}
+  for _, c in ipairs(all) do
+    if c.grid or next(c.prototype.guns or {}) then
+      combat[#combat + 1] = c
+      if util.distance(c.position, e.position) <= defense_equipment.REACH then near[#near + 1] = c end
+    end
+  end
+  if ask or v or name then return ask or v, combat end
+  local pool = #near > 0 and near or combat
+  local only = #pool == 1 and pool[1]
+  if only and not (only.last_user and only.last_user.index ~= rec.owner) then return only, combat end
+  return nil, combat
 end
 
 -- Whether `v` goes to the point by remote (nobody gets in) rather than driven from the seat: asked for (`remote` true; false is the seat),
@@ -120,14 +181,8 @@ end
 function M.goes_alone(rec, args)
   if remote.is_group(args) then return true end
   local known = args.vehicle and memory.vehicle(rec, args.vehicle)
-  local v = known and known.entity and known.entity.valid and known.entity or rec.entity.vehicle or find_vehicle(rec, rec.entity, args.vehicle, args.x and args.y and {x = args.x, y = args.y})
+  local v = known and known.entity and known.entity.valid and known.entity or rec.entity.vehicle or M.which(rec, "drive", args.vehicle, args.x and args.y and {x = args.x, y = args.y})
   return v ~= nil and M.by_remote(rec, v, args)
-end
-
--- The best fuel the engineer carries for the vehicle (the most energy in its categories) and its quality, or nil.
-local function carried_fuel(e, v)
-  local cats = defense.fuel_categories(v)
-  if cats then return defense.fuel_for(e.get_main_inventory(), cats) end
 end
 
 -- The names of the fuels that burn in `cats`.
@@ -255,39 +310,23 @@ local function put_in(rec, e, v)
   return put
 end
 
--- What arm uses of this file (looked up at call time through defense, which this file extends): the vehicle it equips - the nearest free one of
--- the force with an equipment grid, by the same search the drive tool makes - and the fuel it puts in.
--- The one vehicle arm sees to (guns, fuel, grid, what it fetches and walks for), and how many other combat vehicles stand about:
--- the one meant (above; one named or none); else the only one with guns or a grid (within arm's reach first, else within SEARCH)
--- unless another player's. Several and none of these: none, and third, when what it would have taken is taken, who has it.
-defense.arm_vehicle = function(rec, name)
+-- What arm uses of this file (looked up at call time through defense, which this file extends): the vehicle it equips and the fuel
+-- it puts in.
+-- The one vehicle arm sees to (guns, fuel, grid, what it fetches and walks for), how many other combat vehicles stand about, and,
+-- when none and what it would have taken is taken, who has it.
+defense.arm_vehicle = function(rec, name, chosen)
   local e = rec.entity
-  local all, combat = candidates(rec), {}
-  for _, v in ipairs(all) do
-    if v.grid or next(v.prototype.guns or {}) then combat[#combat + 1] = v end
-  end
-  local function chosen(v)
-    local others = #combat
-    for _, c in ipairs(combat) do if c == v then others = others - 1 end end
-    local busy = {}
-    if not v then
-      for _, x in ipairs(e.surface.find_entities_filtered{position = e.position, radius = name and SEARCH or defense_equipment.REACH,
-        force = e.force, type = containers.VEHICLE_TYPES}) do
-        if not name or M.is_named(rec, x, name) then busy[#busy + 1] = route.taken(rec, x) end
-      end
+  local v, combat = M.which(rec, "arm", name, chosen)
+  local others = #combat
+  for _, c in ipairs(combat) do if c == v then others = others - 1 end end
+  local busy = {}
+  if not v then
+    for _, x in ipairs(e.surface.find_entities_filtered{position = e.position, radius = name and SEARCH or defense_equipment.REACH,
+      force = e.force, type = containers.VEHICLE_TYPES}) do
+      if not name or M.is_named(rec, x, name) then busy[#busy + 1] = route.taken(rec, x) end
     end
-    return v, others, #busy > 0 and table.concat(busy, "; ") or nil
   end
-  local v = meant(rec, all, name)
-  if v or name then return chosen(v) end
-  local near = {}
-  for _, v in ipairs(combat) do
-    if util.distance(v.position, e.position) <= defense_equipment.REACH then near[#near + 1] = v end
-  end
-  local pool = #near > 0 and near or combat
-  local only = #pool == 1 and pool[1]
-  if only and not (only.last_user and only.last_user.index ~= rec.owner) then return chosen(only) end
-  return chosen(nil)
+  return v, others, #busy > 0 and table.concat(busy, "; ") or nil
 end
 defense.vehicle_fuel = fuel_up
 
@@ -450,7 +489,7 @@ jobs.kinds.drive = {
     local known = args.remembered and memory.vehicle_by_id(rec, args.remembered)
     local v = known and known.entity or e.vehicle
     if not (v and v.valid) then
-      v = find_vehicle(rec, e, args.vehicle, not args.enter and target or nil)
+      v = M.which(rec, "drive", args.vehicle, not args.enter and target or nil)
       if not v then
         local busy = {}
         for _, o in ipairs(e.surface.find_entities_filtered{force = e.force, type = containers.VEHICLE_TYPES}) do
@@ -603,21 +642,7 @@ jobs.kinds.ride = {
 -- The vehicle arm rides to far chests, if there is one: a free one of ours within 20 tiles of the engineer, that can move (a burner one with
 -- fuel in it or fuel carried that it burns; a spidertron needs none) - or one farther off that can be sent by remote (vehicle_remote.refusal:
 -- brought to the engineer first, which beats walking to it). nil: it walks.
-defense.ride_vehicle = function(rec, e, name)
-  -- (One the owner named - by what they call it or by its kind - and no other: if that one isn't at hand it walks.)
-  local known = name and memory.vehicle(rec, name)
-  local list = (known and known.entity and known.entity.valid) and {known.entity} or candidates(rec, name)
-  for _, v in ipairs(list) do
-    if route.free_for(rec, v) and v.surface == e.surface then
-      if util.distance(v.position, e.position) <= RIDE_NEAR then
-        local fuel = v.get_fuel_inventory()
-        if not (fuel and fuel.is_empty() and not carried_fuel(e, v)) then return v end
-      elseif remote.refusal(rec, v) == nil then
-        return v
-      end
-    end
-  end
-end
+defense.ride_vehicle = function(rec, _, name) return M.which(rec, "ride", name) end
 
 -- Gets the engineer out now (drive with leave and no target).
 function M.leave_now(rec)

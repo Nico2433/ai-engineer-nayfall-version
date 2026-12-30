@@ -18,7 +18,7 @@ job/jobs.defense_result combat/defense_result # job can't require combat
 job/jobs.far_note tool/tools_advice # tool's words; job can't require tool
 job/jobs.get_items tool/tools_action # the opening's getting; job can't require auto
 job/jobs.import_note tool/tools_advice # tool's words; job can't require tool
-job/jobs.insert_equipment combat/defense_vehicle # the grid's fit; job can't require combat
+job/jobs.insert_equipment combat/defense_equipment # the grid's fit; job can't require combat
 job/jobs.kinds.arm combat/arm # a job kind in a file of its own
 job/jobs.kinds.clear combat/clear_job # a job kind in a file of its own
 job/jobs.kinds.door combat/door # a job kind in a file of its own
