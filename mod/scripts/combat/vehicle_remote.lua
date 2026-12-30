@@ -12,6 +12,7 @@ local danger = require("scripts.knowledge.danger")
 local route = require("scripts.crew.vehicle_route")
 local compat = require("scripts.compat.loader")
 local memory = require("scripts.crew.memory")
+local motion = require("scripts.crew.motion")
 local M = {}
 
 local EVERY, STUCK = 120, 5      -- a spidertron's progress is looked at every 120 ticks; this many looks without moving is stuck
@@ -243,7 +244,7 @@ function M.release(job)
   end
   local v = job.vehicle
   if not (v and v.valid and (job.remote or job.stage == "call")) then return end
-  route.stop(v)
+  motion.stop(v)
 end
 
 -- The point on the straight way from `from` to `to` at most AHEAD tiles on.
@@ -266,11 +267,7 @@ function M.tick(rec, job, v, target)
   end
   local d = util.distance(v.position, target)
   if d <= (job.arrive or route.ARRIVE) then
-    if v.type == "spider-vehicle" then
-      v.autopilot_destination = nil
-    elseif not route.stopped(v) then
-      return nil
-    end
+    if not motion.stopped(v) then return nil end
     return {arrived = true, goal_moved = job.goal_moved, short = job.point and locate.short_of(job.point, v.position) or nil, vehicle = route.name(v), position = util.pos(v.position), by = "remote (nobody in it" .. (v.type == "spider-vehicle" and ", no remote item needed" or "") .. ")"}
   end
   local fuel = v.get_fuel_inventory()
@@ -296,13 +293,13 @@ function M.tick(rec, job, v, target)
     end
     return nil
   end
-  if not v.autopilot_destination then v.autopilot_destination = target end
+  motion.keep(v, target)
   if game.tick - (job.checked or game.tick) >= EVERY then
     job.checked = game.tick
     if job.last and util.distance(job.last, v.position) < 1 then job.stuck = (job.stuck or 0) + 1 else job.stuck = 0 end
     job.last = {x = v.position.x, y = v.position.y}
     if job.stuck >= STUCK then
-      v.autopilot_destination = nil
+      motion.stop(v)
       util.fail("The " .. route.name(v) .. " is stuck at " .. serpent.line(util.pos(v.position)) .. ", " .. math.floor(d) .. " tiles from " .. serpent.line(util.pos(target)) ..
         " (water, cliffs or something in the way): it didn't get on for " .. math.floor(STUCK * EVERY / 60) .. " seconds")
     end

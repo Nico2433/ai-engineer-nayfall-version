@@ -11,7 +11,19 @@ use serde_json::{Value, json};
 use std::sync::OnceLock;
 
 /// What `SEAT` takes.
-pub(super) const NAMES: [&str; 10] = ["1", "2", "3", "4", "4b", "4c", "4d", "5", "6", "7"];
+pub(super) const NAMES: [&str; 11] = [
+    "1",
+    "2",
+    "3",
+    "4",
+    "4b",
+    "4c",
+    "4d",
+    "5",
+    "6",
+    "7",
+    "seatbeside",
+];
 
 pub async fn run() -> R<()> {
     let _ = ASKED.set(select("SEAT", &NAMES)?);
@@ -399,6 +411,43 @@ async fn cases(server: &Server) -> R<()> {
             wait_for(server, what, want).await?;
             println!("pilot after the engineer is {what}: in place");
         }
+    }
+
+    if pick("seatbeside") {
+        // It only rides along beside a driver (only another mod can seat it so): told to walk, it leaves its own seat alone.
+        server.mod_lua(STAGE).await?;
+        server.mod_lua("local e = storage.engineers[0].entity e.teleport({29, 0}) storage.v.set_passenger(e) rcon.print(1)").await?;
+        let q = server.mod_lua_json(STATE).await?;
+        check!(
+            "vehicle-seat",
+            q["in_it"] == json!(true) && q["pilot_drives"] == json!(true),
+            "it rides beside the driver: {q}"
+        );
+        let before = jobs_so_far(&feed);
+        tool(&feed.game, "walk_to", json!({"x": -10, "y": 0})).await?;
+        let ev = ended(
+            server,
+            &mut feed,
+            "the walk from the passenger's seat",
+            120.0,
+            before,
+        )
+        .await?;
+        let q = server.mod_lua_json(STATE).await?;
+        let at = server
+            .mod_lua("rcon.print(storage.engineers[0].entity.position.x)")
+            .await?;
+        println!("beside a driver, told to walk: {q}, at x {}", at.trim());
+        check!(
+            "vehicle-seat",
+            q["pilot_drives"] == json!(true) && q["in_it"] == json!(false),
+            "the driver stays, it is out: {q}"
+        );
+        check!(
+            "vehicle-seat",
+            ev["kind"] == json!("job_done") && at.trim().parse::<f64>().is_ok_and(|x| x < 0.0),
+            "and it walked there: {ev}, at x {at}"
+        );
     }
     Ok(())
 }

@@ -47,11 +47,8 @@
 4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
 2 destroy production/block_build: the block's own ghosts
 3 destroy production/block_parts: the block's own ghosts (others' are marked `theirs` and left)
-6 driving combat/clear_fleet: spidertron remote for a fight: occupant checked, targeting restored
-1 driving combat/clear_job: brakes its own car
-1 driving crew/engineer_body: gets out when the job ends
-1 driving crew/ship: the engineer as a cargo pod's passenger
-1 driving job/travel_ride: leaves the pod on arrival
+1 seat crew/ship: the engineer as a cargo pod's passenger
+1 seat job/travel_ride: leaves the pod on arrival
 1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
 2 first-product core/group: names a standing group by one product; who makes what is knowledge/index's, by handcraft.gives
 2 first-product core/smelter: only a tie-break, the recipe named as its main product first
@@ -235,3 +232,4 @@
 1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
 2 fuel-choice production/goals_fixture: the fuel a plan counts on, building's
 1 fuel-choice production/outside: what may be brought from another planet: planning's
+1 walking ui/director: parks the owner's own character while they watch, not an engineer

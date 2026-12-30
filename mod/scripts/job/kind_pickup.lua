@@ -141,11 +141,8 @@ local kind_pickup = {
       engineer.halt(rec)
       util.fail("Couldn't pick up " .. job.name .. ": " .. why)
     end
-    -- Select the target itself: by position, a tree overlapping it can be selected instead (and mined).
-    e.selected = job.target
-    if e.selected ~= job.target then e.update_selected_entity(job.target.position) end
     P.mining(e, job)
-    e.mining_state = {mining = true, position = job.target.position}
+    engineer.mine(e, job.target)
     return nil
   end,
 }

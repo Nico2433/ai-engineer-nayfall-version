@@ -2,9 +2,8 @@
 # The mend is its number in the two-deciders audit, `none` where none is written. It may only shrink: nothing writes it.
 setting none: a union, each setting has its one reader
 job-chain L15: written by job/jobs, walked by core/job_chain: one engine in two files by layer
-walking L2: the fights, the evade and shut_in step by themselves beside job/jobs_walking
+steps none: not an engine: who may choose a step of its own (the walk, the way out of a box, the fights, halt); crew/motion writes it
 free L3: job/jobs_break has the order, crew/crafts says whether the hands are free
-driving L4: combat/vehicle and crew/vehicle_route both drive, the fleet sends its own
 path L4: crew/vehicle_route asks the game itself beside job/jobs_walking
 set-recipe L6: core/smelter sets a furnace's without core/proto
 platform none: the trip in job/kind_travel, the body and the sweeping in crew/ship
@@ -12,7 +11,6 @@ first-product none: core/handcraft by hand, core/proto for machines
 fuel-kind none: knowledge/reach and core/proto, two layers of one question
 coal L7: the Nauvis opening names coal by itself in auto/, gone with the opening
 print none: events/ and ui/ each tell players, util.say is the third way
-mining none: the mine, pickup and deconstruct jobs and shut_in each select and mine
 filters none: each builder filters its own arms, shut_in puts them back
 chest-bar none: each builder bars its own chest, shut_in puts it back
 splitter none: block_parts and block_taps each set the side
