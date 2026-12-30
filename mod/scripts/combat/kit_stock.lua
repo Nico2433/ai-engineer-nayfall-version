@@ -482,7 +482,10 @@ local function signature(rec, e, d)
   for _, role in ipairs({"kit", "storage", "build"}) do
     for _, c in ipairs(memory.chests(rec, role)) do
       parts[#parts + 1] = role .. c.unit_number
-      if role == "kit" then contents(parts, c.get_inventory(defines.inventory.chest)) end
+      -- (Up to a stack of each: a gear chest a line feeds changes all the time, and only what runs short in it can matter.)
+      local inv = role == "kit" and c.get_inventory(defines.inventory.chest)
+      for _, st in ipairs(inv and inv.get_contents() or {}) do parts[#parts + 1] = st.name .. math.min(st.count, prototypes.item[st.name].stack_size) end
+      if inv and d.hoard_told then parts[#parts + 1] = inv.count_empty_stacks() end
     end
   end
   for _, entry in ipairs(rec.memory and rec.memory.entries or {}) do
