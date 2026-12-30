@@ -199,10 +199,11 @@ async fn sent_again(server: &Server) -> R<()> {
     );
 
     // That way was safe when it died on it; three biters are beside it now. The same body isn't gone again, one in armor is.
+    // (Before the new body, as below: a way with nobody on it the mod sets out on by itself.)
+    sleepers(server, 28, 20).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, BARE).await?;
-    sleepers(server, 28, 20).await?;
     let why = refused_as_died(&feed, "bare as it was").await?;
     check!(
         case,
