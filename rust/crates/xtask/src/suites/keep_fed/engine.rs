@@ -16,7 +16,7 @@ const PRELUDE: &str = "local s, rec = game.surfaces[1], storage.engineers[0] loc
       for name, n in pairs(items) do c.insert{name = name, count = n} end return d, c end \
     local function ask(item, n) rec.own_view = nil local a, why = mod('autopilot').get_items(rec, mod('autopilot_survey').survey(rec), {{item, n}}, 'case') \
       local out = {} for _, st in ipairs(a and a.args.steps or {}) do out[#out + 1] = st.action .. ' ' .. tostring(st.item) .. ' at ' .. st.x .. ',' .. st.y end \
-      return #out > 0 and table.concat(out, '; ') or (a and (a.kind .. ' ' .. tostring(a.describe)) or tostring(why)) end \
+      return #out > 0 and table.concat(out, '; ') or (a and (a.kind .. ' ' .. tostring(a.describe)) or tostring(why and mod('words.init').say(why))) end \
     local function forget() storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {} end \
     local function bare() local kept = {} for _, r in ipairs(s.find_entities_filtered{type = {'resource', 'tree', 'simple-entity', 'fish'}}) do \
         local burns = r.type == 'tree' or r.type == 'fish' for _, p in ipairs(r.prototype.mineable_properties.products or {}) do local item = p.type == 'item' and prototypes.item[p.name] burns = burns or (item and item.fuel_value > 0) end \
