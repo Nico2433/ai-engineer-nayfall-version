@@ -4,6 +4,7 @@
 -- The one place for these figures. What the vanilla enemies reach, read from their prototypes, to size them against: a biter or
 -- spitter sees 30 and runs 9 to 18 tiles a second; a spitter shoots 13 to 16; a worm 25, 30, 38 or 48. A new question is a new
 -- name here, with what its size covers.
+local words = require("scripts.words.init")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
@@ -246,17 +247,13 @@ function M.changed(was, now)
   return now.damage < was.damage * 0.9 or today > before * 1.1
 end
 
--- What was seen on a way that isn't safe, in a line.
-function M.seen(v)
-  local parts = {}
-  if v.units > 0 then parts[#parts + 1] = v.units .. " enemy units" end
-  if v.guns > 0 then parts[#parts + 1] = v.guns .. " worms or turrets" end
-  if v.nests > 0 then parts[#parts + 1] = v.nests .. " nests whose units aren't out yet" ..
-    (v.nest and (" (" .. v.nest.name .. (v.nest.sends and (", which sends " .. v.nest.sends) or "") .. ")") or "") end
-  if v.unknown > 0 then parts[#parts + 1] = v.unknown .. " enemies whose harm can't be read" end
-  local near = v.nearest and (", the nearest (" .. v.nearest.name .. ") " .. math.floor(v.nearest.away) .. " tiles from there") or ""
-  return table.concat(parts, " and ") .. near .. "; about " .. math.ceil(v.damage) .. " damage against its " .. math.floor(v.pool) .. " (seen now)"
+-- What was seen on a way that isn't safe, as a reason: the figures of `v` that its line says.
+function M.sight(v)
+  return {code = "way_seen", units = v.units, guns = v.guns, nests = v.nests, nest = v.nest, unknown = v.unknown, nearest = v.nearest,
+    damage = v.damage, pool = v.pool}
 end
+-- The same, in a line.
+function M.seen(v) return words.say(M.sight(v)) end
 -- What would make a way with the figures `v` possible. (One whose harm can't be read is deadly whatever it wears.)
 function M.would_help(v)
   if v.deadly then return "a vehicle, or another way round" end

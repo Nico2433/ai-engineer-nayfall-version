@@ -4,6 +4,8 @@ local supply = require("scripts.job.supply")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
+local calm = require("scripts.knowledge.calm")
+local words = require("scripts.words.init")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local parts = require("scripts.knowledge.parts")
@@ -243,6 +245,16 @@ function P.build(b, rec)
     if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
     if b.tries >= TRIES then
+      -- (Nothing was built for the enemies there or on the way: tried on as long as they are, and said once.)
+      local way = calm.may(rec.entity, left[1].position, "work", {stay = 1, back = true})
+      if not way.go then
+        local why = {code = "block_enemies", because = calm.sight(way.v)}
+        if not b.told_way then gui.note(rec.id, words.say{code = "block_waits_enemies", goal = b.goal, because = why}) end
+        b.told_way, b.tries = true, 0
+        doing(b, words.say{code = "block_doing_waits", because = why})
+      end
+    end
+    if b.tries >= TRIES then
       local what, lack, getting = P.lacking(b, rec, left)
       -- (Still being got, smelted by hand say: not a failed try. Not for ever.)
       if getting then
@@ -287,7 +299,7 @@ function P.build(b, rec)
     b.tries, b.tried, b.left_at = 0, nil, nil
     return
   end
-  b.ghosts, b.ghost_t, b.tries, b.tried, b.job_error = nil, nil, 0, nil, nil
+  b.ghosts, b.ghost_t, b.tries, b.tried, b.job_error, b.told_way = nil, nil, 0, nil, nil, nil
   b.phase = "taps"
 end
 

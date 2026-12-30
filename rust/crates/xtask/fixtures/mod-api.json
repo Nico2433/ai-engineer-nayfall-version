@@ -881,6 +881,11 @@
     "init": "function",
     "taps": "function"
   },
+  "block_wait_words": {
+    "block_doing_waits": "function",
+    "block_enemies": "function",
+    "block_waits_enemies": "function"
+  },
   "block_watch": {
     "EVERY": "number",
     "GOOD": "number",
@@ -1110,6 +1115,7 @@
     "seen": "function",
     "shelter": "number",
     "short_of": "function",
+    "sight": "function",
     "stand": "number",
     "stuck": "number",
     "take": "number",
@@ -1413,6 +1419,7 @@
     "unread_ammo": "function",
     "unread_body": "function",
     "unread_feet": "function",
+    "way_seen": "function",
     "would_hit": "function",
     "would_hit_me": "function"
   },

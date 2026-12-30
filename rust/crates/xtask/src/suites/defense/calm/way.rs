@@ -1,4 +1,4 @@
-//! Where the mod's own walks, trips and ghosts may go: `CASE=calmghost,wayedge,waybehind,waycrowd,waylost,wayorder`.
+//! Where the mod's own walks, trips and ghosts may go: `CASE=calmghost,wayedge,waybehind,waycrowd,waylost,wayorder,wayblock`.
 use super::*;
 
 /// A ghost under a worm's reach goes by who asks, like any way: the player's order unless it is sure death, the risk said; so
@@ -230,5 +230,25 @@ pub(super) async fn order_past(server: &Server) -> R<()> {
         wait_ticks(server, 30).await?;
     }
     check!(case, said.trim() == "fetches", "the order: {said}");
+    Ok(())
+}
+
+/// A block whose ghosts weren't built for enemies on the way waits for them, says so once, and doesn't give up.
+pub(super) async fn block_waits(server: &Server) -> R<()> {
+    let case = "defense/wayblock";
+    stage(server, "medium-biter", 8, 40, 0).await?;
+    let got = modl(
+        server,
+        &format!("{ME}e.insert{{name='stone-wall',count=20}} local ghosts,todo={{}},{{}} for k=0,9 do local p={{x=80.5+k,y=0.5}} ghosts[#ghosts+1]=s.create_entity{{name='entity-ghost',inner_name='stone-wall',position=p,force=e.force}} todo[#todo+1]={{name='stone-wall',position=p,dir=0}} end \
+            local b={{id=99,engineer=r.id,goal='iron-gear-wheel',phase='build',tries=5,left_at=10,ghosts=ghosts,todo=todo,ghost_t={{}},started=game.tick}} local g,notes=mod('ui.gui'),{{}} local note=g.note g.note=function(_,t) notes[#notes+1]=t end \
+            for i=1,2 do if b.phase=='build' then b.tries,b.tried=5,nil mod('production.block_parts').build(b,r) mod('jobs').cancel(r) r.job=nil end end g.note=note rcon.print(b.phase..' '..#notes..' '..tostring(notes[1]))"),
+    )
+    .await?;
+    println!("{case}: {got}");
+    check!(
+        case,
+        got.starts_with("build 1 The iron-gear-wheel block waits, enemies are on the way to it: "),
+        "it waits for them, and says so once: {got}"
+    );
     Ok(())
 }
