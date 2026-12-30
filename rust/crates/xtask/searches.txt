@@ -49,7 +49,7 @@
 1 G events/events_build: what a player's build is about to replace at the cursor
 7 G job/blueprint_place: what stands where the paste goes
 3 G job/ground: what lies in a building's box, water under it, and a tile's ghost under it
-3 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost (its items) or the spot of a lost part (range alone, asked first); the ghost on that spot
+4 G job/jobs_ghost_rules: its own question: construction networks reaching a ghost (its items) or the spot of a lost part (range alone, asked first); the ghost on that spot; the ghosts in the 8-tile cell it stands to build (how long it stays there)
 1 N job/jobs_making: no engine: every furnace near it, to take its own idle ones (the engines of what it holds answer by item)
 4 G job/jobs_place_spot: what a drill at a spot would mine; drills beside a furnace or a requested chest
 3 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from

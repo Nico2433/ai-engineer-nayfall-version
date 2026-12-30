@@ -155,14 +155,13 @@ local function taken(rec, steps, t)
     return nil, out
   end
   local first = verdict.taken[1]
-  if row == "goal" then
-    local said = {}
+  if row == "goal" then -- (the facts: goals.ground_words says them)
+    local facts = {label = t.label, more = math.max(0, #verdict.taken - 3)}
     for i = 1, math.min(#verdict.taken, 3) do
       local x = verdict.taken[i]
-      said[i] = "a " .. x.stays.name .. " at (" .. math.floor(x.step.x) .. ", " .. math.floor(x.step.y) .. ") stands where the " .. t.label .. "'s " .. x.step.item .. " goes"
+      facts[i] = {thing = x.stays.name, x = x.step.x, y = x.step.y, item = x.step.item, direction = x.step.direction}
     end
-    local more = #verdict.taken - #said
-    return table.concat(said, "; ") .. (more > 0 and ("; and " .. more .. " more") or "")
+    return facts
   end
   local times = (s.replans[t.key] or 0) + 1
   s.replans[t.key] = times <= REPLANS and times or nil
@@ -176,7 +175,7 @@ end
 -- behind the first part of that item}. Keeps nothing but that count. Gives a state and:
 --   "wait": the action or nil, why it waits, and (while things are got) what it gets and get_items' code, if any
 --   "done": the steps, none (`.out`: a player took out what is missing)
---   "taken": what stands where, and whether that was so REPLANS times in a row
+--   "taken": what stands where (for row "goal": the facts, {label, more, {thing, x, y, item, direction}...}), and whether that was so REPLANS times in a row
 --   "trip": the steps, and whether more are left
 function P.stage(rec, w, t)
   local steps, why = missing(rec, t.places, t.label, t.works)

@@ -10,6 +10,8 @@ local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
 local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
+local words = require("scripts.words.init")
+local flight = require("scripts.knowledge.refuge")
 local calm_round = require("scripts.knowledge.calm_round")
 local arms = require("scripts.knowledge.arms")
 local engineer = require("scripts.crew.engineer")
@@ -352,7 +354,7 @@ local function step_walk(rec, walk, job)
   return nil
 end
 
--- Turning back, whoever judged it: from now the walk is to `spot` (the refuge calm gives), and the job ends there with `why`.
+-- Turning back, whoever judged it: from now the walk is to `spot` (the spot knowledge/refuge or calm gives), and the job ends there with `why`.
 local function turn_back(job, spot, why)
   job.turned, job.walk = {x = spot.x, y = spot.y, why = why}, nil
 end
@@ -373,9 +375,9 @@ local function approach(rec, job, position, radius, strict)
     end or nil
     local spot, why, gun = how_near.turns(rec.entity, job.set_out, position, trip, trip and job.quiet, path)
     if why then
-      turn_back(job, spot, why)
+      turn_back(job, spot or flight.back(rec.entity, job.set_out), why)
       job.turned.gun = gun
-      job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, spot, 12, 1)[1] ~= nil or nil
+      job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, job.turned, 12, 1)[1] ~= nil or nil
     end
   end
   if job.turned then
@@ -389,7 +391,8 @@ local function approach(rec, job, position, radius, strict)
   end
   local result = step_walk(rec, walk, job)
   if result == "arrived" then
-    if job.turned then util.fail(job.turned.why) end
+    -- (Said here: a reason handed to `fail` is kept as the job's `no`, which is for why it couldn't walk.)
+    if job.turned then util.fail(words.say(job.turned.why)) end
     return true
   end
   if result then refuse(no("way", result, position)) end
@@ -399,27 +402,32 @@ end
 -- Refuse to send the engineer next to an enemy nest or worm: it would only get killed.
 local CORPSE_NEAR = 8
 
--- A place the mod's own job goes to, or an order builds at: refused where danger.lua calls it deadly.
-local function check_spot(rec, position)
-  local a = danger.assess(rec.entity.surface, position, rec.entity.force)
-  if a.level == "deadly" then
-    refuse(no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")", position))
+-- A place the mod's own job goes to (knowledge/calm.may, work): refused where the way there, or `stay` seconds of work at it,
+-- take too much of what it has, or a nest is by it.
+local function check_spot(rec, position, stay, back)
+  local may = how_near.may(rec.entity, position, "work", {stay = stay, back = back})
+  if not may.go then
+    local said = no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position)
+    said.foe = may.v.nearest and may.v.nearest.name
+    refuse(said)
   end
 end
 
 -- An order to go to `position` (knowledge/calm.may, an order): where it goes and the warning; raises when it is sure death. What the
 -- player or the model asks for is one; what a job of the mod needs on the way isn't (check_spot).
-local function check_safe(rec, position, short)
+local function check_safe(rec, position, short, stay, back)
   -- (Short of its own corpse is of no use: that order is refused, with what does go in for it.)
   local c = deaths.at(rec, position, CORPSE_NEAR, rec.entity.surface)
   local near = c and c.entity.surface == rec.entity.surface
-  local may = how_near.may(rec.entity, position, "order", {short = short and not near})
+  local may = how_near.may(rec.entity, position, "order", {short = short and not near, stay = stay, back = back})
   local spot, line = may.by, may.words
   if spot then
     local bare = how_near.outrun(rec.entity, position)
     return spot, bare and (line and (line .. ". " .. bare) or bare) or line
   end
-  refuse(no("danger", line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""), position))
+  local said = no("danger", line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""), position)
+  said.foe = may.v and may.v.nearest and may.v.nearest.name
+  refuse(said)
 end
 
 -- The solid things on `target`.

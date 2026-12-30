@@ -10,6 +10,7 @@ local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
 local decide = require("scripts.auto.autopilot_rebuild_decide")
 local danger = require("scripts.knowledge.danger")
+local how_near = require("scripts.knowledge.calm")
 local parts = require("scripts.knowledge.parts")
 local by_type = require("scripts.core.built")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -26,6 +27,8 @@ local TRIP = steps_job.MAX -- parts a trip (a steps job's most)
 -- is still down then may never be had (a player's chest on its spot, a worm over it, nothing to make it of), and rounds would wait for ever.
 local HOLD = 5 * 3600
 P.HOLD = HOLD -- (and as long for a guard place with no turret: autopilot_upkeep)
+-- Chunks looked at a pass (danger's look there and calm's at the way cost a good millisecond each): the rest at the next.
+local LOOKS = 6
 local FAILS = "part:" -- (with the part's tile: its count in the state's `fails`)
 -- What everything else runs on. (A belt that carried fuel goes with them, `part.fuel`, and the coal belt as planned.)
 local POWER = {["electric-pole"] = true, ["offshore-pump"] = true, pipe = true, ["pipe-to-ground"] = true, boiler = true, generator = true}
@@ -117,14 +120,39 @@ local function held(e, places)
   return #out > 0 and out or nil
 end
 
--- One trip for `places`, nearest first and what failed before last: the action, or nil and why it waits.
-local function trip(rec, w, places)
+-- Whether it may go now to the lost part at `p`, there and on the way: `looked`, this pass's answers by chunk. A no is kept with its reason
+-- in the state's `no_way` till a look says yes ("stays": a nest or a worm is on it; "roams": what moves, or something on the way).
+local function may_go(rec, looked, p)
+  local chunk, s, e = geometry.chunk_key(p), ap_core.state(rec), rec.entity
+  if looked[chunk] == nil then
+    if looked.n >= LOOKS then return false end
+    looked.n = looked.n + 1
+    local there = danger.assess(e.surface, p, e.force)
+    local why = there.level == "deadly" and there.base and "stays" or not how_near.may(e, p, "work").go and "roams" or nil
+    s.no_way = s.no_way or {}
+    s.no_way[chunk] = why and {tick = game.tick, why = why}
+    looked[chunk] = not why
+  end
+  return looked[chunk]
+end
+
+-- One trip for `places` it may go to, nearest first and what failed before last; where it couldn't go comes after, the longest ago first (so
+-- each has its look): the action, or nil and why it waits (nothing, when enemies are why: plates don't help).
+local function trip(rec, w, places, looked)
+  local no_way = ap_core.state(rec).no_way or {}
+  for _, pl in ipairs(places) do pl.no = (no_way[geometry.chunk_key(pl[2].position)] or {tick = 0}).tick end
   table.sort(places, function(a, b)
+    if a.no ~= b.no then return a.no < b.no end
     if a.fails ~= b.fails then return a.fails < b.fails end
     if a.d ~= b.d then return a.d < b.d end
     return a.key < b.key
   end)
-  for i = #places, TRIP + 1, -1 do places[i] = nil end
+  local going = {}
+  for _, pl in ipairs(places) do
+    if #going < TRIP and may_go(rec, looked, pl[2].position) then going[#going + 1] = pl end
+  end
+  places = going
+  if #places == 0 then return nil end
   local how, a, b = ap_place.stage(rec, w, {label = "rebuilding", places = places, opts = FIRST, row = "try"})
   if how == "wait" then return a, b end
   return {kind = "steps", args = {steps = a}, describe = "putting back what was destroyed", info = {works = true}}
@@ -133,18 +161,10 @@ end
 -- The facts of the lost part `key` that cost little, for autopilot_rebuild_decide: the base's robots have it (`robots`: theirs, by key).
 local function facts(robots, key) return {robots = robots[key] ~= nil and robots[key] ~= false} end
 
--- Of a part of the works: left a while after MAX_FAILS (autopilot_again takes it up again), or deadly there (`near`: by chunk, asked
--- once a call): what roams goes again, a nest or a worm stays.
-local function works_facts(s, near, rec, key, part, robots)
+-- Of a part of the works: left a while after MAX_FAILS (autopilot_again takes it up again).
+local function works_facts(s, key, robots)
   local f = facts(robots, key)
   f.left = (s.fails and s.fails[FAILS .. key] or 0) >= ap_core.MAX_FAILS
-  f.danger = function()
-    local position = {x = part.x, y = part.y}
-    local chunk = geometry.chunk_key(position)
-    near[chunk] = near[chunk] or danger.assess(rec.entity.surface, position, rec.entity.force)
-    if near[chunk].level ~= "deadly" then return nil end
-    return near[chunk].base and "stays" or "roams"
-  end
   return f
 end
 
@@ -163,9 +183,11 @@ function P.owed(rec)
   end
   -- (Only for what will be seen to: keep-busy off, the works are left.)
   local works = keep_busy and ap_core.on_nauvis(rec) and rec.auto and rec.auto.works
-  local near = {}
-  if works and works.surface == rec.entity.surface.name
-      and down(works, function(robots, key, part) return works_facts(rec.auto, near, rec, key, part, robots) end) then return true end
+  if works and works.surface == rec.entity.surface.name and down(works, function(robots, key, part)
+    local f, no = works_facts(rec.auto, key, robots), (rec.auto.no_way or {})[geometry.chunk_key(part)]
+    f.danger = function() return no and no.why end
+    return f
+  end) then return true end
   for _, list in ipairs({goals.runnable(rec, keep_busy), goals.hurt(rec, keep_busy)}) do
     for _, goal in ipairs(list) do
       if goal.lost and down(goal, facts) then return true end
@@ -180,17 +202,16 @@ function P.rebuild(rec, w)
   local works = s.works or adopt(rec)
   if works.surface ~= e.surface.name then return nil end
   local lost = parts.lost(works)
-  if #lost == 0 then return nil end
+  if #lost == 0 then s.no_way = nil return nil end
   local surface, force = e.surface, e.force
   local coal, first, moving, rest, left = coal_tiles(s), {}, {}, {}, {}
-  local near = {} -- (the danger there, by chunk)
   local robots = jobs.robots_leave(rec, works, lost)
   for _, x in ipairs(lost) do
     local key, part = x[1], x[2]
     local p, item = {x = part.x, y = part.y}, prototypes.entity[part.name].items_to_place_this[1].name
     local standing = parts.stands_at(surface, force, part.name, p) -- (or a better one of its kind, whoever put it there)
     local dir = (part.dir or 0) / 4
-    local f = works_facts(s, near, rec, key, part, robots)
+    local f = works_facts(s, key, robots)
     f.standing = standing ~= nil
     f.dry = function() return dry_at(surface, prototypes.entity[part.name], p) end
     local stays, to
@@ -222,11 +243,12 @@ function P.rebuild(rec, w)
   end
   if #left > 0 then ap_core.tell(rec, "Not put back, something else has the spot now: " .. table.concat(left, ", ") .. ".") end
   -- (Those with something to move first go by themselves: what that takes, a turret to spare, holds up no others.)
+  local looked = {n = 0}
   local action, waiting
   for _, places in ipairs({held(e, first) or {}, held(e, rest) or {}, first, moving, rest}) do
     if #places > 0 and not action then
       local why
-      action, why = trip(rec, w, places)
+      action, why = trip(rec, w, places, looked)
       waiting = waiting or why
     end
   end

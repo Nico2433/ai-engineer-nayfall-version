@@ -39,6 +39,17 @@ return {
   capsule_no = function(r, to, say) return r.name .. ": " .. say(r.because, to) end,
   fleet_would_wreck = function(r) return "the group would wreck them one by one: about " .. r.damage .. " damage could land on one with " .. r.health .. " health" end,
   fleet_taken = function(r) return r.who .. " got into it" end,
+  -- What was seen on a way that isn't safe (knowledge/calm's figures: `nest` {name, sends}, `nearest` {name, away}).
+  way_seen = function(r)
+    local parts = {}
+    if r.units > 0 then parts[#parts + 1] = r.units .. " enemy units" end
+    if r.guns > 0 then parts[#parts + 1] = r.guns .. " worms or turrets" end
+    if r.nests > 0 then parts[#parts + 1] = r.nests .. " nests whose units aren't out yet" ..
+      (r.nest and (" (" .. r.nest.name .. (r.nest.sends and (", which sends " .. r.nest.sends) or "") .. ")") or "") end
+    if r.unknown > 0 then parts[#parts + 1] = r.unknown .. " enemies whose harm can't be read" end
+    local near = r.nearest and (", the nearest (" .. r.nearest.name .. ") " .. math.floor(r.nearest.away) .. " tiles from there") or ""
+    return table.concat(parts, " and ") .. near .. "; about " .. math.ceil(r.damage) .. " damage against its " .. math.floor(r.pool) .. " (seen now)"
+  end,
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
 }
