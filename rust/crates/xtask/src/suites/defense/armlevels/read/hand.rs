@@ -626,3 +626,88 @@ pub(super) async fn two_fetch(server: &Server, feed: &mut Feed, bad: &mut Vec<St
     server.lua(NO_TANKS).await?;
     Ok(())
 }
+
+/// What an arming counts on from a machine that is making a thing: one in a brownout gives at the speed its power allows, and an
+/// assembler between crafts with its next on the way is waited at. `CASE=armbrings`.
+pub(super) async fn brings(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    // The engineer's own assembler at 8.5,0.5 set to `recipe`, on a network that gives `power` J a tick.
+    const PLANT: &str = "local r=storage.engineers[0] local s=r.entity.surface \
+        local function put(name,x,y) return assert(s.create_entity{name=name,position={x,y},force='player'},name) end \
+        put('substation',9,4) local p=put('electric-energy-interface',13,4) p.power_usage=0 p.electric_buffer_size=POWER p.power_production=POWER \
+        local m=put('assembling-machine-1',8.5,0.5) m.set_recipe('RECIPE') r.built=r.built or {} r.built[m.unit_number]=m storage.brings_at=m rcon.print(1)";
+    const CLEAR: &str = "for _,x in pairs(game.surfaces[1].find_entities_filtered{area={{4,-4},{16,8}},type={'assembling-machine','inserter','electric-pole','electric-energy-interface'}}) do x.destroy() end rcon.print(1)";
+    let plant = |recipe: &str, power: u32| {
+        PLANT
+            .replace("RECIPE", recipe)
+            .replace("POWER", &power.to_string())
+    };
+
+    // A brownout: 500 J a tick for an assembler that draws 1292.
+    reset(server, feed).await?;
+    modl(server, &plant("iron-gear-wheel", 500)).await?;
+    modl(
+        server,
+        "assert(storage.brings_at.insert{name='iron-plate',count=200}>0) rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 120).await?;
+    let read = modl(server, "local m=storage.brings_at local f=m.electric_network.parent_network.flow_last_tick \
+        storage.brings_made=m.products_finished \
+        rcon.print(mod('jobs_machines').brings_by(m,'iron-gear-wheel',1000,game.tick+1200)..' '..m.products_finished..' '..string.format('%.2f',f.consumption_satisfaction))").await?;
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    wait_ticks(server, 1200).await?;
+    let made = num(
+        server,
+        "rcon.print(storage.brings_at.products_finished-storage.brings_made)",
+    )
+    .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let counted: f64 = read
+        .split(' ')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(-1.0);
+    println!(
+        "read\tarmbrings\tbrownout: counted {read} (count, made before, satisfaction), made {made} in 1200 ticks and a few"
+    );
+    // (What it counts on is there by then, and it isn't much less than what comes.)
+    if !(counted >= 1.0 && counted <= made && counted >= made - 2.0) {
+        bad.push(format!(
+            "armbrings brownout: counted {counted} of {made} made"
+        ));
+    }
+    modl(server, CLEAR).await?;
+
+    // Between crafts: its plates are in an arm's hand. An arming with a gun and no rounds waits there.
+    reset(server, feed).await?;
+    modl(server, &plant("firearm-magazine", 5000)).await?;
+    modl(server, "local s=game.surfaces[1] local i=assert(s.create_entity{name='inserter',position={6.5,0.5},direction=defines.direction.west,force='player'}) \
+        i.disabled_by_script=true assert(i.held_stack.set_stack{name='iron-plate',count=1}) storage.brings_arm=i \
+        storage.engineers[0].entity.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let drop = modl(
+        server,
+        "rcon.print(tostring(storage.brings_arm.drop_target==storage.brings_at))",
+    )
+    .await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    wait_ticks(server, 180).await?;
+    let waiting = modl(
+        server,
+        "rcon.print(tostring(mod('jobs').arming(storage.engineers[0])~=nil))",
+    )
+    .await?;
+    modl(server, "storage.brings_arm.held_stack.clear() assert(storage.brings_at.insert{name='iron-plate',count=4}==4) rcon.print(1)").await?;
+    let slots = settled(server).await?;
+    println!(
+        "read\tarmbrings\tbetween: arm feeds it {}, arming {}, {slots} | {}",
+        drop.trim(),
+        waiting.trim(),
+        answer["missing"]
+    );
+    if drop.trim() != "true" || !slots.contains("submachine-gun(firearm-magazine)") {
+        bad.push(format!("armbrings between: {slots} | {answer}"));
+    }
+    modl(server, CLEAR).await?;
+    Ok(())
+}
