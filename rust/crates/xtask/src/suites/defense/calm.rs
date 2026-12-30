@@ -1,6 +1,8 @@
 //! Whether enemies are near enough to matter (knowledge/calm): each enemy counts by its own reach, a mod's too.
 use super::*;
 
+mod way;
+
 mod sum;
 
 /// The cases of this file that were asked for.
@@ -55,13 +57,13 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), unread).await?;
     }
     if wanted("calmghost") {
-        session.server(options(), ghost).await?;
+        session.server(options(), way::ghost).await?;
     }
     if wanted("wayedge") {
-        session.server(options(), edge).await?;
+        session.server(options(), way::edge).await?;
     }
     if wanted("waybehind") {
-        session.server(options(), behind_them).await?;
+        session.server(options(), way::behind_them).await?;
     }
     if wanted("calmcloser") {
         session.server(options(), closer).await?;
@@ -442,160 +444,6 @@ async fn unread(server: &Server) -> R<()> {
         case,
         far["warning"].is_null(),
         "ones out of sight of the way are no matter: {far}"
-    );
-    Ok(())
-}
-
-/// A ghost under a worm's reach goes by who asks, like any way: the player's order unless it is sure death, the risk said; so
-/// many there that the seconds make it death are refused, naming the worm; the mod's own work leaves one that takes three quarters.
-async fn ghost(server: &Server) -> R<()> {
-    let case = "defense/calmghost";
-    let mut feed = stage(server, "small-biter", 0, 0, 0).await?;
-    server.lua("script.on_event(defines.events.on_entity_damaged,function(ev) if ev.entity.type=='character' then storage.hurt=(storage.hurt or 0)+ev.final_damage_amount end end) rcon.print(1)").await?;
-    const REC: &str = "local r for _,id in ipairs(mod('util').engineer_order()) do r=r or storage.engineers[id] end local e=r.entity local s=e.surface ";
-    // (A live worm 24 tiles past the ghosts' spot, the engineer out of its reach; `n` ghosts in the one cell.)
-    let scene = |n: u32| {
-        format!(
-            "{REC}mod('jobs').cancel(r) r.job=nil for _,o in pairs(s.find_entities_filtered{{type={{'turret','fire','entity-ghost','container','projectile','stream','sticker'}}}}) do if o.valid then o.destroy() end end \
-             e.teleport({{0,0}}) e.health=e.max_health e.destructible=true e.clear_items_inside() e.insert{{name='wooden-chest',count={n}}} e.force.chart(s,{{{{-100,-100}},{{100,100}}}}) \
-             s.create_entity{{name='big-worm-turret',position={{60,0}},force='enemy'}} for i=0,{n}-1 do s.create_entity{{name='entity-ghost',inner_name='wooden-chest',position={{33.5+i%6,0.5+math.floor(i/6)}},force=e.force}} end \
-             local v=mod('knowledge.calm').may(e,{{x=36,y=4}},'work',{{stay={n},back=true}}).v "
-        )
-    };
-    // (At 85 in 100 of what it can take: an order goes, the mod's own work doesn't.)
-    const HURT: &str = "e.health=math.min(e.max_health,v.damage/0.85-(v.pool-e.health)) v=mod('knowledge.calm').may(e,{x=36,y=4},'work',{stay=1,back=true}).v ";
-    const TOLD: &str = "rcon.print(math.ceil(v.damage)..' '..math.floor(v.pool))";
-    const CHESTS: &str =
-        "rcon.print(game.surfaces[1].count_entities_filtered{name='wooden-chest'})";
-    let build = json!({"x": 36, "y": 2, "radius": 5, "by_hand": true});
-
-    let told = modl(server, &format!("{}{HURT}{TOLD}", scene(1))).await?;
-    let figures: Vec<f64> = told
-        .split_whitespace()
-        .filter_map(|w| w.parse().ok())
-        .collect();
-    check!(
-        case,
-        figures.len() == 2 && figures[0] >= 0.75 * figures[1] && figures[0] < figures[1],
-        "scene: three quarters or more, and survivable: {told}"
-    );
-    server.lua("storage.hurt=0 rcon.print(1)").await?;
-    let went = feed.game.tool("build_ghosts", build.clone()).await?;
-    wait_ticks(server, 420).await?;
-    let built = num(server, CHESTS).await?;
-    feed.poll().await?;
-    let done = feed
-        .of("job_done")
-        .last()
-        .map_or(String::new(), |e| e["data"].to_string());
-    let back = feed.game.tool("walk_to", json!({"x": 0, "y": 0})).await?;
-    wait_ticks(server, 420).await?;
-    let lost = server.lua("local c=game.surfaces[1].find_entities_filtered{type='character'}[1] rcon.print(math.floor(storage.hurt or 0)..' '..(c and math.floor(c.position.x) or 999))").await?;
-    let lost: Vec<f64> = lost
-        .split_whitespace()
-        .filter_map(|w| w.parse().ok())
-        .collect();
-    println!(
-        "{case}: foretold {} against {}, lost {}",
-        figures[0],
-        figures[1],
-        lost.first().copied().unwrap_or(-1.0)
-    );
-    check!(
-        case,
-        went.ok && built == 1.0 && done.contains("risky way"),
-        "an order: built, and the risk is said: {} {built} {done}",
-        went.error
-    );
-    check!(
-        case,
-        back.ok && lost.len() == 2 && lost[0] > 0.0 && lost[0] <= figures[0] && lost[1] < 10.0,
-        "it came out, having lost no more than foretold: {lost:?} against {}",
-        figures[0]
-    );
-
-    let told = modl(server, &format!("{}{TOLD}", scene(30))).await?;
-    let went = feed.game.tool("build_ghosts", build.clone()).await?;
-    wait_ticks(server, 420).await?;
-    feed.poll().await?;
-    let done = feed
-        .of("job_done")
-        .last()
-        .map_or(String::new(), |e| e["data"].to_string());
-    let said = format!("{:?} {} {done}", went.result, went.error);
-    let built = num(server, CHESTS).await?;
-    check!(
-        case,
-        built == 0.0 && said.contains("too dangerous there (big-worm-turret)"),
-        "30 ghosts are death, and the worm is named ({told}): {built} {said}"
-    );
-
-    const WORK: &str = "local ok,why=pcall(mod('jobs').start,r,'ghosts',{x=36,y=2,radius=5,by_hand=true}) rcon.print(ok and 'started' or tostring(why))";
-    let told = modl(server, &format!("{}{HURT}{TOLD}", scene(1))).await?;
-    let first = modl(server, &format!("{REC}{WORK}")).await?;
-    wait_ticks(server, 420).await?;
-    let built = num(server, CHESTS).await?;
-    check!(
-        case,
-        built == 0.0,
-        "the mod's own work leaves it ({told}): {built} {first}"
-    );
-    modl(server, "for _,w in pairs(game.surfaces[1].find_entities_filtered{type={'turret','fire'},force='enemy'}) do w.destroy() end rcon.print(1)").await?;
-    let then = modl(
-        server,
-        &format!("{REC}mod('jobs').cancel(r) r.job=nil {WORK}"),
-    )
-    .await?;
-    wait_ticks(server, 420).await?;
-    let built = num(server, CHESTS).await?;
-    check!(
-        case,
-        built == 1.0,
-        "the worm gone, it is built: {built} {then}"
-    );
-    Ok(())
-}
-
-/// A ghost 5 tiles past a worm's range is built: the margin over a range is 2.
-async fn edge(server: &Server) -> R<()> {
-    let case = "defense/wayedge";
-    let mut feed = stage(server, "big-worm-turret", 1, 47, 4).await?;
-    modl(server, &format!(
-        "local e={E} e.insert{{name='wooden-chest',count=1}} e.surface.create_entity{{name='entity-ghost',inner_name='wooden-chest',position={{1.5,1.5}},force=e.force}} rcon.print(1)"
-    ))
-    .await?;
-    let _ = feed
-        .game
-        .tool(
-            "build_ghosts",
-            json!({"x": 1, "y": 1, "radius": 4, "by_hand": true}),
-        )
-        .await?;
-    wait_ticks(server, 600).await?;
-    feed.poll().await?;
-    let built = num(
-        server,
-        "rcon.print(game.surfaces[1].count_entities_filtered{name='wooden-chest'})",
-    )
-    .await?;
-    check!(case, built == 1.0, "it's out of the worm's reach: {built}");
-    Ok(())
-}
-
-/// A walk of the mod's own to a quiet spot with biters between isn't begun.
-async fn behind_them(server: &Server) -> R<()> {
-    let case = "defense/waybehind";
-    stage(server, "medium-biter", 12, 30, 0).await?;
-    let said = modl(
-        server,
-        "local r for _,id in ipairs(mod('util').engineer_order()) do r=r or storage.engineers[id] end \
-         local ok,why=pcall(mod('job.jobs_walking').check_spot,r,{x=80,y=0}) rcon.print(ok and 'goes' or tostring(why))",
-    )
-    .await?;
-    check!(
-        case,
-        said.contains("too dangerous"),
-        "the way counts, not only its end: {said}"
     );
     Ok(())
 }
