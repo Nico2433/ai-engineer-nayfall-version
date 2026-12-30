@@ -1062,6 +1062,7 @@
     "would_help": "function"
   },
   "calm_round": {
+    "about": "function",
     "way_round": "function"
   },
   "calm_walk": {
