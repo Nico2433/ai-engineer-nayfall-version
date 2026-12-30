@@ -7,7 +7,7 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local M = {}
-local F -- (the engineer facade: its hooks shoot_guard, wear_best, select_gun, use_capsules are read through it when called)
+local F -- (the engineer facade: its hooks shoot_guard, wear_best, pick, use_capsules are read through it when called)
 function M.init(facade) F = facade end
 
 -- A character without a player never shoots by itself: aim at the nearest biter within gun range.
@@ -124,38 +124,8 @@ function M.sight(rec)
   if M.locked(rec.job) or (e.vehicle and e.vehicle.valid) then return {} end
   -- (capsule.lua: grenades, poison, slowdown and combat robots thrown at what is near.)
   if F.use_capsules then F.use_capsules(rec) end
-  -- (crew/shot picks which of the three guns is in hand for the nearest enemy.)
-  F.select_gun(rec)
-  local index = e.selected_gun_index
-  local gun = index and e.get_inventory(defines.inventory.character_guns)[index]
-  local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
-  local target
-  if gun and gun.valid_for_read and ammo and ammo.valid_for_read then
-    local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
-    -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
-    -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)
-    local types = {table.unpack(enemies.ROAMING_TYPES)}
-    if rec.job and rec.job.kind == "evade" then
-      types[#types + 1] = "turret"
-      for _, t in ipairs(enemies.ARMED_TYPES) do types[#types + 1] = t end
-    end
-    local near = {}
-    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, range, types)) do
-      if F.may_shoot(rec, u) then near[#near + 1] = u end
-    end
-    target = geometry.nearest(near, e.position)
-    -- The priority target (crew/shot) when the gun in hand is the one picked for it and reaches it.
-    local eng = rec.engage
-    if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
-        and util.distance(e.position, eng.target.position) <= range then
-      target = eng.target
-    end
-    -- (Area weapons stay quiet with its own buildings in their blast: set by defense.lua.)
-    if target and F.shoot_guard and not F.shoot_guard(rec, ammo.name, target.position) then target = nil end
-    -- (Rounds a siege counts on are its own: `reserved`.)
-    if target and M.reserved(rec) == ammo.name then target = nil end
-  end
-  return {target = target}
+  -- (Which gun is in hand and what it fires at are one pick, crew/shot's.)
+  return {target = F.pick(rec)}
 end
 
 -- `seen`: what `sight` answered this tick, when somebody looked in between.

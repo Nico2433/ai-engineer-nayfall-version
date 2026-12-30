@@ -4,6 +4,7 @@
 local rates = require("scripts.core.rates")
 local poles = require("scripts.knowledge.poles")
 local handcraft = require("scripts.core.handcraft")
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
 local geometry = require("scripts.core.geometry")
@@ -115,34 +116,31 @@ function P.init(M, shared)
       "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
   end
 
-  -- Why an outpost takes none of a resource with these products, or nil when it is the one item it handles.
+  -- Why (a reason) an outpost takes none of a resource with these products, or nil when it is the one item it handles.
   local function product_blocker(name, products)
-    if #products == 0 then return name .. " gives no products to put in an outpost's chest" end
+    if #products == 0 then return {code = "mine_no_products", name = name} end
     if #products == 1 and products[1].type == "item" then return nil end
     local names, items = {}, true
     for _, p in ipairs(products) do
       names[#names + 1] = p.name
       if p.type ~= "item" then items = false end
     end
-    if not items then
-      return name .. " gives " .. (#products ~= 1 and "more than one product, not all items" or "a fluid") .. ", not the one item an ore-only chest takes"
-    end
-    return name .. " gives more than one product (" .. table.concat(names, ", ") .. "): an outpost's belt, outlet, rate sizing and " ..
-      "output check handle one item only, so mixed output isn't supported yet" .. by_hand() .. " (the chest collects the mix)"
+    if not items then return {code = "mine_not_one_item", name = name, many = #products ~= 1} end
+    return {code = "mine_mixed", name = name, products = names}
   end
 
   -- Whether mine_patch makes a mine of `item` here: the resource's name, or nil and why not (goal's refusal of an ore).
   function M.way(surface, at, item)
     local res = M.resource_of(item, surface)
-    if not res then return nil, "no resource gives " .. item end
+    if not res then return nil, {code = "no_resource", item = item} end
     local props = res.mineable_properties
     if props.required_fluid then
-      return nil, res.name .. " needs " .. props.required_fluid .. " to mine, which an outpost doesn't bring yet"
+      return nil, {code = "mine_needs_fluid", name = res.name, fluid = props.required_fluid}
     end
     local mixed = product_blocker(res.name, props.products or {})
     if mixed then return nil, mixed end
     local reach_of = SEED_RADII[#SEED_RADII]
-    if not any_within(surface, res.name, at, reach_of) then return nil, "no " .. res.name .. " patch within " .. reach_of .. " tiles of home" end
+    if not any_within(surface, res.name, at, reach_of) then return nil, {code = "no_patch_near_home", name = res.name, tiles = reach_of} end
     return res.name
   end
 
@@ -193,7 +191,7 @@ function P.init(M, shared)
     local products = props and props.products or {}
     local mixed = product_blocker(res.name, products)
     if props and props.required_fluid then
-      goals.block(rec, goal, "UNSUPPORTED", res.name .. " needs " .. props.required_fluid .. " to mine, which an outpost doesn't bring yet")
+      goals.block(rec, goal, "UNSUPPORTED", {code = "mine_needs_fluid", name = res.name, fluid = props.required_fluid})
     elseif mixed then
       goals.block(rec, goal, "UNSUPPORTED", mixed)
     elseif not any_within(surface, res.name, at, args.x and GIVEN or SEED_RADII[#SEED_RADII]) then
@@ -237,7 +235,7 @@ function P.init(M, shared)
     local O, e = goal.outpost, rec.entity
     local res = prototypes.entity[O.resource]
     if res.mineable_properties.required_fluid then
-      return no("NO_POWER_OR_FUEL", O.resource .. " needs " .. res.mineable_properties.required_fluid .. " to mine, which an outpost doesn't bring yet")
+      return no("NO_POWER_OR_FUEL", {code = "mine_needs_fluid", name = O.resource, fluid = res.mineable_properties.required_fluid})
     end
     local mixed = product_blocker(O.resource, res.mineable_properties.products or {})
     if mixed then return no("UNSUPPORTED", mixed) end
@@ -277,7 +275,7 @@ function P.init(M, shared)
     local function first(kind)
       for _, d in ipairs(cands[kind]) do if can_have(d) then return d end end
     end
-    local mode, fuel, why, drill
+    local mode, fuel, unfuelled, drill
     drill = O.pre.from and first("electric")
     if drill then
       mode = "electric"
@@ -285,12 +283,10 @@ function P.init(M, shared)
       drill = first("burner")
       if drill then
         fuel = goals.burner_fuel(prototypes.entity[drill.entity], surface, force, O.home)
-        if fuel then mode = "burner" else why = "nothing here fuels a " .. drill.item end
+        if fuel then mode = "burner" else unfuelled = drill.item end
       end
       if not mode then
-        return no("NO_POWER_OR_FUEL", (O.route_why and ("the electric drills can't be powered (" .. O.route_why .. ")") or
-          ("no powered electric network within 200 tiles of the " .. O.resource .. " patch" .. (#cands.electric > 0 and "" or " (and no electric drill can mine it)"))) .. ", and " ..
-          (drill and why or ("no burner drill for " .. O.resource .. " can be made here yet")))
+        return no("NO_POWER_OR_FUEL", {code = "no_drill_power", resource = O.resource, electric = #cands.electric > 0, unfuelled = unfuelled, because = O.route_why})
       end
     end
     O.pre = {mode = mode, fuel = fuel, drill = drill, from = O.pre.from, anchors = O.pre.anchors}
@@ -303,7 +299,7 @@ function P.init(M, shared)
     local O = goal.outpost
     if O.no_net then return false end
     O.no_net, O.route_why = true, why
-    goal.trace[#goal.trace + 1] = "electric drills can't be powered (" .. why .. "): trying burner drills fed fuel off a lane"
+    goal.trace[#goal.trace + 1] = "electric drills can't be powered (" .. words.say(why) .. "): trying burner drills fed fuel off a lane"
     O.mode, O.pre, O.search, O.fuel, O.kit, O.poles_from, O.anchors = nil, nil, nil, nil, nil, nil, nil
     O.kit_belt, O.kit_b, O.kit_tmp, O.kit_ins, O.kit_names, O.kit_i, O.kit_ins_best, O.kit_rate, O.kit_step = nil, nil, nil, nil, nil, nil, nil, nil, nil
     return true
@@ -531,7 +527,7 @@ function P.init(M, shared)
 
   -- Poles for electric drills: ranked by the drills still uncovered a pole's supply area reaches, then by being in
   -- wire reach of a pole already chosen, then by the shorter wire; sites on the two rows outside each used side (and
-  -- round the outlet for its inserters). nil and why when a drill or an inserter can't be covered.
+  -- round the outlet for its inserters). nil and why (a reason) when a drill or an inserter can't be covered.
   local function choose_poles(surface, force, O, L, wire, avoid, pole)
     pole = pole or POLE
     local supply = poles.supply_of(pole)
@@ -611,7 +607,7 @@ function P.init(M, shared)
           end
         end
       end
-      if not best then return nil, "a pole can't reach every drill and inserter" end
+      if not best then return nil, {code = "poles_miss"} end
       local blocked = false
       for _, a in ipairs(avoid) do
         if best.x + 0.5 > a.left_top.x and best.x - 0.5 < a.right_bottom.x and best.y + 0.5 > a.left_top.y and best.y - 0.5 < a.right_bottom.y then blocked = true end
@@ -681,7 +677,7 @@ function P.init(M, shared)
         end
       end
       local line = C.pole_line(e, ba, bb, wire, boxes, pole)
-      if not line then return nil, "no room for the poles to join across the field" end
+      if not line then return nil, {code = "poles_apart"} end
       for _, p in ipairs(line) do
         extra[#extra + 1] = p
         boxes[#boxes + 1] = geometry.box_around(p, 0.5)
@@ -727,7 +723,7 @@ function P.init(M, shared)
         return extra
       end
     end
-    return nil, "no pole line from the powered network reaches the field (" .. math.min(#tried, 3) .. " starting poles tried)"
+    return nil, {code = "no_pole_line", tried = math.min(#tried, 3)}
   end
 
   shared.BOX = BOX

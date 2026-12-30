@@ -10,6 +10,7 @@ local deaths = require("scripts.crew.deaths")
 local route = require("scripts.crew.vehicle_route")
 local calm = require("scripts.knowledge.calm")
 local walkable = require("scripts.core.walkable")
+local motion = require("scripts.crew.motion")
 local M = {}
 
 -- Identity: `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
@@ -326,14 +327,26 @@ function M.respawn_dead(lookup)
   return n
 end
 
+-- The hand that mines: `e` selects `target` and mines it, until told otherwise; without one it stops.
+function M.mine(e, target)
+  if not target then
+    e.mining_state = {mining = false}
+    return
+  end
+  -- (The thing itself: by position, a tree overlapping it can be selected instead, and mined.)
+  e.selected = target
+  if e.selected ~= target then e.update_selected_entity(target.position) end
+  e.mining_state = {mining = true, position = target.position}
+end
+
 function M.halt(rec)
   local e = rec.entity
   if not (e and e.valid) then return end
-  e.walking_state = {walking = false}
-  e.mining_state = {mining = false}
+  motion.step(rec, nil)
+  M.mine(e)
   -- A vehicle it was driving stops (a job ended or stopped leaves no pedal held and nowhere to walk to); not one it only rides in.
   local v = e.vehicle
-  if v and v.valid and v.get_driver() == e then route.stop(v) end
+  if v and v.valid and v.get_driver() == e then motion.stop(v) end
 end
 
 -- Whether work nobody asked for this moment may take it out of the vehicle it sits in: never when it was told to get in and stay
@@ -349,12 +362,7 @@ end
 function M.leave_vehicle(rec)
   rec.stay_in = nil
   local e = rec.entity
-  local v = e and e.valid and e.vehicle
-  if v and v.valid then
-    if v.get_driver() == e then route.stop(v) end
-    v.set_driver(nil)
-    return v
-  end
+  if e and e.valid then return route.out(e) end
 end
 
 return M

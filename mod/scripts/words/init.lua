@@ -1,11 +1,11 @@
 -- Data decides, words only tell: a reason is a code and its facts (names, numbers, positions, never a piece of a
 -- sentence; a nested reason as `because`), and its sentence is made here, in the last place.
 --
--- A folder's templates stand in words/<folder>_words.lua: `code = function(facts, to) return sentence end`, the codes one name
+-- A folder's templates stand in words/<folder>_words.lua: `code = function(facts, to, say) return sentence end` (`say`: M.say, for a nested reason), the codes one name
 -- space across the files. `to` is "player" for a player's version (which may then go through the game's locale), else
 -- the model's.
 local templates = {}
-for _, of in ipairs({require("scripts.words.job_words")}) do
+for _, of in ipairs({require("scripts.words.job_words"), require("scripts.words.production_words")}) do
   for code, template in pairs(of) do
     assert(not templates[code], code)
     templates[code] = template
@@ -20,7 +20,7 @@ local M = {}
 function M.say(reason, to)
   local bare = type(reason) == "string"
   local template = templates[bare and reason or reason.code]
-  if template then return template(bare and {code = reason} or reason, to) end
+  if template then return template(bare and {code = reason} or reason, to, M.say) end
   return bare and reason or reason.words or "no reason given"
 end
 

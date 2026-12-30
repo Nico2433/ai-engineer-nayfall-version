@@ -18,10 +18,9 @@ local M = {}
 local STRIDE = 4 -- tiles between two taps of one plan when only the first is placed
 
 -- What a tile holds, for a message.
-local function named(t) return t.name or "a tunnel below" end
-
 local function empty(t) return not t or t.kind == nil end
 
+-- (Every "why" here is a reason: words/.)
 -- One tap of line `l` (with every line of the bus in `lines`, by u) at x; appends to `steps`. Returns the branch, or nil, why.
 local function tap(ctx, l, x, steps)
   local bus, side = ctx.bus, ctx.side
@@ -38,14 +37,14 @@ local function tap(ctx, l, x, steps)
   local function plain(i, u)
     local t = at(i, u)
     if not (t and t.kind == "transport-belt" and t.dir == dir and not t.under) then
-      return nil, "no plain belt to work on at " .. serpent.line(pos(i, u)) .. ": " .. (t and named(t) or "nothing")
+      return nil, {code = "tap_no_belt", at = pos(i, u), stands = t and true or nil, name = t and t.name}
     end
     return t
   end
   local function free(i, u)
     local t = at(i, u)
     if empty(t) then return true end
-    return nil, named(t) .. " is in the way at " .. serpent.line(pos(i, u))
+    return nil, {code = "tap_in_way", name = t.name, at = pos(i, u)}
   end
 
   -- The lines in front, nearest first.
@@ -62,7 +61,7 @@ local function tap(ctx, l, x, steps)
     local belt = at(x, u).name
     local tier = ctx.tiers[u]
     local under, reach = tier.underground, tier.reach
-    if not under or reach < 3 then return nil, belt .. " has no underground that reaches three tiles" end
+    if not under or reach < 3 then return nil, {code = "tap_short_underground", belt = belt} end
     ctx.step = ctx.step + 1
     local one = ctx.step
     step("replace", under, x + 2, u, dir, {step = one, type = "output", old = {name = at(x + 2, u).name, dir = dir}})
@@ -77,8 +76,8 @@ local function tap(ctx, l, x, steps)
   if not t then return nil, why end
   local belt = t.name
   local splitter, under, reach = l.tier.splitter, l.tier.underground, l.tier.reach
-  if not (splitter and under) then return nil, belt .. " has no splitter and underground to branch with" end
-  if not plain(x - 1, u0) then return nil, "the line doesn't run straight into " .. serpent.line(pos(x, u0)) end
+  if not (splitter and under) then return nil, {code = "tap_no_splitter", belt = belt} end
+  if not plain(x - 1, u0) then return nil, {code = "tap_bent_line", at = pos(x, u0)} end
 
   -- Lines right beside the tapped one: the splitter's second half would lie on the first, so they dive.
   local n, r = 1, u0 + 1
@@ -184,9 +183,9 @@ function M.plan(bus, opts, tile)
   local wanted = opts.lines
   if not wanted then
     local group = bus.groups[opts.group]
-    if not group then return nil, "the bus has no group " .. tostring(opts.group) end
+    if not group then return nil, {code = "bus_no_group", group = opts.group} end
     local count = opts.count or 1
-    if count > group.count then return nil, "group " .. opts.group .. " has " .. group.count .. " belts, not " .. count end
+    if count > group.count then return nil, {code = "bus_group_short", group = opts.group, has = group.count, count = count} end
     wanted = {}
     for k = 0, count - 1 do wanted[#wanted + 1] = side == 1 and group.to - k or group.from + k end
   end
@@ -198,7 +197,7 @@ function M.plan(bus, opts, tile)
   local steps, branches = {}, {}
   for k, y in ipairs(wanted) do
     local l = by_y[y]
-    if not l then return nil, "the bus has no line " .. tostring(y) .. " tiles across" end
+    if not l then return nil, {code = "bus_no_line", y = y} end
     local x
     if type(opts.at) == "table" then x = opts.at[k] else x = opts.at + (k - 1) * STRIDE end
     local before = #steps

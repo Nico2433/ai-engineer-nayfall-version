@@ -350,22 +350,6 @@ function P.find(rec, item, quality, need, opts)
   return stops[1], stops[1] == nil and why or nil
 end
 
--- The building it has or was given to go to first for `need` of `item` of `quality` (P.plan), one that keeps none of it for what it feeds, or
--- nil. On base_supply's table: build_ghosts asks it, and the job layer may not require this file.
-local SOURCES = 12 -- most buildings looked at
-function base_supply.source_near(rec, item, quality, need)
-  local used, spare = {}, chest_spare.counter(rec)
-  for _ = 1, SOURCES do
-    local src = P.find(rec, item, quality, need, {row = "quality", exclude = used})
-    if type(src) ~= "table" then return nil end
-    used[src.unit] = true
-    local m = src.entity
-    -- (What is asked for is the part itself to a chest given to build from, as to get_items: not kept for a belt.)
-    local given = shared.facade.given(rec, m)
-    if not base_supply.barred(rec, m) and base_supply.may_take(rec, m) and spare(m, item, true, given, quality) > 0 then return m end
-  end
-end
-
 -- How many of `item` `m` holds in some quality but normal, and which.
 local function other_quality(m, item)
   for _, q in ipairs(sorted.keys(prototypes.quality)) do
@@ -553,7 +537,8 @@ function P.take_steps(rec, item, left, steps, opts)
     for _, src in ipairs(places) do
       if left <= 0 then break end
       add(src)
-      if steps then steps[#steps].from_kit = true end
+      -- (What is needed and no more: the pack isn't filled up out of it.)
+      if steps then steps[#steps].from_kit, steps[#steps].upto = true, nil end
     end
     local last_step = steps and steps[#steps]
     at = last_step and (last_step.from or last_step.x and last_step) or at
@@ -571,14 +556,16 @@ function P.take_steps(rec, item, left, steps, opts)
   local more = {exclude = skipped(opts.exclude), row = cell.again or row, by = opts.by, made_of = opts.made_of, quality = quality}
   for _, src in ipairs(stops) do add(src, more) end
   if kit == "last" and left > 0 then from_kit() end
-  -- (The rest is waited for at its own machines that are making it: a `collect` step, as an order's is.)
+  -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)
   if cell.waits and cell.lists ~= false and left > 0 and not opts.most and not quality then
+    local n = 0
     for _, p in ipairs(own_makers(rec, item)) do
-      if making(p.entity, item) or fed_by_drill(p.entity, item) then
-        if steps then steps[#steps + 1] = {action = "collect", item = item, count = left, wait = true} end
-        left, fetched = 0, fetched + left
-        break
-      end
+      n = n + jobs_machines.brings(p.entity, item, left - n)
+      if n >= left then break end
+    end
+    if n > 0 then
+      if steps then steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, no_kit = opts.by ~= rec.owner or nil} end
+      left, fetched = left - n, fetched + n
     end
   end
   return left, fetched, false, a.why, far > 1 and far or nil, left > 0 and a.no or nil

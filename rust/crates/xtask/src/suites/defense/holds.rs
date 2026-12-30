@@ -115,7 +115,7 @@ async fn turret(server: &Server) -> R<()> {
 /// Stepping out of its own cloud with nothing else to do: it stops once it is out.
 async fn cloud(server: &Server) -> R<()> {
     let case = "defense/holdcloud";
-    let _feed = kitnext::world(server).await?;
+    let feed = kitnext::world(server).await?;
     field(server, "{'piercing-rounds-magazine',10}").await?;
     modl(server, "local r=storage.engineers[0] r.entity.teleport({1,0}) r.capsule_clouds={{x=0,y=0,r=4,untill=game.tick+1200}} rcon.print(1)").await?;
     wait_ticks(server, 600).await?;
@@ -129,6 +129,27 @@ async fn cloud(server: &Server) -> R<()> {
         case,
         (4.0..12.0).contains(&far) && at.trim().ends_with("false"),
         "out of the cloud and standing: {at}"
+    );
+    // Walking a path through one (slowly, to be looked at often): the walk has the body, and the cloud never takes its step. (Where it goes can't show that: the walk
+    // writes after the cloud in the same tick. What the cloud thinks it did does.)
+    modl(server, "local r=storage.engineers[0] r.entity.teleport({-20,0}) r.entity.character_running_speed_modifier=-0.6 r.capsule_clouds={{x=0,y=0,r=8,untill=game.tick+3600}} rcon.print(1)").await?;
+    let started = feed.game.tool("walk_to", json!({"x": 20, "y": 0})).await?;
+    let (mut inside, mut taken, mut last) = (0, 0, String::new());
+    for _ in 0..150 {
+        wait_ticks(server, 10).await?;
+        last = modl(server, "local r=storage.engineers[0] local p=r.entity.position rcon.print(string.format('%d %d %.0f %s', math.sqrt(p.x^2+p.y^2)<8 and 1 or 0, r.keeping_out and 1 or 0, p.x, r.job and r.job.kind or 'over'))").await?;
+        inside += u32::from(last.starts_with('1'));
+        taken += u32::from(last.split_whitespace().nth(1) == Some("1"));
+        if last.trim().ends_with("over") {
+            break;
+        }
+    }
+    check!(
+        case,
+        started.ok && inside > 2 && taken == 0 && last.trim().ends_with("over"),
+        "it walks through, the cloud leaving its step alone: looks inside {inside}, step taken {taken}, at the end {last} ({} {})",
+        started.ok,
+        started.error
     );
     Ok(())
 }
