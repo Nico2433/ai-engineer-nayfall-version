@@ -161,6 +161,26 @@ async fn siege_supplies(server: &Server) -> R<()> {
             "what an order put away stays: {left}"
         );
     }
+    // A dry rocket launcher whose rockets are only in the kit chest: the estimate of a clear somebody asked for counts them, as
+    // its fetching takes them; a sally's doesn't.
+    stage(server, "{'copper-plate',1}", "").await?;
+    let got = modl(server, "settings.global['ai-engineer-use-force-production']={value=false} local r=storage.engineers[0] local e=r.entity local s=e.surface \
+        for _,n in ipairs({'rocket','explosive-rocket','capture-robot-rocket','atomic-bomb'}) do if e.force.recipes[n] then e.force.recipes[n].enabled=false end end \
+        e.clear_items_inside() e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='rocket-launcher'} e.insert{name='firearm-magazine',count=100} \
+        local c=s.create_entity{name='steel-chest',position={-10.5,0.5},force=e.force,raise_built=true} c.insert{name='rocket',count=100} mod('memory').designate(r,c,'kit') \
+        for _,w in pairs(s.find_entities_filtered{force='enemy',type='turret'}) do w.destroy() end local nests=s.find_entities_filtered{force='enemy',type='unit-spawner'} \
+        local function why(job) local _,w=mod('combat.clear_estimate').choose(r,job,nests) return (tostring(w):match('siege[^;]*') or tostring(w)) end local function n(by) return (mod('supply').have(r,'gear',{by=by})('rocket',10)) end rcon.print(why({})..' | '..why({sally=true})..' | have '..n(r.owner)..' '..n(nil)..' owner '..tostring(r.owner)..' recipe '..tostring(e.force.recipes['rocket'].enabled)..' kit '..tostring(mod('base_supply').kit(r,c)))").await?;
+    println!(
+        "gunsupplies, rockets in the kit chest alone: {}",
+        got.trim()
+    );
+    let mut parts = got.trim().split(" | ");
+    let (ordered, sally) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    check!(
+        case,
+        ordered.contains("rocket-launcher") && sally.contains("no loaded gun"),
+        "an ordered clear counts the kit chest's rockets, a sally doesn't: {got}"
+    );
     // What is only short says first which way would do with it.
     stage(server, "{'copper-plate',1}", "").await?;
     // (Nothing to look through: the answer is at once.)

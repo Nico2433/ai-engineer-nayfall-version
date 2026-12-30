@@ -381,7 +381,7 @@ end
 -- The gun with the longest effective range, of those loaded or loadable from the pack: {gun slot, ammo, range, rate, mult, name}.
 -- None of them reaching `need`: also a gun with no rounds, with those it could have (in the stores or researched: `dry`), which the
 -- plan then lacks and `clear` makes.
-local function long_gun(rec, need, enemies_expected)
+local function long_gun(rec, need, enemies_expected, by)
   local e = rec.entity
   local guns, slots, best = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), nil
   local function take(i, gun, ap, ammo, dry)
@@ -401,9 +401,11 @@ local function long_gun(rec, need, enemies_expected)
     end
   end
   if best and best.range >= need then return best end
+  local had = supply.have(rec, "gear", {by = by}) -- (the row and the asker clear_stages.gather takes by)
+  local seen = {} -- (arms.supply asks a kind twice, at least ten and at least one)
   local stock = {get_item_count = function(name)
-    local source = supply.find(rec, name, "normal", 1, {row = "gear"}) -- (the row clear_stages.gather takes by)
-    return e.get_item_count(name) + (source and source.avail or 0)
+    seen[name] = seen[name] or had(name, 10)
+    return e.get_item_count(name) + seen[name]
   end}
   for _, w in ipairs(without) do
     local ammo = arms.supply{e = e, holder = stock, cats = arms.categories(w[3]), force = e.force, ap = w[3], enemies = enemies_expected,
@@ -470,10 +472,10 @@ local function siege_short(e, plan, left)
     ", about " .. shots .. " shots, so I need " .. math.max(more, 1) .. " more " .. plan.ammo
 end
 -- `ban_said`: the assault's reason already tells the map's ban on building near nests.
-local function siege_plan(rec, group, ban_said)
+local function siege_plan(rec, group, ban_said, by)
   local e = rec.entity
   local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
-  local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies)
+  local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies, by)
   if not gun then return nil, "siege: no loaded gun" end
   local worst = 0
   for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
@@ -646,7 +648,7 @@ local function choose(rec, job, group)
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
-  local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said)
+  local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil)
   if siege then
     local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
       ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or
