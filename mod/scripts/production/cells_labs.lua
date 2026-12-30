@@ -1,6 +1,7 @@
 -- Labs and research: lab chains, science rate, growing and filling labs.
 -- Part of cells (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local words = require("scripts.words.init")
 local rates = require("scripts.core.rates")
 local pole_facts = require("scripts.knowledge.poles")
 local arm_ends = require("scripts.core.feeders")
@@ -558,7 +559,7 @@ function P.init(M, shared)
       if carry then return nil end
       -- (A lab that takes these packs: the powered lab, or a burner one like Lignumis's wood lab.)
       local action, why, stuck = new_lab(rec, w, tech, h)
-      if stuck then why = why .. " (" .. no_base_lab() .. ")" end
+      if stuck then why = words.say(why) .. " (" .. no_base_lab() .. ")" end
       return action, why, stuck
     end
     research_own.queue(rec, tech)

@@ -533,6 +533,7 @@ function P.pursue(rec, w, r, intent, goal_why)
   r.ordinal = M.milestones.ordinal(goals.here(rec), e.surface.name)
   r.next_check = intent.ready_at
   local act, why, give_up, code, ask, owner = M.carry_out(rec, w, intent)
+  give_up = give_up and words.say(give_up) -- (kept by milestones and said: as words from here)
   local held = act and pollution.held(rec, act)
   if held then act, why = nil, held end
   r.progress = M.progress_of(rec, intent)

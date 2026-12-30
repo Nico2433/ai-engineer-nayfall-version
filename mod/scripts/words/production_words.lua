@@ -348,6 +348,66 @@ return {
   no_scrap_near = function()
     return "waiting: no scrap within reach to feed the sorting cell"
   end,
+  -- A technology unlocked by doing (unlock.lua). `doing`, `trigger`, `no_farm`: sentences still.
+  trigger_no_hand_mine = function(r)
+    return (r.entity or "it") .. " can't be mined by hand (" .. r.tech .. ")"
+  end,
+  unlock_growing = function(r)
+    return r.plant .. " near home still growing, ready in " .. r.secs .. " s (to unlock " .. r.tech .. ")"
+  end,
+  unlock_none_near = function(r)
+    return "no " .. table.concat(r.names, " or ") .. " within " .. r.reach .. " tiles of home (to unlock " .. r.tech .. ")"
+  end,
+  unlock_farm_grows = function(r)
+    return "the farm " .. r.farm .. " is growing " .. r.plant .. " for the " .. r.item .. " that " .. r.tech .. " asks for"
+  end,
+  unlock_no_farm = function(r)
+    return "no recipe the engineer can hand-craft makes " .. r.item .. " yet (" .. r.tech .. "): " .. r.plant ..
+      " has no source left and no farm can be added: " .. r.no_farm
+  end,
+  unlock_smelted_short = function(r)
+    return r.item .. " for " .. r.tech .. " is smelted from " .. r.ore .. ", which can't be had here now: bring " .. r.count .. " " .. r.ore ..
+      " (plates don't count)"
+  end,
+  unlock_no_recipe = function(r)
+    return "no recipe the engineer can hand-craft makes " .. r.item .. " yet (" .. r.tech .. ")"
+  end,
+  unlock_crafting = function(r)
+    return "crafting " .. (r.count and r.count .. " " or "") .. r.item .. " to unlock " .. r.tech
+  end,
+  unlock_needs_fluid = function(r)
+    return r.recipe .. " needs " .. r.fluid .. ", which isn't hand-crafted (" .. r.tech .. ")"
+  end,
+  unlock_cant_have = function(r)
+    local wanted = {}
+    for i, x in ipairs(r.wanted) do wanted[i] = x.count .. " " .. x.item end
+    return r.recipe .. " needs " .. table.concat(wanted, ", ") .. ", which can't be had here now (" .. r.tech ..
+      "): bring them, or what they're made of"
+  end,
+  unlock_unplaceable = function(r)
+    return r.entity .. " can't be placed (" .. r.tech .. ")"
+  end,
+  unlock_shore = function(r)
+    return "looking for a shore to build " .. r.entity .. " on (" .. r.tech .. ")"
+  end,
+  unlock_no_site = function(r)
+    return "nowhere legal near home to build " .. r.entity .. " (" .. r.tech .. ")"
+  end,
+  unlock_stands = function(r)
+    return r.entity .. " already stands at the spot for " .. r.tech .. "; looking for another"
+  end,
+  lab_researched = function(r)
+    return r.tech .. " is researched in a lab"
+  end,
+  trigger_not_mine = function(r)
+    return r.tech .. " unlocks when you " .. r.trigger .. ", which the engineer doesn't do by itself"
+  end,
+  unlock_waits = function(r)
+    return r.label .. ": waiting for " .. (r.tech or "research")
+  end,
+  unlock_doing = function(r, to, say)
+    return r.label .. ": waiting for " .. r.doing .. (r.because and ("; " .. say(r.because, to)) or "")
+  end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..
       "inserter stack research would make it possible"
