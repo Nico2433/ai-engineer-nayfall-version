@@ -645,6 +645,29 @@ local function ore_lines(rec, w, limited)
     partial = partial}
 end
 
+-- Whether the lines are taking out the drill/furnace pair `entity` is of: the line's plan has the last word on whether a pair stays,
+-- and the fuel round asks it. "gone": they make its plates (the clean-up takes it, or a part wants its ground). "soon": a part not yet
+-- built wants its ground while they don't give yet, so it is still the plates. Nil: it stays, as it does once the lines are given up.
+function P.leaving(rec, w, entity)
+  local s = state(rec)
+  local plan = s.ore_plan
+  if not plan or M.lines_given_up(s) or (plan.surface or entity.surface.name) ~= entity.surface.name then return nil end
+  for _, list in ipairs({w.burner_pairs or {}, w.electric_pairs or {}}) do
+    for _, pair in ipairs(list) do
+      local plate = pair.ore == "iron-ore" and "iron-plate" or pair.ore == "copper-ore" and "copper-plate"
+      if plate and pair.furnace and pair.furnace.valid and (pair.drill == entity or pair.furnace == entity) then
+        local made = M.lines_make(w, plate)
+        if plan.done then return made and "gone" or nil end
+        for _, pl in ipairs(plan.places) do
+          local box = claims.place_box(pl)
+          if overlaps(box, pair.drill.bounding_box) or overlaps(box, pair.furnace.bounding_box) then return made and "gone" or "soon" end
+        end
+        return nil
+      end
+    end
+  end
+end
+
 function P.init(facade) M = facade; ap_belts.init(facade); ap_fields.init(facade); growth.init(facade, {LINE_COAL_DRILLS = LINE_COAL_DRILLS}) end
 P.ore_lines = ore_lines
 return P

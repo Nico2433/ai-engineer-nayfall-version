@@ -64,6 +64,19 @@ const KEPT_SET: &str = "storage.m[1] = own('lab', 0.5, 4.5) theirs('lab', 20.5, 
     rcon.print(helpers.table_to_json{told = told() - storage.was, missing = tostring(k.missing)})";
 const KEPT: &str = "round() local n, last = told() rcon.print(helpers.table_to_json{told = n - storage.was, last = last})";
 
+/// Coal in a chest with an arm into the first of three furnaces the order is for; that one is full, the others empty. A tree stands by.
+const ARM_FUEL: &str = "storage.m = {} for i, x in ipairs({-4, 1, 6}) do storage.m[i] = own('stone-furnace', x, 4) end \
+    own('steel-chest', -4.5, 1.5).insert{name = 'coal', count = 1000} arm(-4.5) storage.m[1].get_fuel_inventory().insert{name = 'coal', count = 20} \
+    s.create_entity{name = 'tree-01', position = {-10, 4}} mod('memory').add(rec, 'order', 'keep fed', nil, nil, nil, {what = 'fuel', x = 0, y = 0, r = 12}) \
+    rcon.print(1)";
+/// The same, but the arm feeds a furnace outside the order: what the chest keeps for it stays, and there is wood to chop.
+const WOOD: &str = "storage.m = {} for i, x in ipairs({-4, 1}) do storage.m[i] = own('stone-furnace', x, 4) end \
+    own('steel-chest', 20.5, 1.5).insert{name = 'coal', count = 30} arm(20.5) own('stone-furnace', 21, 4).get_fuel_inventory().insert{name = 'coal', count = 20} \
+    s.create_entity{name = 'tree-01', position = {-10, 4}} mod('memory').add(rec, 'order', 'keep fed', nil, nil, nil, {what = 'fuel', x = 0, y = 0, r = 12}) \
+    rcon.print(1)";
+const ROUNDS: &str = "local was = told() local a = round() local n, last = told() \
+    rcon.print(helpers.table_to_json{does = a and a.describe or 'nothing', told = n - was, last = last})";
+
 async fn run(server: &Server, code: &str) -> R<String> {
     modl(server, &format!("{PRELUDE}{HELP}{code}")).await
 }
@@ -94,6 +107,23 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             full.0,
             "{whose} chest with an arm into one of the order's labs fills all three: {}",
             full.1
+        );
+    }
+
+    for (name, set) in [("arm", ARM_FUEL), ("wood", WOOD)] {
+        case(server, &format!("{START}{set}")).await?;
+        wait_ticks(server, 120).await?;
+        run(server, ROUNDS).await?;
+        wait_ticks(server, 120).await?;
+        let v = modj(server, &format!("{PRELUDE}{HELP}{ROUNDS}")).await?;
+        println!("  fuel order, {name}: {v}");
+        let does = v["does"].as_str().unwrap_or_default();
+        check!(
+            T,
+            v["told"] == 0
+                && does != "nothing"
+                && (does.contains("fetching coal") == (name == "arm")),
+            "{name}: coal the chest's arm feeds to the order's own furnace is fetched; with it kept for another, the wood is chopped: {v}"
         );
     }
 
