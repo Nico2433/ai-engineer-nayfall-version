@@ -182,3 +182,40 @@ pub(super) async fn twice(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     modl(server, CLEAR).await?;
     Ok(())
 }
+
+/// `arm` asked again while what the first asked for is still being made orders it once. `CASE=armagain`.
+pub(super) async fn again(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    const HELD: &str = "local r=storage.engineers[0] rcon.print(mod('crafts').queued(r,'heavy-armor')..' '..r.entity.get_item_count('heavy-armor'))";
+    reset(server, feed).await?;
+    modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*3}==i.amount*3) end \
+        e.character_crafting_speed_modifier=-0.9 rcon.print(1)").await?;
+    tool(feed, "defense", json!({"action": "arm"})).await?;
+    wait_ticks(server, 60).await?;
+    let first = modl(server, HELD).await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    wait_ticks(server, 60).await?;
+    let second = modl(server, HELD).await?;
+    modl(
+        server,
+        "storage.engineers[0].entity.character_crafting_speed_modifier=0 rcon.print(1)",
+    )
+    .await?;
+    crafted(server, feed, "armagain").await?;
+    let got = modl(server, HELD).await?;
+    println!(
+        "read\tarmagain\t(armor queued, held) after one arm {}, after two {}, in the end {} | {answer}",
+        first.trim(),
+        second.trim(),
+        got.trim()
+    );
+    if !first.starts_with('1') || !second.starts_with('1') || got.trim() != "0 1" {
+        bad.push(format!(
+            "armagain: {} then {} then {} | {answer}",
+            first.trim(),
+            second.trim(),
+            got.trim()
+        ));
+    }
+    modl(server, CLEAR).await?;
+    Ok(())
+}
