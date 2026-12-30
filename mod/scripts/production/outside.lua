@@ -250,6 +250,19 @@ local function came(rec, item)
   return false
 end
 
+-- The first fuel `burner` takes that came from elsewhere, can't be made here and is held or arriving; false when none.
+local function fuel_from_elsewhere(rec, burner, home)
+  local e = rec.entity
+  local here = reach.now(e.force, e.surface, home)
+  local elsewhere = imports.checker(e.force, e.surface, home, here).elsewhere
+  for _, f in ipairs(reach.fuels()) do
+    -- (Whether any came first: what can be made here is the dear question.)
+    if reach.burns(burner, f.name) and came(rec, f.name) and not reach.makeable(here, f.name) and #elsewhere(f.name) > 0
+        and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then return f.name end
+  end
+  return false
+end
+
 -- A fuel burner `proto` can't be given from here but that has come, or comes, from elsewhere, or nil. Only one a goal
 -- would ask the owner for (goals' `fuel_import`: not made here, and another planet gives it). Kept for the tick.
 local fuel_tick, fuel_seen
@@ -262,16 +275,7 @@ function M.brought_fuel(rec, proto)
     -- (Around home, as goals and the build order look for fuel.)
     local e, home, found = rec.entity, locate.home(rec), false
     if not goals.burner_fuel(proto, e.surface, e.force, home) then
-      found = (function()
-        local here = reach.now(e.force, e.surface, home)
-        local elsewhere = imports.checker(e.force, e.surface, home, here).elsewhere
-        for _, f in ipairs(reach.fuels()) do
-          -- (Whether any came first: what can be made here is the dear question.)
-          if reach.burns(burner, f.name) and came(rec, f.name) and not reach.makeable(here, f.name) and #elsewhere(f.name) > 0
-              and (M.have(rec, f.name) > 0 or M.rate(rec, f.name) > 0) then return f.name end
-        end
-        return false
-      end)()
+      found = fuel_from_elsewhere(rec, burner, home)
     end
     fuel_seen[key] = found
   end

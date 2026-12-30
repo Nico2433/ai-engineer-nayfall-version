@@ -136,6 +136,8 @@ function M.migrate()
   for _, rec in pairs(storage.engineers) do
     if rec.entity and rec.entity.valid then rec.died_on = nil end
   end
+  -- (Until 0.3.0 the goals' watch kept a list of its chests on each engineer.)
+  for _, rec in pairs(storage.engineers) do rec.outside_chests = nil end
   storage.schema = M.SCHEMA
 end
 
