@@ -33,6 +33,7 @@ local working_stock = require("scripts.job.working_stock")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local choice = require("scripts.knowledge.supply_choice")
+local by_type = require("scripts.core.built")
 
 local M = {}
 
@@ -234,7 +235,7 @@ end
 -- Whether an engineer built the entity (its own rings and lines are left to it).
 local function engineers(entity)
   for _, id in ipairs(util.engineer_order()) do
-    if (storage.engineers[id].built or {})[entity.unit_number] then return true end
+    if by_type.own(storage.engineers[id], entity.unit_number) then return true end
   end
   return false
 end

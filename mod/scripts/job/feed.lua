@@ -13,6 +13,8 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local smelter = require("scripts.core.smelter")
 local D = require("scripts.job.feed_decide")
+local by_type = require("scripts.core.built")
+local parts = require("scripts.knowledge.parts")
 
 local M = {}
 M.OTHER_FILL = D.OTHER_FILL
@@ -266,7 +268,7 @@ local function later(rec, machine, why)
   end
   seen.asked = game.tick
   if game.tick - seen.at < LIMIT then return why, true end
-  if (rec.built or {})[machine.unit_number] == machine and not input.is_empty() and take(rec, input) then
+  if by_type.own(rec, machine.unit_number) and not input.is_empty() and take(rec, input) then
     return why .. ", taken back after 5 minutes without progress", true
   end
   local cause = smelter.cause(machine)
@@ -295,7 +297,7 @@ end
 local function clear(rec, machine, item)
   local fuel = machine.get_fuel_inventory()
   if fuel and (fuel.can_insert({name = item}) or fuel.get_item_count(item) > 0) then return nil end
-  local own = (rec.built or {})[machine.unit_number] == machine
+  local own = by_type.own(rec, machine.unit_number)
   local input, out = machine.get_inventory(defines.inventory.crafter_input), machine.get_output_inventory()
   if own and not out.is_empty() then
     local stuck = machine.status == defines.entity_status.full_output
@@ -355,7 +357,11 @@ function M.answer(rec, machine, item, recipe)
   if current and (not recipe or current.name == recipe) then
     for _, i in ipairs(current.ingredients) do if i.name == item then return nil end end
   end
-  if current and not smelter.may_set(rec, machine) then return "its owner set it to " .. current.name .. ", which doesn't use it" end
+  local want = recipe or smelter.recipe_for(machine.force, machine.prototype, item)
+  local may, planned = parts.may_set(rec, machine, want)
+  if not may then
+    return planned and "it is kept at " .. planned .. " for a goal" or "its owner set it to " .. current.name .. ", which doesn't use it"
+  end
   local input = machine.get_inventory(defines.inventory.crafter_input)
   if current and (machine.is_crafting() or not input.is_empty()) then
     -- (What would never be worked on - too little for one craft, a machine nothing runs - comes back out.)
@@ -364,7 +370,6 @@ function M.answer(rec, machine, item, recipe)
       return later(rec, machine, "is set to " .. current.name .. " and still has some to make")
     end
   end
-  local want = recipe or smelter.recipe_for(machine.force, machine.prototype, item)
   if not want then
     local out = M.fuel_out(machine, item)
     if out then return M.holds_words(out.item, out.count) end

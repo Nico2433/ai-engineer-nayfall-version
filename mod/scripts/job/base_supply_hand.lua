@@ -32,7 +32,7 @@ return function(M, H)
   M.KIT = KIT
   -- Whether `m` is one of the engineer's own buildings.
   function M.owned(rec, m)
-    return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m
+    return m.unit_number ~= nil and by_type.own(rec, m.unit_number)
   end
 
   -- The chests a player marked for engineer `rec`: {roles = every one with a role in its memory, kit = the kit chests, row = those in a row
@@ -66,7 +66,6 @@ return function(M, H)
     return look.res
   end
 
-  local function built(rec, unit) return (rec.built or {})[unit] ~= nil end
 
   -- Whether the chest with number `unit` is kept for arming `rec`: a kit chest of its, or one in the row without another role of its, but for
   -- what it built there itself (its mall's and storage chests touch each other too).

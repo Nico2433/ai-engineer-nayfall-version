@@ -57,10 +57,10 @@ local function own_sources(rec)
   local list = {}
   -- (Where each own building stands and whether it's a source kind, read once: they don't move, so the far
   -- ones cost arithmetic only. rec.built_info follows rec.built.)
-  local info, built = rec.built_info or {}, rec.built or {}
+  local info = rec.built_info or {}
   rec.built_info = info
   for unit in pairs(info) do
-    if not built[unit] then info[unit] = nil end
+    if not by_type.own(rec, unit) then info[unit] = nil end
   end
   local r2 = SUPPLY_RADIUS * SUPPLY_RADIUS
   local sources = {}
@@ -124,7 +124,7 @@ end
 -- shared sum leaves the others out), memoized for one decision; `stock(name, used)` counts `used` of it as spoken for (several items
 -- planned at once share it). `given_only`: of the chests given to it alone.
 local function stocked(rec, exclude, given_only, no_kit)
-  local built, known, given = rec.built or {}, {}, {}
+  local known, given = {}, {}
   if not given_only then
     for _, m in ipairs(own_sources(rec)) do
       if m.valid and not base_supply.kit(rec, m) then known[m.unit_number] = true end
@@ -136,7 +136,7 @@ local function stocked(rec, exclude, given_only, no_kit)
     end
   end
   -- (A lookup, not stored: own and given buildings and the excluded unit.)
-  local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or built[unit] ~= nil or known[unit] == true end})
+  local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or by_type.own(rec, unit) or known[unit] == true end})
   local memo = {}
   return function(name, used)
     local n = memo[name]

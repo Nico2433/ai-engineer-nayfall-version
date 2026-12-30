@@ -38,6 +38,7 @@ local ap_footprint = require("scripts.auto.autopilot_footprint")
 local footprint = ap_footprint.footprint
 local CHEST = ap_core.CHEST
 local poles = require("scripts.knowledge.poles")
+local by_type = require("scripts.core.built")
 local POLE = ap_core.POLE
 local NORTH = ap_core.NORTH
 local SOUTH = ap_core.SOUTH
@@ -200,7 +201,7 @@ end
 -- Whether an engineer put `entity` up (any of them: what one planned is in the other's way too).
 local function engineers_own(entity)
   for _, id in ipairs(util.engineer_order()) do
-    if (storage.engineers[id].built or {})[entity.unit_number] == entity then return true end
+    if by_type.own(storage.engineers[id], entity.unit_number) then return true end
   end
   return false
 end

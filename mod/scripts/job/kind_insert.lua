@@ -25,6 +25,7 @@ local jobs_chests = require("scripts.job.jobs_chests")
 local gunproto = require("scripts.core.gun_proto")
 local obtain = require("scripts.job.obtain")
 local feed = require("scripts.job.feed")
+local parts = require("scripts.knowledge.parts")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -172,7 +173,7 @@ local function start(rec, args)
   -- bacteria to the next).
   if args.recipe and target.type == "assembling-machine" then
     local current = target.get_recipe()
-    if (not current or current.name ~= args.recipe) and smelter.may_set(rec, target) and target.get_output_inventory().is_empty()
+    if (not current or current.name ~= args.recipe) and parts.may_set(rec, target, args.recipe) and target.get_output_inventory().is_empty()
         and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
       local recipe = target.force.recipes[args.recipe]
       if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe)) end

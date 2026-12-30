@@ -84,8 +84,7 @@ end
 -- (The force's places never count an own or given building: the shared sum leaves them out.)
 local function apart(rec, skip, given)
   for _, c in ipairs(given) do skip[c.unit_number] = true end
-  local own = rec.built or {}
-  return setmetatable(skip, {__index = function(_, unit) return own[unit] ~= nil end})
+  return setmetatable(skip, {__index = function(_, unit) return by_type.own(rec, unit) end})
 end
 
 -- The force's chests that hold `item`, for base_supply.far, by the index's reading (a minute old at most), or nil while there is none.

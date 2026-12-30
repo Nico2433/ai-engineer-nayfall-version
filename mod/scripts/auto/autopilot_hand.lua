@@ -164,7 +164,7 @@ function P.fuel_sitting(rec, item)
   local e, out = rec.entity, {}
   for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force, type = fuel_types()}) do
     local fi = entity.get_fuel_inventory()
-    if fi and fi.get_item_count(item) > 0 and (rec.built or {})[entity.unit_number] ~= entity then
+    if fi and fi.get_item_count(item) > 0 and not by_type.own(rec, entity.unit_number) then
       out[#out + 1] = fi.get_item_count(item) .. " in the " .. entity.name .. " at " .. math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)
     end
     if #out >= 3 then break end
@@ -390,7 +390,7 @@ function P.burner_lab(rec, w, name)
   -- (A lab standing on the spot counts only when it's the engineer's own: someone else's is left alone.)
   local spot = s.burner_lab
   local there = spot and spot.name == name and util.standing(e.surface, nil, name, {spot.x, spot.y}, 0.5)
-  local own = there and (rec.built or {})[there.unit_number] == there
+  local own = there and by_type.own(rec, there.unit_number)
   if not (spot and spot.name == name and (own or (not there and can_place(e.surface, e.force, name, spot, NORTH)))) then
     local p = M.hand_spot(rec, name)
     if not p then return nil, "there's no room near home for a " .. name, true end
@@ -478,7 +478,7 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   -- (Only the engineer's own machine at that spot: someone else may have built there since.)
   local function standing(at)
     local m = at and util.standing(e.surface, e.force, machine, at, 0.5)
-    return m and (rec.built or {})[m.unit_number] == m and m or nil
+    return m and by_type.own(rec, m.unit_number) and m or nil
   end
   local at = by_recipe and (s.hand_spots or {})[recipe.name] or s.hand_furnace
   local furnace = standing(at)

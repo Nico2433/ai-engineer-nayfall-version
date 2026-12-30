@@ -12,6 +12,7 @@ local ap_build = require("scripts.auto.autopilot_build")
 local ap_place = require("scripts.auto.autopilot_place")
 local ap_helpers = require("scripts.auto.autopilot_helpers")
 local feed = require("scripts.job.feed")
+local by_type = require("scripts.core.built")
 local DRILL = ap_core.DRILL
 local CHEST = ap_core.CHEST
 local state = ap_core.state
@@ -67,7 +68,7 @@ end
 -- decision). Only chests the engineer built. Nil when they hold none.
 function P.from_drills(rec, w, item, count)
   local todo, got = {}, 0
-  local chests, built = {}, rec.built or {}
+  local chests = {}
   for _, pair in ipairs(w.burner_pairs or {}) do
     if pair.chest then chests[#chests + 1] = pair.chest end
   end
@@ -76,7 +77,7 @@ function P.from_drills(rec, w, item, count)
   for _, o in ipairs(M.outlets(rec, item)) do chests[#chests + 1] = o.chest end
   local counted = {}
   for _, chest in ipairs(chests) do
-    local own = chest.valid and chest.unit_number and built[chest.unit_number] == chest and not counted[chest.unit_number]
+    local own = chest.valid and chest.unit_number and by_type.own(rec, chest.unit_number) and not counted[chest.unit_number]
     if own then counted[chest.unit_number] = true end
     local n = own and chest.get_item_count(item) or 0
     if n > 0 and got < count then
@@ -88,7 +89,7 @@ function P.from_drills(rec, w, item, count)
   -- (And what their furnaces finished: bricks from a stone drill into a furnace, plates of a pair.)
   for _, pair in ipairs(w.burner_pairs or {}) do
     local f = pair.furnace
-    local own = f and f.valid and f.unit_number and built[f.unit_number] == f
+    local own = f and f.valid and f.unit_number and by_type.own(rec, f.unit_number)
     local n = own and f.get_output_inventory().get_item_count(item) or 0
     if n > 0 and got < count then
       todo[#todo + 1] = take(f)
