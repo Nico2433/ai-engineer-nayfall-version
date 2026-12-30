@@ -46,9 +46,10 @@ fn reason_name(name: &str) -> bool {
 }
 
 /// Calls whose words are kept as a goal's, an order's or a part's reason.
-const BUILDERS: [&str; 6] = [
+const BUILDERS: [&str; 7] = [
     "block",
     "blocked",
+    "fail",
     "give_up",
     "no",
     "order_failed",
@@ -56,7 +57,7 @@ const BUILDERS: [&str; 6] = [
 ];
 
 /// Calls that throw their words to whoever asked: no code of the mod is handed them.
-const THROWERS: [&str; 3] = ["error", "expected", "fail"];
+const THROWERS: [&str; 3] = ["error", "expected", "util.fail"];
 
 /// Whether a statement hands the mod's code a sentence as why something didn't happen: returned beside nil, false or a
 /// status word, kept under a reason's name, or given to a call that keeps it (`BUILDERS`). Not that: a function's whole
@@ -76,7 +77,12 @@ fn says(line: &str, tags: &BTreeSet<String>) -> bool {
     for (i, &token) in t.iter().enumerate() {
         let before = if i > 0 { t[i - 1] } else { "" };
         match token {
-            "(" | "{" | "[" => open.push((token, if name(before) { before } else { "" }, "")),
+            "(" | "{" | "[" => {
+                // (`util.fail` throws; a `fail` of a file's own keeps the words.)
+                let thrown = before == "fail" && i > 2 && t[i - 3] == "util";
+                let call = if thrown { "util.fail" } else { before };
+                open.push((token, if name(before) { call } else { "" }, ""))
+            }
             ")" | "}" | "]" => {
                 open.pop();
             }
@@ -329,6 +335,7 @@ mod tests {
             r#"return {kind = "steps", why = "no room here"}"#,
             r#"goals.block(rec, goal, "NO_ROOM", "no room here")"#,
             r#"jobs.order_failed(rec, st, "can't build it")"#,
+            r#"fail(S, "NO_ROOM", "no room for " .. name)"#,
         ] {
             assert!(says(line), "{line}");
         }
