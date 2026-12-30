@@ -9,16 +9,8 @@ local function lies(r) return r.have .. " " .. r.item .. " in the " .. r.at.name
 local NAMED = 8
 
 return {
-  -- Something on a goal's part's spot (production/goals_shared: ground_words). `stands` {thing, x, y, item}: the first of them, `more` beyond.
-  part_ground = function(r)
-    local said = {}
-    for i, x in ipairs(r.stands) do
-      said[i] = "a " .. x.thing .. " at (" .. math.floor(x.x) .. ", " .. math.floor(x.y) .. ") stands where the " .. r.label .. "'s " .. x.item .. " goes"
-    end
-    return table.concat(said, "; ") .. (r.more > 0 and ("; and " .. r.more .. " more") or "") ..
-      (r.stood and ": it goes back up once that is cleared" or ": clear it, then resume goal " .. r.goal)
-  end,
-  machines_stay = function(r, to, say) return say(r.because, to) .. "; the finished machines stay: clear it, or goal resume with x, y to move them" end,
+  -- `refuelling`: the order held for a refuelling trip, else one waiting for its drills.
+  order_waits = function(r) return "an order of yours waits " .. (r.refuelling and "while I refuel for it" or "for its drills") end,
   -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.
   vehicle_broke = function(r)
     local said = {}
@@ -33,6 +25,9 @@ return {
   growing = function(r)
     return r.plant .. " near home still growing, ready in " .. r.secs .. " s; call remind_me(seconds=" ..
       math.min(r.secs + 5, 600) .. ") and mine it then"
+  end,
+  goals_recipe = function(r)
+    return "the " .. r.machine .. " makes " .. r.makes .. " for the goal of " .. r.item .. ": it isn't set to anything else while the goal has it"
   end,
   not_a_building = function(r) return "'" .. r.name .. "' is not a building that can be placed" end,
   cant_place_here = function(r, to, say) return "can't be placed at " .. pos_text.short(r.at) .. ": " .. say(r.because, to) end,

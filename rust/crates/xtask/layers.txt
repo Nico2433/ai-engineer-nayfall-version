@@ -1,12 +1,13 @@
 # Who may require whom (layers.rs): a file requires its own folder and those before it in this order.
+# Each line says after a `#` why it may stay ("open": not mended yet).
 order words core compat ui knowledge crew job production combat auto tool net events
 # The requires that go the other way: <file> <file it requires>. It may only shrink.
-crew/corpse job/jobs
-crew/roster job/jobs
+crew/corpse job/jobs # the walk back to its things is a job, started here
+crew/roster job/jobs # an engineer taken away has its job stopped first
 job/ground production/goals # whose ground a spot is (goals.reservation) is GROUND's to ask
-job/jobs_making production/goals
-job/jobs_policy production/goals
-job/kind_insert production/goals
-job/kind_place production/goals
-knowledge/warm combat/kit
-ui/director crew/engineer
+job/jobs_making production/goals # which fuel this world gives is goals' to say
+job/jobs_policy production/goals # which fuel this world gives is goals' to say
+job/kind_insert production/goals # a farm goal counts what its tower is fed
+job/kind_place production/goals # what it places may be a goal's tower or part, and its fuel
+knowledge/warm combat/kit # the warm-up names every cache of prototypes, kit's among them
+ui/director crew/engineer # the camera follows the engineer chosen

@@ -17,7 +17,7 @@ local CLASSES = {
   no_room = {codes = {column_no_area_beside = true, column_no_area_supply = true, column_no_area_seen = true, column_no_area_power = true,
     column_no_pole_way = true}, phrases = {}},
   -- No lab the engineer can build takes the technology's packs.
-  no_lab = {codes = {no_lab_takes = true}, phrases = {}},
+  no_lab = {codes = {no_lab = true}, phrases = {}},
   -- Built and being measured: no wait.
   checking = {codes = {line_checking = true, output_checking = true, outpost_checking = true}, phrases = {}},
 }

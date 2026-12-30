@@ -16,11 +16,12 @@ function P.init(M)
   -- Something stays on a goal's part's spot (`facts`: the stage's). The one rule: a goal that never stood is blocked and goes on once its plan
   -- fits (ground_free); one that stood keeps its status, says it once and shows it until it is gone (cells_places: still_taken). Gives the reason: a code and facts.
   function M.ground_words(rec, goal, facts)
-    local why = {code = "part_ground", stands = facts, label = facts.label, more = facts.more, stood = M.stood(goal), goal = goal.id}
+    local why = {code = "ground_taken_resume", because = {code = "part_ground", stands = facts, label = facts.label, more = facts.more}, goal = goal.id,
+      stood = M.stood(goal) or nil}
     goal.ground_taken = game.tick
     if M.stood(goal) then
       local key = facts[1].thing .. " " .. facts[1].x .. "," .. facts[1].y
-      if not (goal.ground and goal.ground.key == key) then news.tell(rec, "Goal " .. goal.id .. ": " .. words.say(why) .. ".") end
+      if not (goal.ground and goal.ground.key == key) then news.tell(rec, words.say({code = "goal_ground", goal = goal.id, because = why})) end
       goal.ground = {key = key, why = why, facts = facts}
     end
     return why

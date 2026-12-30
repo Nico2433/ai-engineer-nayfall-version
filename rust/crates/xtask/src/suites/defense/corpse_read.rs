@@ -200,10 +200,11 @@ async fn sent_again(server: &Server) -> R<()> {
     until(server, "it goes by itself, armed", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
     modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
+    // (Before the new body: a way with nobody on it the mod sets out on by itself, and that trip's figures would be the last ones.)
+    sleepers(server, 28, 20).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, ARMED).await?;
-    sleepers(server, 28, 20).await?;
     refused_as_died(&feed, "with the same gun").await?;
 
     // And with fish: what heals isn't a stronger body because the way got longer under fire.
@@ -214,10 +215,11 @@ async fn sent_again(server: &Server) -> R<()> {
     until(server, "it goes by itself, with fish", 30.0, "local r=storage.engineers[0] rcon.print(tostring(r.job~=nil and r.job.kind=='recover' and r.entity.position.x>20))").await?;
     modl(server, "storage.engineers[0].entity.die() rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
+    // (Before the new body: a way with nobody on it the mod sets out on by itself, and that trip's figures would be the last ones.)
+    sleepers(server, 28, 20).await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, FISH).await?;
-    sleepers(server, 28, 20).await?;
     refused_as_died(&feed, "with the same fish").await?;
     Ok(())
 }

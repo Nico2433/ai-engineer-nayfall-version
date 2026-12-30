@@ -112,9 +112,9 @@ local function left_at(b, list)
     for _, l in ipairs(b.bus.lines) do
       if l.y == y then items = l.lanes.left or l.lanes.right end
     end
-    out[n] = s.name .. (items and (" on the " .. items .. " line") or " of a branch") .. " at " .. geometry.short_text(s.position)
+    out[n] = {name = s.name, line = items, at = s.position}
   end
-  return table.concat(out, ", ") .. (#list > 3 and (" and " .. (#list - 3) .. " more") or "")
+  return {list = out, more = #list > 3 and #list - 3 or nil}
 end
 
 
@@ -173,8 +173,7 @@ end
 
 local function stuck(b, rec, list)
   local lacks = short(rec, list)
-  return #list .. " of the taps' steps couldn't be taken back: " .. left_at(b, list) ..
-    (lacks and (". I have no " .. lacks .. " for it (nothing is cut meanwhile): bring some and resume") or "")
+  return {code = "taps_not_taken_back", n = #list, left = left_at(b, list), lacks = lacks}
 end
 
 -- Takes back what b.undo holds, the last first, a group within reach at a time. Nil while there is more to do; then what
@@ -227,7 +226,7 @@ local function unfit(rec, steps)
     if s.op == "remove" then freed[s.position.x .. "," .. s.position.y] = true end
   end
   for _, s in ipairs(steps) do
-    if not fits(rec, s, freed) then return "something changed at " .. geometry.short_text(s.position) .. " (the " .. s.name .. " doesn't go in)" end
+    if not fits(rec, s, freed) then return {code = "taps_ground_changed", at = s.position, name = s.name} end
   end
 end
 
@@ -238,7 +237,7 @@ local function lay(b, rec, group)
     b.undo[#b.undo + 1] = bus_taps.inverse(s)
     if not apply(rec, s) then
       table.remove(b.undo)
-      return "the " .. s.name .. " at " .. geometry.short_text(s.position) .. " couldn't be " .. s.op .. "d"
+      return {code = "taps_step_failed", name = s.name, at = s.position, op = s.op}
     end
   end
 end
@@ -248,7 +247,7 @@ local function joined(surface, steps)
   for _, s in ipairs(steps) do
     if s.type == "input" then
       local under = surface.find_entity(s.name, s.position)
-      if not (under and under.underground_belt_neighbour) then return "a dive at " .. geometry.short_text(s.position) .. " didn't join" end
+      if not (under and under.underground_belt_neighbour) then return {code = "dive_not_joined", at = s.position} end
     end
   end
 end
@@ -268,8 +267,7 @@ local function go_on(b, rec)
       b.rounds = (b.rounds or 0) + 1
       if b.rounds >= TRIES then
         local spot = bus_taps.spot(group, rec.entity.build_distance) or geometry.middle(group)
-        b.broken = "I couldn't get to " .. geometry.short_text(spot) .. " to lay the rest of them, " .. b.rounds .. " times over" ..
-          (last.why and (": " .. last.why) or "")
+        b.broken = {code = "taps_lay_unreached", at = spot, rounds = b.rounds, last = last.why}
         return
       end
     end
@@ -281,15 +279,14 @@ local function go_on(b, rec)
     if walking == false then
       b.laying = nil
       local far = not bus_taps.spot(group, rec.entity.build_distance)
-      blocked(b, "the taps at " .. geometry.short_text(middle) .. " can't be reached" ..
-        (b.job_error and (": " .. b.job_error) or ""), far and "TAPS_OUT_OF_REACH" or nil)
+      blocked(b, {code = "taps_unreached", at = middle, job = b.job_error}, far and "TAPS_OUT_OF_REACH" or nil)
     end
     laying.walked = laying.walked or game.tick
     return
   end
   -- (Before the first: every tile of all of them; before each following one, its own again.)
   local lacks = short(rec, group)
-  local why = unfit(rec, laying.k == 1 and laying.plan.steps or group) or lacks and ("I have no " .. lacks .. " left for it") or lay(b, rec, group)
+  local why = unfit(rec, laying.k == 1 and laying.plan.steps or group) or lacks and {code = "taps_lack_item", item = lacks} or lay(b, rec, group)
   laying.k, laying.walked, b.tries = laying.k + 1, nil, 0
   if not why and laying.groups[laying.k] then return end
   why = why or joined(rec.entity.surface, laying.plan.steps)
@@ -303,10 +300,10 @@ end
 local function unlay(b, rec)
   local stays, unreached = take_back(b, rec)
   if not stays then return end
-  local broke = b.broken and ("the block stands, the taps don't go in: " .. b.broken) or nil
+  local broke = b.broken and {code = "taps_dont_go_in", because = b.broken} or nil
   b.broken = nil
-  if unreached then return blocked(b, (broke and (broke .. "; ") or "") .. "the taps can't be reached to take them out: " .. left_at(b, stays)) end
-  if stays[1] then return blocked(b, (broke or "the block stands, the taps don't go in") .. "; " .. stuck(b, rec, stays)) end
+  if unreached then return blocked(b, {code = "taps_out_unreachable", broke = broke, left = left_at(b, stays)}) end
+  if stays[1] then return blocked(b, {code = "taps_stuck", broke = broke, stuck = stuck(b, rec, stays)}) end
   if broke then return blocked(b, broke) end
   return true
 end
@@ -362,13 +359,13 @@ function T.taps(b, rec)
     local why
     plan, why = bus_taps.plan(b.bus, {lines = lines, at = at, side = site.side == 1 and "right" or "left", depth = 1},
       bus_read.world(e.surface, e.force, b.bus))
-    if not plan then return blocked(b, "the block stands, the taps don't go in: " .. words.say(why)) end
+    if not plan then return blocked(b, {code = "taps_dont_go_in", because = why}) end
   end
   if block_parts.taps_parts(b, rec, plan) then return end
   if #lines == 0 then return laid(b, rec, nil, 0) end
   -- (The items first: one waiting for them doesn't walk to and fro, using up its tries.)
   local groups = bus_taps.groups(plan.steps, e.build_distance)
-  if not groups then return blocked(b, "the taps can't be reached from where they would have to be laid", "TAPS_OUT_OF_REACH") end
+  if not groups then return blocked(b, {code = "taps_no_stand"}, "TAPS_OUT_OF_REACH") end
   b.laying = {plan = plan, groups = groups, k = 1, tick = game.tick}
   return lay_on(b, rec)
 end
@@ -382,8 +379,8 @@ function T.cancel(b, rec)
   local stays, unreached = take_back(b, rec)
   if not stays then return end
   b.undo, b.stays, b.phase = nil, nil, "cancelled"
-  if unreached then b.why = "the taps couldn't be reached to take them out: " .. left_at(b, stays)
-  elseif stays[1] then b.why = stuck(b, rec, stays) end
+  if unreached then b.why = words.say({code = "taps_not_taken_out", left = left_at(b, stays)})
+  elseif stays[1] then b.why = words.say(stuck(b, rec, stays)) end
   gui.note(rec.id, b.goal .. (b.why and (": " .. b.why) or ": the taps are out, the lines are whole again"))
 end
 

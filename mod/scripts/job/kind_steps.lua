@@ -21,7 +21,7 @@ local STEP_KINDS = {}
 for _, action in ipairs(catalog.STEP_ACTIONS) do STEP_KINDS[action] = KIND_NAMES[action] or action end
 M.STEP_ACTIONS = STEP_KINDS
 -- "craft" and "collect" come from give's and insert's plans (make_steps), "ride" and "equip" from arm's.
-local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true}
+local OWN_STEPS = {craft = true, collect = true, equip = true, ride = true, made = true}
 
 local STEP_TICKS = crafts.PATIENCE -- a step that got nowhere for this long is stuck somewhere: end it, saying where
 
@@ -132,6 +132,12 @@ local function pass_over(rec, job)
   engineer.halt(rec)
 end
 
+-- Leaves what is under way, its walk stopped, and goes on at step `n`.
+local function go_to(rec, job, n)
+  pass_over(rec, job)
+  job.again, job.waiting, job.index = nil, nil, n - 1
+end
+
 -- A round (a list that only feeds and empties machines) keep-busy made goes on past a machine under another force's guns:
 -- that one is left out, the others are served.
 local function left_for_guns(rec, job, result)
@@ -207,7 +213,7 @@ local function ask_again(rec, job)
   local opts = again.opts or again -- (a job of an older save kept its max_tier alone)
   local long = game.tick - again.since > jobs_supply.SUPPLY_SCAN_TICKS
   if (job.asks or 0) < ASKS then
-    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, quality = opts.quality, anyway = long, part = true})
+    left, _, looking = M.fetch_steps(rec, again.item, n, fresh, {exclude = job.tried, row = row_of(opts), by = opts.by, made_of = opts.made_of, feeds = opts.feeds, quality = opts.quality, anyway = long, part = true})
   end
   if looking and not long then return "wait" end
   job.again = nil
@@ -369,6 +375,7 @@ local kind_steps = {
   end,
 }
 
+kind_steps.go_to = go_to -- (also a kind of a list's own, such as an arming's)
 P.kind_steps = kind_steps
 
 return P

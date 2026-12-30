@@ -1,0 +1,102 @@
+use super::{check, problems};
+
+fn found(files: &[(&str, &str)]) -> Vec<(usize, String)> {
+    let files: Vec<(String, String)> = files
+        .iter()
+        .map(|(n, s)| (n.to_string(), s.to_string()))
+        .collect();
+    check(&files).into_iter().map(|x| (x.1, x.2)).collect()
+}
+
+const LINES: &str = r#"local M = {}
+local function lowest(x)
+  if x then return x end
+  return nil, {code = "line_lane_short", need = 1}
+end
+local function pick_belt(force)
+  return lowest(force)
+end
+M.pick_belt = pick_belt
+return M
+"#;
+
+#[test]
+fn a_reason_joined_searched_or_formatted_is_found() {
+    let user = r#"local lines = require("scripts.production.lines")
+local function f(O, plan, t)
+  local belt, bwhy, bcode = lines.pick_belt(O)
+  if bcode == "NO_BELT" then bwhy = "no belt: " .. bwhy end
+  local why = "a text"
+  local _, why = lines.pick_belt(O)
+  why = why .. " and more"
+  log(plan.why .. ".")
+  local parts = {}
+  local _, one = lines.pick_belt(O)
+  parts[#parts + 1] = one
+  log(table.concat(parts, ", "))
+  local _, w = lines.pick_belt(O)
+  if w:find("x") or #w > 1 or w == "no room" then end
+  log(string.format("%s", w) .. tostring(w) .. serpent.line(w) .. (w or "none"))
+end
+"#;
+    let named: Vec<(usize, String)> = found(&[("lines", LINES), ("user", user)]);
+    let at = |line: usize| named.iter().filter(|x| x.0 == line).count();
+    for (line, n) in [(4, 1), (7, 1), (8, 1), (12, 1), (14, 3), (15, 4)] {
+        assert_eq!(at(line), n, "line {line}: {named:?}");
+    }
+    assert_eq!(named.len(), 11, "{named:?}");
+}
+
+#[test]
+fn a_reason_said_wrapped_asked_its_code_or_handed_on_passes() {
+    let user = r#"local lines = require("scripts.production.lines")
+local words = require("scripts.words.init")
+local function f(O, goal)
+  local belt, why = lines.pick_belt(O)
+  if why and why.code == "x" then goal.why = why end
+  log("it: " .. words.say(why) .. (why and (": " .. words.say(why)) or ""))
+  local whole = words.wrap(why, {code = "w"})
+  why = words.say(why)
+  log(why .. ".")
+  local _, other = lines.pick_belt(O)
+  return nil, other or "x"
+end
+local function g(why) return why .. "." end
+"#;
+    assert_eq!(found(&[("lines", LINES), ("user", user)]), []);
+}
+
+#[test]
+fn a_use_is_listed_or_a_problem_and_a_line_left_over_too() {
+    let hit = vec![("a".to_string(), 3, "s.why".to_string(), "joined with `..`")];
+    assert!(problems(&hit, "# x\na s.why: a sentence\n").is_empty());
+    assert!(
+        problems(&hit, "")
+            .concat()
+            .contains("mod/scripts/a.lua:3: `s.why`")
+    );
+    assert!(
+        problems(&[], "a s.why: a sentence\n")
+            .concat()
+            .contains("take it out")
+    );
+}
+
+#[test]
+fn what_hands_a_reason_on_hands_it_out() {
+    let user = r#"local function no(code, why) return nil, code, why end
+local function kit(x)
+  if x then return no("RATE_LIMIT", {code = "slow"}) end
+  return no("NO_ROOM", "a text")
+end
+local function step()
+  local ok, code, why = kit(1)
+  if not ok then return nil, code, why end
+end
+local function f()
+  local _, _, said = step()
+  log("because " .. said)
+end
+"#;
+    assert_eq!(found(&[("user", user)]), [(12, "said".to_string())]);
+}

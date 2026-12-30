@@ -37,4 +37,16 @@ function M.jobs(rec)
   return out
 end
 
+-- Whether `job` has vehicle `v` in hand: called, sent, walked to or driven by it.
+function M.uses(job, v)
+  -- (A clear job's chosen vehicle is in its plan until it gives it up.)
+  if job and (job.members or job.fleet) then
+    for _, m in ipairs(job.members or job.fleet) do
+      if m.vehicle == v and not m.ended then return true end
+    end
+  end
+  return job ~= nil and (job.vehicle == v or (type(job.plan) == "table" and job.plan.vehicle == v and not job.abandoned)
+    or M.uses(job.current, v))
+end
+
 return M

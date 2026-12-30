@@ -16,6 +16,7 @@ local keep_waiting, making, output_blocked, short_input = jobs_machines.keep_wai
 local jobs_supply = require("scripts.job.jobs_supply")
 local take_off, take_out, took_on_purpose = jobs_supply.take_off, jobs_supply.take_out, jobs_supply.took_on_purpose
 local jobs_chests = require("scripts.job.jobs_chests")
+local jobs_find = require("scripts.job.jobs_find")
 local container_at = jobs_chests.container_at
 
 local P = {}
@@ -74,7 +75,7 @@ local kind_take = {
   start = function(rec, args)
     local line, floor, as = M.line_at(rec, args)
     if line then return M.group_job(rec, args, line, floor, as) end
-    local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
+    local belt = args.item and jobs_find.belt_at(rec.entity.surface, {x = args.x, y = args.y})
     local target = belt or container_at(rec, args, true)
     -- (A planned source by unit number: another entity put there since isn't taken from.)
     if args.expect_unit and target.unit_number ~= args.expect_unit then

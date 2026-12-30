@@ -17,6 +17,7 @@ local approach = jobs_walking.approach
 local jobs_supply = require("scripts.job.jobs_supply")
 local smelter = require("scripts.core.smelter")
 local jobs_find = require("scripts.job.jobs_find")
+local by_type = require("scripts.core.built")
 local entity_at = jobs_find.entity_at
 
 local P = {}
@@ -26,13 +27,13 @@ local PICKUP_TICKS = 10 * 60
 -- Whose a chest is when nobody said to mine it: a function of a chest that gives the reason it isn't the engineer's to take down, or nil (one it
 -- placed itself, empty, with no role and no ping of who asks on it). `pick_up` and `deconstruct` both ask.
 function P.kept_chests(rec)
-  local built, roles = rec.built or {}, {}
+  local roles = {}
   for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
     for _, c in ipairs(memory.chests(rec, role)) do roles[c.unit_number] = role end
   end
   local pings = marks.current(rec.id)
   return function(chest)
-    if not built[chest.unit_number] then return "one you did not place yourself" end
+    if not by_type.own(rec, chest.unit_number) then return "one you did not place yourself" end
     local inv = chest.get_inventory(defines.inventory.chest)
     if inv and not inv.is_empty() then return "one with things in it" end
     if roles[chest.unit_number] then return "your " .. roles[chest.unit_number] .. " chest" end

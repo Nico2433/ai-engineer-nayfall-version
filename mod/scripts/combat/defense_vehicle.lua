@@ -1,4 +1,4 @@
--- Defense vehicles: collisions with own buildings, vehicle weapons and what a vehicle is loaded with.
+-- Defense vehicles: vehicle weapons and what a vehicle is loaded with.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
 local spider_aim = require("scripts.core.spider_aim")
@@ -6,21 +6,17 @@ local route = require("scripts.crew.vehicle_route")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
-local jobs = require("scripts.job.jobs")
 local threat = require("scripts.knowledge.threat")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
 local defense_ammo = require("scripts.combat.defense_ammo")
 require("scripts.combat.defense_reaction")
-local defense_equipment = require("scripts.combat.defense_equipment")
-local places = require("scripts.knowledge.guard_places")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local gear = require("scripts.combat.gear")
 local categories_of = defense_ammo.categories_of
 local BLAST_MARGIN = arms.BLAST_MARGIN
 
--- What observe says while it lasts.
 -- What a blast within `radius` of vehicle `v` would reach: a thing of ours; with `foes`, else "foes" for enemies that near; or nil.
 local function around(e, v, radius, foes)
   return arms.own_near(e, v.position, radius, v) or (foes and enemies.any_near(e.surface, e.force, v.position, radius, enemies.ROAMING_TYPES) and "foes") or nil
@@ -34,30 +30,6 @@ function M.rockets_reach(e, v, blast, at, foes)
   return around(e, v, reach + 6) or (at and arms.own_near(e, at, reach, v)) or (foes and around(e, v, reach + 6, true)) or nil
 end
 
-function M.attack_state(rec)
-  local job = rec.job
-  if job and job.kind == "evade" then return job.stance .. (job.to and (" toward " .. job.to) or "") end
-end
-
----------------------------------------------------------------------------
--- Collisions of its vehicle with its own buildings
--- An impact hurt something of ours: when a vehicle the engineer drives did it, the building is remembered for repair.
-function M.vehicle_hit(entity, event)
-  local cause = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
-  if not (cause and containers.is_vehicle(cause.type)) or cause == entity then return end
-  local driver = cause.get_driver()
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
-    local sent = rec.job and rec.job.remote and rec.job.vehicle == cause -- (a vehicle it sent by remote has no driver)
-    if rec.entity and rec.entity.valid and (driver == rec.entity or sent) and entity.force == rec.entity.force and entity.unit_number then
-      local d = rec.defense or {}
-      rec.defense = d
-      places.damaged(entity)
-      d.hit_by_vehicle = (d.hit_by_vehicle or 0) + 1
-      if event.final_health <= 0 then jobs.note_broke(rec, entity) end
-    end
-  end
-end
 ---------------------------------------------------------------------------
 -- Vehicle weapons: every gun of a car, tank or spidertron gets the best matching ammo the engineer carries (the same damage logic as
 -- arm), by the prototype's own gun list, so a modded vehicle of those types works too.
@@ -196,7 +168,7 @@ function M.fill_vehicle(rec, v, enemies)
   if v.type == "spider-vehicle" then
     local unsafe = M.rockets_reach(e, v, area_loaded, nil, true)
     local hit = unsafe == "foes" and "the spidertron itself (enemies are right by it)" or "buildings of yours"
-    if e.vehicle == v or (rec.job and (rec.job.kind == "clear" or rec.job.kind == "drive")) then
+    if spider_aim.at_work(rec, v) then
       note = spider_aim.switch(rec, v, not unsafe) and (unsafe and ("its own targeting is off while I use it: its rockets would reach " .. hit)
         or "its own targeting is on (the game aims and fires)") or nil
     else
@@ -369,79 +341,4 @@ function M.area_gap(rec, v, foes)
   local craftable = handcraft.count(e, best)
   if craftable > 0 then text = text .. " (I could craft " .. craftable .. " by hand now)" end
   return text
-end
-
----------------------------------------------------------------------------
--- Equipment inserted into something with an equipment grid (a spidertron, a tank): the grid takes it, never the trunk.
-
--- Why a grid took none of `item`, from the prototypes: the categories it takes, the cells left, the power rule. `generator`: one that
--- can be crafted, to name.
-local function why_unfitted(grid, item, generator)
-  local eq = prototypes.item[item].place_as_equipment_result
-  local accepts, kinds = {}, {}
-  for _, c in ipairs(grid.prototype.equipment_categories) do accepts[c] = true; kinds[#kinds + 1] = c end
-  local fits = false
-  for _, c in ipairs(eq and eq.equipment_categories or {}) do fits = fits or accepts[c] end
-  if not fits then
-    return "this grid takes only " .. table.concat(kinds, ", ") .. " equipment; " .. item .. " is " .. table.concat(eq.equipment_categories or {}, ", ")
-  end
-  local used = 0
-  for _, q in ipairs(grid.equipment) do used = used + q.shape.width * q.shape.height end
-  local free = grid.width * grid.height - used
-  local need = eq.shape.width * eq.shape.height
-  if free < need then return "no room: " .. free .. " free cells of " .. grid.width * grid.height .. ", it needs " .. need end
-  if defense_equipment.KINDS[eq.type] ~= "power" and defense_equipment.power_of(grid.equipment) <= 0 then
-    return "the grid has no working generator and none held works: " .. (generator and ("craft " .. generator) or "get one") .. ", then defense arm again"
-  end
-  if eq.burner_prototype then return "it burns fuel and none of its kind is in the pack" end
-  if not defense_equipment.has_room(grid, eq) then
-    return "no free space of its " .. eq.shape.width .. "x" .. eq.shape.height .. " shape round what is fitted"
-  end
-  return "the fitted generators don't carry what it draws: add a generator"
-end
-M.why_unfitted = why_unfitted
--- The `insert` of equipment into a target with an equipment grid (jobs' insert kind calls it): fitted by the grid plan, only added (what the
--- vehicle already has stays), and said where it went; when none fits, the reason, and the items stay in the pack.
-jobs.insert_equipment = function(rec, job)
-  local e, v = rec.entity, job.target
-  local item = job.item
-  local main = e.get_main_inventory()
-  if prototypes.item[item].type == "gun" then
-    local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
-    local names = {}
-    for _, g in ipairs(ok and guns or {}) do names[#names + 1] = g.name end
-    util.fail(route.name(v) .. "'s guns are built into it (" .. (#names > 0 and table.concat(names, ", ") or "none") .. "): " .. item ..
-      " can't be inserted or changed. Nothing was put in. Its ammo slots take ammo: insert the ammo, or call defense arm, which loads every gun of a vehicle near me")
-  end
-  local function held() -- (of every quality)
-    local n = 0
-    for _, s in ipairs(main.get_contents()) do if s.name == item then n = n + s.count end end
-    return n
-  end
-  local count = math.min(job.count or held(), held())
-  if count <= 0 then util.fail("No " .. item .. " in inventory") end
-  local before = held()
-  local fitted, nofit = defense_equipment.grid_fill(v.grid, main, true, nil, {[item] = count})
-  local put = before - held()
-  -- (The plan leaves out what draws power with no generator in the grid yet; asked to put it there, it goes where it physically fits and the
-  -- result says what powers it - the generators may come next.)
-  local eq = prototypes.item[item].place_as_equipment_result
-  local forced = 0
-  for _, s in ipairs(main.get_contents()) do
-    if s.name == item and eq then
-      for _ = 1, math.min(s.count, count - put - forced) do
-        if not defense_equipment.put_from(v.grid, main, item, eq.name, s.quality) then break end
-        forced = forced + 1
-      end
-    end
-  end
-  put = put + forced
-  if put <= 0 then
-    util.fail(route.name(v) .. "'s equipment grid took no " .. item .. ": " .. why_unfitted(v.grid, item) .. ". " .. item .. " stays in my pack (not put in the trunk)")
-  end
-  return {inserted = put, item = item, into = route.name(v) .. "'s equipment grid", fitted = #fitted > 0 and fitted or nil,
-    did_not_fit = #nofit > 0 and nofit or nil, grid = defense_equipment.grid_report(v.grid, defense_equipment.robots_in(main)),
-    note = "Put into its grid by the grid plan (what it already had fitted stays)" .. (forced > 0 and (", " .. forced .. " where it physically fits: " ..
-      (defense_equipment.power_note(v.grid, defense_equipment.robots_in(main)) or "no power figure for it")) or "") ..
-      (put < count and (". " .. (count - put) .. " did not fit - " .. why_unfitted(v.grid, item)) or "")}
 end

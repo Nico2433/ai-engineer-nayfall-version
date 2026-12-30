@@ -10,11 +10,11 @@ local util = require("scripts.core.util")
 local ledger = require("scripts.knowledge.parts")
 local smelter = require("scripts.core.smelter")
 local containers = require("scripts.core.containers")
-local geometry = require("scripts.core.geometry")
 local goals = require("scripts.production.goals")
 local plan = require("scripts.knowledge.plan")
 local bus = require("scripts.production.bus")
 local classes = require("scripts.words.classes")
+local words = require("scripts.words.init")
 local lines = require("scripts.production.lines")
 local belt_line = require("scripts.production.belt_line")
 local reach = require("scripts.knowledge.reach")
@@ -23,6 +23,7 @@ local site = require("scripts.knowledge.site")
 local fluid_line = require("scripts.production.fluid_line")
 local piped = require("scripts.production.piped_column")
 local kits = require("scripts.production.goal_kit")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -327,7 +328,7 @@ function P.init(M, shared)
         F.told = key
         -- (What a player took out is said by parts.lua, once.)
         if code == "OWNER_REMOVED" then return end
-        h.tell(rec, "The " .. goal.item .. " fluid line: " .. text .. (extra or (code == "MISSING_PART" and "; putting it back." or ".")))
+        h.tell(rec, "The " .. goal.item .. " fluid line: " .. words.say(text) .. (extra or (code == "MISSING_PART" and "; putting it back." or ".")))
       end
     end
     -- The upkeep of the line's machines (fuel, inserters' fuel, output carried by hand, input chests): all of them, or all but
@@ -421,7 +422,7 @@ function P.init(M, shared)
           math.ceil((retry.at - game.tick) / 3600) .. " minutes.")
         local oa, ow = others()
         if oa or ow then return oa, ow end
-        return nil, text .. "; trying again later"
+        return nil, {code = "line_retry_later", because = text}
       end
       goal.fluid_retry = nil
       -- (The verdict may be a stale one: a part a player removed since is OWNER_REMOVED, one put back since is nothing. The
@@ -529,20 +530,20 @@ function P.init(M, shared)
     if not goal.moving then
       local other = in_the_way(rec, places)
       if not other then return false end
-      local why = other.name .. " at " .. geometry.short_text(other.position) .. " is where the " .. goal.item .. " machines go"
+      local why = {code = "machines_ground", name = other.name, at = other.position, item = goal.item}
       if goals.stood(goal) or goal.was_complete then
         if goals.ground_blocks(rec, goal, "column", why) then return nil, why end
         return false
       end
       goal.moving = true
       goals.touch(goal, rec.id)
-      goal.trace[#goal.trace + 1] = why .. ": they move elsewhere"
-      h.tell(rec, "A " .. why .. ", so they move elsewhere.")
+      goal.trace[#goal.trace + 1] = words.say(why) .. ": they move elsewhere"
+      h.tell(rec, "A " .. words.say(why) .. ", so they move elsewhere.")
     end
     local parts = {}
     for _, pl in ipairs(places) do
       local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and ledger.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
-      if part and part.unit_number and rec.built and rec.built[part.unit_number] then parts[#parts + 1] = part end
+      if part and part.unit_number and by_type.own(rec, part.unit_number) then parts[#parts + 1] = part end
     end
     local steps = take_down(parts)
     if #steps > 0 then

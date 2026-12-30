@@ -1,6 +1,7 @@
 -- The wells field scan, the sites step, M.advance and M.search.
 -- Part of fluid_line (facade): this file's functions are installed on the facade table by init(M, shared).
 
+local site = require("scripts.knowledge.site")
 local geometry = require("scripts.core.geometry")
 local sources = require("scripts.knowledge.sources")
 local rates = require("scripts.core.rates")
@@ -30,7 +31,6 @@ function P.init(M, shared)
   local bfs_step = shared.bfs_step
   local box_ids = shared.box_ids
   local cand_at = shared.cand_at
-  local cold_text = shared.cold_text
   local connections = shared.connections
   local fail = shared.fail
   local find_parts = shared.find_parts
@@ -112,14 +112,13 @@ function P.init(M, shared)
     if not ring then
       local reach = FIELD_RADII[#FIELD_RADII]
       if (S.best or 0) > 0 then
-        fail(S, "LOW_YIELD", "the best free " .. F.resource .. " well within " .. reach .. " tiles of home gives " .. math.floor(S.best * 100) / 100 .. " " .. o.fluid .. " a second with a " ..
-          o.pump .. " and the line needs " .. math.floor(F.need * 100) / 100 .. "; ask for at most " .. math.floor(S.best / F.need * 1000) / 10 .. "% of that")
+        fail(S, "LOW_YIELD", {code = "line_wells_low", resource = F.resource, reach = reach, best = S.best, fluid = o.fluid, pump = o.pump, need = F.need})
       elseif (S.nospot or 0) > 0 then
-        fail(S, "NO_FLUID_SITE", "no room for a " .. o.pump .. " on any free " .. F.resource .. " well within " .. reach .. " tiles of home (" .. S.nospot .. " free)")
+        fail(S, "NO_FLUID_SITE", {code = "line_wells_no_room", pump = o.pump, resource = F.resource, reach = reach, free = S.nospot})
       elseif (S.taken or 0) > 0 then
-        fail(S, "FOREIGN_WELL", "every " .. F.resource .. " well within " .. reach .. " tiles of home is taken: a drill or another goal's ground is on it (" .. S.taken .. " wells)")
+        fail(S, "FOREIGN_WELL", {code = "line_wells_taken", resource = F.resource, reach = reach, taken = S.taken})
       else
-        fail(S, "NO_WELL", "no " .. F.resource .. " well within " .. reach .. " tiles of home for a " .. o.pump .. " to mine")
+        fail(S, "NO_WELL", {code = "line_no_well", resource = F.resource, reach = reach, pump = o.pump})
       end
       return W
     end
@@ -307,18 +306,16 @@ function P.init(M, shared)
       end
       if not pump then
         if S.machine_fits then
-          fail(S, "NO_PIPE_ROUTE", "no pipe route from " .. (o.branch and "the line's header" or o.pump and ("a " .. o.pump .. " on the " .. o.fluid .. " shore") or "the " .. o.fluid .. " output of the machine before it") .. " to " ..
-            (o.join and ("the " .. o.fluid .. " net beside the " .. o.machine) or ("a " .. o.machine .. "'s input")) ..
+          fail(S, "NO_PIPE_ROUTE", {code = "line_no_route", branch = o.branch ~= nil, pump = o.pump, fluid = o.fluid, join = o.join ~= nil, machine = o.machine,
             -- (A pumped net of a placed machine: how far its nearest shore was, so a reach that is too long says so.)
-            ((o.fixed and o.pump and S.spots[1] and S.spots[1].d and S.spots[1].d > WINDOW) and (" (the nearest shore is " .. math.floor(S.spots[1].d + 0.5) .. " tiles away)") or " near it") .. " (" .. (S.surface_routes or 0) + S.routes .. " tried" .. (S.phase == 2 and (", surface pipes first, then " .. o.ground .. " jumps of up to " .. o.reach .. " tiles") or "") ..
-            "; pipes keep clear of other fluid systems, the machine's other ports and reserved areas" ..
-            cold_text(ctx.surface, ", and stay warm") .. ")")
+            shore = o.fixed and o.pump and S.spots[1] and S.spots[1].d and S.spots[1].d > WINDOW and math.floor(S.spots[1].d + 0.5) or nil,
+            tried = (S.surface_routes or 0) + S.routes, ground = S.phase == 2 and o.ground or nil, jump = S.phase == 2 and o.reach or nil,
+            cold = site.cold(ctx.surface)})
         elseif S.unpowered then
-          fail(S, "NO_POWER_LINE", "no power line from the electric network reaches a " .. o.machine .. " by a " .. o.fluid ..
-            " shore near home without crossing its own parts" .. cold_text(ctx.surface, " (or staying warm)"))
+          fail(S, "NO_POWER_LINE", {code = "line_no_power_line", machine = o.machine, fluid = o.fluid, cold = site.cold(ctx.surface)})
         else
-          fail(S, "NO_FLUID_SITE", "no room for a " .. o.machine .. " with its output inserter and chest within " .. MACHINE_REACH ..
-            " tiles of " .. (o.branch and "the line's header" or o.link_in and "the machine before it" or ("a " .. o.fluid .. " shore near home")) .. (S.cold and " (the spots found would leave it frozen: it needs heat)" or ""))
+          fail(S, "NO_FLUID_SITE", {code = "line_no_machine_room", machine = o.machine, within = MACHINE_REACH, branch = o.branch ~= nil, link = o.link_in ~= nil,
+            fluid = o.fluid, frozen = S.cold})
         end
         break
       end

@@ -6,7 +6,7 @@ local farm = {id = 'g1', kind = 'farm', item = 'iron-ore', status = 'ACTIVE', su
 storage.goals[rec.id] = {next = 2, replan_at = 1e12, list = {farm}}
 local ap = mod('autopilot')
 local recipe = ap.smelt_recipe(rec, 'iron-plate', 0, true)
-local function coming() local _, why, code = ap.hand_smelt(rec, {}, 'iron-plate', 5, recipe) assert(tostring(why):find('harvest chest', 1, true), tostring(why)) return code and 'held' or 'let go' end
+local function coming() local _, why, code = ap.hand_smelt(rec, {}, 'iron-plate', 5, recipe) why = why and mod('words.init').say(why) assert(tostring(why):find('harvest chest', 1, true), tostring(why)) return code and 'held' or 'let go' end
 local first = coming()
 for _, w in pairs(rec.auto.waits or {}) do w.since = game.tick - 36001 end
 local out = first .. ', then ' .. coming()

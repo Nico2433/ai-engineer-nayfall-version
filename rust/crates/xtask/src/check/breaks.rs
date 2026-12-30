@@ -67,7 +67,7 @@ pub(super) fn problems(files: &[(String, Vec<String>)], list: &str) -> Vec<Strin
     if kinds.is_empty() || tags.is_empty() || known.is_empty() {
         return vec![format!("{HOME}, {JOBS}: no KINDS, TAGS or CLOCKS to read")];
     }
-    let mut bad = vec![];
+    let mut bad = crate::kept::reasonless(LIST, list);
     let mut there: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
     let (mut registered, mut tagged) = (BTreeSet::new(), BTreeSet::new());
     for (path, lines) in files {
@@ -186,11 +186,11 @@ mod tests {
         assert!(
             said(
                 "if job.kind == \"clear\" then",
-                "mod/scripts/job/kind_a.lua clear"
+                "mod/scripts/job/kind_a.lua clear # why"
             )
             .is_empty()
         );
-        let gone = said("", "mod/scripts/job/kind_a.lua clear");
+        let gone = said("", "mod/scripts/job/kind_a.lua clear # why");
         assert!(
             gone.len() == 1 && gone[0].contains("no longer there"),
             "{gone:?}"

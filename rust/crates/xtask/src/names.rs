@@ -45,8 +45,8 @@ fn named(line: &str) -> Vec<String> {
 /// `<times> <name> <file>` per line; `#` starts a comment.
 fn listed(text: &str) -> R<BTreeMap<(String, String), usize>> {
     text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
         .map(|l| match l.split_whitespace().collect::<Vec<_>>()[..] {
             [n, name, file] => n
                 .parse()
@@ -96,7 +96,8 @@ pub fn check() -> R<()> {
     let repo = root();
     let files = crate::size::scripts(&repo)?;
     let text = crate::disk::text(&repo.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
-    let bad = problems(&files, &listed(&text)?);
+    let mut bad = problems(&files, &listed(&text)?);
+    bad.extend(crate::kept::reasonless(LIST, &text));
     if !bad.is_empty() {
         return Err(format!(
             "prototype names: {} problem(s)\n  {}",
