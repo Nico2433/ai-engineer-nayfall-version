@@ -1,6 +1,6 @@
--- Whether an item is made here: by a running or complete goal of the engineer's, or by the force's machines on this
--- surface, whoever put them up (whose they are matters for taking from them, asked elsewhere). One answer for everybody
--- who decides whether something still has to be automated.
+-- Whether the force's machines on this surface make an item, whoever put them up (whose they are matters for taking from
+-- them, asked elsewhere). Asked, beside the engineer's goals, by everybody who decides whether something still has to be
+-- automated.
 local index = require("scripts.knowledge.index")
 local group = require("scripts.core.group")
 
@@ -22,14 +22,11 @@ local function holds(m, item)
   return out ~= nil and out.get_item_count(item) > 0
 end
 
--- "goal", "machines" or false; nil while the surface is still being looked through (ask again: never a goal to add or a
+-- "machines" or false; nil while the surface is still being looked through (ask again: never a goal to add or a
 -- question to the player on it). A machine counts while it holds the item, or while some was made here in the last ten
 -- minutes: a moment's shortage keeps it, a long dry spell doesn't. The flow alone never does (hand crafting adds to it,
 -- and full machines add nothing).
-function M.of(surface, force, item, goal_list)
-  for _, g in ipairs(goal_list or {}) do
-    if g.item == item and g.surface == surface.name and (g.status == "ACTIVE" or g.status == "COMPLETE") then return "goal" end
-  end
+function M.of(surface, force, item)
   local data = index.get(surface, force)
   if not data then return nil end
   local flow

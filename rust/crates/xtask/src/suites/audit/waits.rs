@@ -429,7 +429,7 @@ pub(super) async fn made_here(server: &Server) -> R<()> {
         return Ok(());
     }
     const RED: &str = "local P = 'automation-science-pack' local H = mod('knowledge.made_here') \
-        local function how() return H.of(s, f, P, G.list(rec.id)) end \
+        local function how() return H.of(s, f, P) end \
         local function reread() storage.find_index = nil end ";
     case(
         server,
