@@ -88,7 +88,7 @@ function M.grab_under_fire(rec)
   end)
 end
 
--- Why an ordered trip to the corpse `c` isn't begun (knowledge/calm.trip), or nil; with the figures it was judged by and the line
+-- Why an ordered trip to the corpse `c` isn't begun (knowledge/calm.may, a trip), or nil; with the figures it was judged by and the line
 -- the reply says of a risky way. An arming under way is waited for: the way is asked again as it sets out (the job's tick).
 local function refused(rec, c, armed)
   local e = rec.entity

@@ -152,7 +152,7 @@ end
 -- "safe", "risky" (something reaches it on the way) or "death" (it passes all it has, on the kindest assumptions) for a walk of the
 -- body `e` to `to` as it is now; `back`: and out again; `path`: its worms and turrets along these points, not the straight way.
 -- With the figures (calm_walk) when it isn't safe.
-function M.walk(e, to, back, path)
+local function walk(e, to, back, path)
   if path then
     local points = {path[1]}
     for i = 2, #path do
@@ -168,7 +168,7 @@ end
 function M.way(e, to, about_way)
   local o = about_way or {}
   if o.foes then return judged(e, to, o.back, o.foes, o.path) end
-  return M.walk(e, to, o.back, o.path)
+  return walk(e, to, o.back, o.path)
 end
 
 -- How many of the units in `list` are within `margin` of the straight way from `from` to `to`.
@@ -194,7 +194,7 @@ end
 -- with nobody that would attack within `corpse` of it; an order goes any way but a sure death. `died`: the figures a trip there that
 -- ended in death was judged by, or nil; the same way with the same body isn't gone twice. Returns why it isn't begun (nil: it is):
 -- "units", "death", "died" or "risky"; the figures; and that in words, which for an order begun by a risky way is the warning.
-function M.trip(e, to, own, died)
+local function trip(e, to, own, died)
   local list = about(e, to)
   local level, v = judged(e, to, true, list)
   v.had = way.carries(e)
@@ -283,8 +283,8 @@ local function at(p) return math.floor(p.x) .. ", " .. math.floor(p.y) end
 
 -- The answer to an order to go to `to`: where it goes, and the line the reply says when that isn't a safe way; nil and why not
 -- when it is sure death. `short`: it may stop at the last spot short of one that is (a walk to look at something).
-function M.ordered(e, to, short)
-  local level, v = M.walk(e, to)
+local function ordered(e, to, short)
+  local level, v = walk(e, to)
   if level == "safe" then return to end
   if level == "risky" then return to, warning(v) end
   local spot = short and M.short_of(e, to)
@@ -304,21 +304,21 @@ end
 -- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
 -- as far as isn't), "work" (the mod's own on the way of its job: unless sure death; `back`), "trip" (one that can wait: its
 -- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged
--- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"), `by` (where an order goes), `words`,
--- `v` (the figures). Changes nothing.
+-- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"; "risky" is nothing against work), `by`
+-- (where an order goes), `words`, `v` (the figures). Changes nothing.
 function M.may(e, to, who, about_way)
   local o = about_way or {}
   if who == "order" then
-    local spot, line = M.ordered(e, to, o.short)
+    local spot, line = ordered(e, to, o.short)
     return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line}
   end
   if who == "trip" then
-    local stop, v, words = M.trip(e, to, not o.asked, o.died)
+    local stop, v, words = trip(e, to, not o.asked, o.died)
     return {go = stop == nil, code = stop == "units" and "near" or stop, v = v, words = words}
   end
   assert(who == "work", "calm: no such asker: " .. tostring(who))
-  local level, v = M.walk(e, to, o.back)
-  return {go = level ~= "death", code = level == "death" and "death" or nil, v = v}
+  local level, v = walk(e, to, o.back)
+  return {go = level ~= "death", code = level ~= "safe" and level or nil, v = v}
 end
 
 -- Where a trip that turns back goes: the nearest loaded turret of its own that it can walk to, else `from`, the way it came.
@@ -327,7 +327,7 @@ function M.refuge(e, from)
   local best, best_d
   for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, REFUGE)) do
     local d = geometry.distance(t.position, e.position)
-    if (not best_d or d < best_d) and M.walk(e, t.position) ~= "death" then best, best_d = t.position, d end
+    if (not best_d or d < best_d) and walk(e, t.position) ~= "death" then best, best_d = t.position, d end
   end
   return best or from
 end
@@ -393,7 +393,7 @@ function M.turns(e, set_out, to, back, own, path)
   if points and game.tick % PATH_LOOK ~= 0 then
     for i = #points, PATH_NEAR + 1, -1 do points[i] = nil end
   end
-  local level, v = M.walk(e, to, back, points)
+  local level, v = walk(e, to, back, points)
   -- (Its own trip was begun with nothing that reaches the way: a worm or turret that reaches the path ends that.)
   local gun = own and points and level ~= "safe" and v.guns > 0 and v.gun or nil
   if level == "death" then

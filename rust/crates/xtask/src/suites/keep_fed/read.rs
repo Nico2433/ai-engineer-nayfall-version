@@ -75,14 +75,14 @@ const SAFE: &str = "f.technologies['logistic-science-pack'].researched = false l
     s.create_entity{name = 'electric-energy-interface', position = {48, 4}, force = f} local foes = {} \
     for i = 0, 39 do local p = s.find_non_colliding_position('behemoth-spitter', {30 + i % 8 * 2, -8 + math.floor(i / 8) * 4}, 10, 0.5) \
       foes[#foes + 1] = s.create_entity{name = 'behemoth-spitter', position = p, force = 'enemy'} end \
-    local level, v = mod('knowledge.calm').walk(e, lab.position) rec.auto.left_for_death = nil local from = #(rec.auto.log or {}) \
+    local asked = mod('knowledge.calm').may(e, lab.position, 'work') local level, v = asked.code or 'safe', asked.v rec.auto.left_for_death = nil local from = #(rec.auto.log or {}) \
     local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}} \
     local ok, a, why = pcall(mod('cells').in_lab, rec, w, tech, mod('autopilot_helpers').H) \
     local plan = {} for _, st in ipairs(ok and a and a.args.steps or {}) do plan[#plan + 1] = st.action .. ' ' .. tostring(st.item) .. ' x' .. tostring(st.count) .. ' at ' .. st.x end \
     local ok2, a2 = pcall(mod('cells').in_lab, rec, w, tech, mod('autopilot_helpers').H) \
     local told = 0 for i, l in ipairs(rec.auto.log or {}) do if i > from and l.text:find('sure death', 1, true) then told = told + 1 end end \
-    local clock = helpers.create_profiler() for i = 1, 100 do mod('knowledge.calm').walk(e, lab.position) end clock.stop() \
-    for _, x in ipairs(foes) do x.destroy() end rcon.print({'', 'calm.walk 100 times with 40 foes: ', clock}) \
+    local clock = helpers.create_profiler() for i = 1, 100 do mod('knowledge.calm').may(e, lab.position, 'work') end clock.stop() \
+    for _, x in ipairs(foes) do x.destroy() end rcon.print({'', 'calm.may 100 times with 40 foes: ', clock}) \
     rcon.print(helpers.table_to_json{level = level, units = v and v.units, damage = v and math.floor(v.damage), pool = v and math.floor(v.pool), plan = plan, why = why, err = not ok and tostring(a) or nil, powered = lab.is_connected_to_electric_network(), told = told})";
 
 /// The lab near and safe, its packs only in a chest the walk to is sure death, none carried. All in one tick: nothing moves.
@@ -92,7 +92,7 @@ const FAR: &str = "f.technologies['logistic-science-pack'].researched = false lo
     s.create_entity{name = 'substation', position = {-20, 4}, force = f} s.create_entity{name = 'electric-energy-interface', position = {-23, 4}, force = f} \
     for i = 0, 39 do local p = s.find_non_colliding_position('behemoth-spitter', {30 + i % 8 * 2, -8 + math.floor(i / 8) * 4}, 10, 0.5) \
       foes[#foes + 1] = s.create_entity{name = 'behemoth-spitter', position = p, force = 'enemy'} end \
-    local way, to = mod('knowledge.calm').walk(e, chest.position), mod('knowledge.calm').walk(e, lab.position) \
+    local C = mod('knowledge.calm') local way, to = C.may(e, chest.position, 'work').code or 'safe', C.may(e, lab.position, 'work').code or 'safe' \
     local from = #(rec.auto.log or {}) rec.auto.left_for_death = nil \
     local function steps(a) local t = {} for _, st in ipairs(a and a.args.steps or {}) do t[#t + 1] = st.action .. ' ' .. tostring(st.item) end return t end \
     local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}} \
