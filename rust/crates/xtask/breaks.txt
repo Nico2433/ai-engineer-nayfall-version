@@ -1,17 +1,13 @@
 # Places that asked a job for its kind or its tag by name when the rule came (check/breaks.rs): <file> <name>, a line each. It may only shrink.
 # Each line says after a `#` why it may stay ("open": not mended yet).
-mod/scripts/combat/clear_job.lua arm # open: the arming lane holds the file
 mod/scripts/combat/defense_attack.lua clear # reads the clear's own targets, to tell its fight's bites from an attack; no cut
-mod/scripts/combat/defense_fortify.lua arty # open: the clearing lane holds the file
-mod/scripts/combat/defense_fortify.lua fortify # open: the clearing lane holds the file
 mod/scripts/combat/defense_fortify.lua kit # open: the clearing lane holds the file
-mod/scripts/combat/defense_fortify.lua upkeep # open: the clearing lane holds the file
 mod/scripts/combat/defense_result.lua arm # the result of a finished job, not of a running one
 mod/scripts/combat/defense_result.lua fortify # the result of a finished job, not of a running one
-mod/scripts/combat/defense_vehicle.lua clear # open: who aims the spider is asked twice; core/spider_aim is another lane's
-mod/scripts/combat/defense_vehicle.lua drive # open: who aims the spider is asked twice; core/spider_aim is another lane's
 mod/scripts/combat/defense_status.lua evade # observe's words for the escape, out of its own fields; no cut
 mod/scripts/combat/storm.lua shelter # its own kind: a new strike is told to the shelter under way
+mod/scripts/core/spider_aim.lua clear # whether its aim is the engineer's to switch now: asked here alone; no cut
+mod/scripts/core/spider_aim.lua drive # whether its aim is the engineer's to switch now: asked here alone; no cut
 mod/scripts/crew/engineer_care.lua evade # how early it eats, not who may cut it
 mod/scripts/crew/ship.lua travel # its own trip, wherever it waits (job_chain): the ship's stop is still wanted
 mod/scripts/crew/shot.lua evade # what it may shoot while getting away, not who may cut it

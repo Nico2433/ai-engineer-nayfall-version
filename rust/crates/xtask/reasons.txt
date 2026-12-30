@@ -38,7 +38,7 @@
 2 said combat/clear_walk: held by another lane
 1 said combat/defense_arm: held by another lane
 1 said combat/defense_artillery: sentences returned, to words/ with its folder (why-codes 2c)
-9 said combat/defense_fortify: a reason still in words (why-codes 2c)
+7 said combat/defense_fortify: a reason still in words (why-codes 2c)
 4 said combat/defense_layout: a reason still in words (why-codes 2c)
 1 said combat/defense_status: a reason still in words (why-codes 2c)
 1 said combat/defense_upkeep: a reason still in words (why-codes 2c)

@@ -23,6 +23,7 @@ local craft_one, by_build_order, by_itself = jobs_policy.craft_one, jobs_policy.
 local jobs_gather = require("scripts.job.jobs_gather")
 local obtain = require("scripts.job.obtain")
 local feed = require("scripts.job.feed")
+local by_type = require("scripts.core.built")
 local gathered, start_gathering = jobs_gather.gathered, jobs_gather.start_gathering
 
 local P = {}
@@ -176,7 +177,7 @@ function PLACING.look(rec, job)
   -- A chest that went to a drill's output tile: still that drill's, on this surface, with that output free (it may have been picked up, turned
   -- or taken by someone else during the walk).
   if job.snap_drill then
-    local drill = (rec.built or {})[job.snap_drill]
+    local drill = by_type.get(rec, job.snap_drill)
     local ok = drill and own_drill(rec, drill) and tile_of(drill.drop_position).x == job.position.x and tile_of(drill.drop_position).y == job.position.y
       and not util.drill_target(drill)
     if not ok then

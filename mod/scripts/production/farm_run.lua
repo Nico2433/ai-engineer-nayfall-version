@@ -12,6 +12,7 @@ local site = require("scripts.knowledge.site")
 local memory = require("scripts.crew.memory")
 local stash = require("scripts.production.stash")
 local ledger = require("scripts.knowledge.goals_ledger")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -283,7 +284,7 @@ function P.init(M, shared)
   local function own_chest(rec, F, surface)
     local chest = F.site and find(surface, F.chest, F.site.chest, rec.entity.force)
     if not chest then return nil end
-    if not F.chest_unit and (rec.built or {})[chest.unit_number] == chest then F.chest_unit = chest.unit_number end
+    if not F.chest_unit and by_type.own(rec, chest.unit_number) then F.chest_unit = chest.unit_number end
     return F.chest_unit == chest.unit_number and chest or nil
   end
 

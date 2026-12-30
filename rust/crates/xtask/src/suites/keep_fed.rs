@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 mod engine;
 mod feed;
+mod order;
 mod read;
 mod round;
 
@@ -347,6 +348,7 @@ async fn body(server: &Server) -> R<()> {
     round::cases(server).await?;
     read::cases(server).await?;
     feed::cases(server).await?;
+    order::cases(server).await?;
     println!("KEEP FED TEST PASSED");
     Ok(())
 }
