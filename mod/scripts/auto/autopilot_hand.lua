@@ -407,6 +407,7 @@ H.gathers = function(rec, bill)
 end
 H.hand_machine = M.hand_machine
 H.hand_spot = M.hand_spot
+H.round, H.insert, H.visits_to = ap_actions.round, ap_actions.insert, ap_actions.visits_to
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
 H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end
 

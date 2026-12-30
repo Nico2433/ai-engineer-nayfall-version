@@ -273,7 +273,6 @@
     "hand_made_static": "function",
     "hand_smelt": "function",
     "hand_spot": "function",
-    "held": "function",
     "idle_stamp": "function",
     "is_hand_machine": "function",
     "is_scale": "function",
@@ -631,7 +630,6 @@
     "carry_out": "function",
     "general": "function",
     "goal_making": "function",
-    "held": "function",
     "init": "function",
     "is_scale": "function",
     "machines_working": "function",
@@ -1242,6 +1240,7 @@
     "fluid_lanes": "function",
     "group_speed": "function",
     "grow_lab": "function",
+    "has_enough": "function",
     "holding": "function",
     "in_lab": "function",
     "keep_out": "function",
@@ -1265,7 +1264,6 @@
     "resume_conflict": "function",
     "science_rate": "function",
     "stock": "function",
-    "stocked": "function",
     "watch_piped": "function",
     "wire_reach": "function"
   },
@@ -2360,6 +2358,7 @@
   "feed": {
     "LIMIT": "number",
     "OTHER_FILL": "number",
+    "RESERVE": "number",
     "amount": "function",
     "answer": "function",
     "asked": "function",
@@ -4989,6 +4988,7 @@
   },
   "supply": {
     "by_index": "function",
+    "chest_has": "function",
     "count": "function",
     "find": "function",
     "gear_has": "function",
