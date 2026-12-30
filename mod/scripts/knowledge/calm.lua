@@ -214,25 +214,20 @@ end
 -- A trip of the body `e` to `to` and out again, as it is now, by who starts it: `own`, the mod by itself, which goes only a safe way
 -- with nobody that would attack within `corpse` of it; an order goes any way but a sure death. `died`: the figures a trip there that
 -- ended in death was judged by, or nil; the same way with the same body isn't gone twice. Returns why it isn't begun (nil: it is):
--- "units", "death", "died" or "risky"; the figures; and that in words, which for an order begun by a risky way is the warning.
+-- "units", "death", "died" or "risky"; the figures; and why as words.say takes it (the warning, for an order begun by a risky way).
 local function trip(e, to, own, died)
   local list = about(e, to)
   local level, v = judged(e, to, true, list)
   v.had = way.carries(e)
   local n = own and units_by(e.position, to, list, M.corpse) or 0
   if n > 0 then
-    return "units", v, "deadly: " .. n .. " hostile units near the corpse or on the way (within " .. M.corpse .. " tiles)"
+    return "units", v, {code = "trip_units", n = n, within = M.corpse}
   end
   if level == "death" then return level, v, "sure death (" .. M.seen(v) .. ")" end
   if level == "safe" then return nil, v end
   -- (Stronger too: what it has on pays less on this way than what it had on then would.)
   if died and not M.changed(died, v) and not (died.had and v.damage < 0.9 * estimate(e, to, true, list, nil, died.had).damage) then
-    local so = "nothing it goes by has changed"
-    if v.damage * 0.9 > died.damage then
-      so = (died.damage > 0 and "it looked better then (about " .. math.ceil(died.damage) .. " damage)" or "it looked safe then") ..
-        " and looks worse now"
-    end
-    return "died", v, "I died on that very trip: " .. so .. " (" .. M.seen(v) .. ")"
+    return "died", v, {code = "trip_died", worse = v.damage * 0.9 > died.damage, damage_then = died.damage, because = M.sight(v)}
   end
   if own then return level, v, "a risky way (" .. M.seen(v) .. ")" end
   return nil, v, warning(v)
@@ -254,11 +249,10 @@ function M.sight(v)
 end
 -- The same, in a line.
 function M.seen(v) return words.say(M.sight(v)) end
--- What would make a way with the figures `v` possible. (One whose harm can't be read is deadly whatever it wears.)
-function M.would_help(v)
-  if v.deadly then return "a vehicle, or another way round" end
-  return "armor, a vehicle, the nests cleared first (clear), or waiting for the units to go"
-end
+-- What would make a way with the figures `v` possible, as a reason and in a line. (One whose harm can't be read is deadly
+-- whatever it wears.)
+function M.help(v) return {code = "way_help", deadly = v.deadly and true or nil} end
+function M.would_help(v) return words.say(M.help(v)) end
 
 -- A spot on the straight way to `to`, as far along as can be found, where the walk isn't death and nothing has it in reach that is
 -- nearer to it than here: a worm's or gun's reach, or a unit's and a second's run for one not on it yet. Or nil. Found by halving, as each try costs a walk: it may not be the farthest that would do.
@@ -315,7 +309,7 @@ local function ordered(e, to, short, stay, back)
     v.nearest = nearest
     return spot, "I stop at " .. at(spot) .. ", short of " .. at(to) .. ": past it is sure death (" .. M.seen(v) .. ")"
   end
-  return nil, at(to) .. " is sure death: " .. M.seen(v) .. ". What would make it possible: " .. M.would_help(v), v
+  return nil, {code = "order_death", x = math.floor(to.x), y = math.floor(to.y), because = M.sight(v), help = M.help(v)}, v
 end
 
 -- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
@@ -329,11 +323,11 @@ function M.may(e, to, who, about_way)
   local o = about_way or {}
   if who == "order" then
     local spot, line, v = ordered(e, to, o.short, o.stay, o.back)
-    return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line, v = v}
+    return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line and words.say(line), v = v}
   end
   if who == "trip" then
-    local stop, v, words = trip(e, to, not o.asked, o.died)
-    return {go = stop == nil, code = stop == "units" and "near" or stop, v = v, words = words}
+    local stop, v, why = trip(e, to, not o.asked, o.died)
+    return {go = stop == nil, code = stop == "units" and "near" or stop, v = v, words = why and words.say(why)}
   end
   assert(who == "work", "calm: no such asker: " .. tostring(who))
   local level, v = walk(e, to, o.back, nil, nil, o.stay)
@@ -341,17 +335,6 @@ function M.may(e, to, who, about_way)
   local crowd = not o.wins and (v.crowd or 0) >= CROWD
   return {go = level == "safe" or not (nest or crowd) and level ~= "death" and v.damage < MUCH * v.pool,
     code = level == "death" and "death" or nest and "nest" or level ~= "safe" and level or nil, v = v}
-end
-
--- Where a trip that turns back goes: the nearest loaded turret of its own that it can walk to, else `from`, the way it came.
-local REFUGE = 100
-function M.refuge(e, from)
-  local best, best_d
-  for _, t in ipairs(arms.defenders(e.surface, e.force, e.position, REFUGE)) do
-    local d = geometry.distance(t.position, e.position)
-    if (not best_d or d < best_d) and walk(e, t.position) ~= "death" then best, best_d = t.position, d end
-  end
-  return best or from
 end
 
 -- No gun of the body's has ammo, in it or in the pack: the pack's goes in when it is needed.
@@ -376,12 +359,13 @@ function M.outrun(e, to)
     end
   end
 end
+-- Tiles: a turret of its own farther off is none to go back to, here and for a flight (knowledge/refuge).
+M.FAR = 250
 -- Unarmed, a faster unit seen that would catch it before it reached its nearest loaded turret, and that turret farther at the
 -- end of the way than now: the turret, to go back to now rather than at the first bite.
-local BACK = 400
 local function outrun_back(e, to)
   if e.vehicle or not unarmed(e) then return nil end
-  local turret = geometry.nearest(arms.defenders(e.surface, e.force, e.position, BACK), e.position)
+  local turret = geometry.nearest(arms.defenders(e.surface, e.force, e.position, M.FAR), e.position)
   if not turret then return nil end
   local back = geometry.distance(e.position, turret.position)
   if geometry.distance(to, turret.position) <= back then return nil end
@@ -397,7 +381,8 @@ end
 -- On the way of a walk that set out from `set_out`, asked at every look: what is about comes closer, and its health goes.
 -- `back`: it comes back the same way. `own`: a trip the mod started by itself, which doesn't go near anybody that would attack.
 -- `path`: gives the points of the path it walks, for a walk whose worms and turrets are judged along it.
--- Nil: go on; else where to get back to, why, and for its own trip the place of a worm or turret that reaches the path, if one does.
+-- Nil: go on; else where to get back to (nil: the asker finds it, knowledge/refuge.back, which asks this file), why, and for
+-- its own trip the place of a worm or turret that reaches the path, if one does.
 local LOOK = 30
 local PATH_LOOK = 4 * LOOK -- a long path is judged whole this often: at every look it costs twice what the straight way does
 local PATH_NEAR = 150 -- points of a path, one a tile or so, judged for worms and turrets at every other look
@@ -405,7 +390,7 @@ function M.turns(e, set_out, to, back, own, path)
   if game.tick % LOOK ~= 0 then return nil end
   if own then
     if M.foe(e.surface, e.force, e.position, "turn_back", enemies.ROAMING_TYPES, true) then
-      return M.refuge(e, set_out), "Turned back: hostile units came near"
+      return nil, {code = "turned_hostiles"}
     end
   else
     local turret, why = outrun_back(e, to)
@@ -419,10 +404,10 @@ function M.turns(e, set_out, to, back, own, path)
   -- (Its own trip was begun with nothing that reaches the way: a worm or turret that reaches the path ends that.)
   local gun = own and points and level ~= "safe" and v.guns > 0 and v.gun or nil
   if level == "death" then
-    return M.refuge(e, set_out), "Turned back: going on is sure death (" .. M.seen(v) .. ")", gun
+    return nil, {code = "turned_death", because = M.sight(v)}, gun
   end
   if not gun then return nil end
-  return M.refuge(e, set_out), "Turned back: a worm or turret reaches the way there (" .. M.seen(v) .. ")", gun
+  return nil, {code = "turned_reaches", because = M.sight(v)}, gun
 end
 
 -- Whether a worm or turret that would attack `e` and can fire stands at `place`.

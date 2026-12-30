@@ -139,7 +139,7 @@ async fn comes(server: &Server) -> R<()> {
         "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.turned~=nil))",
     )
     .await?;
-    let why = say(server, "local j=storage.engineers[0].job rcon.print(j and j.turned and j.turned.why or 'not turned')").await?;
+    let why = say(server, "local j=storage.engineers[0].job rcon.print(j and j.turned and mod('words/init').say(j.turned.why) or 'not turned')").await?;
     println!("calmcomes: {why}");
     modl(
         server,
