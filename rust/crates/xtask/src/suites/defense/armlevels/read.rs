@@ -584,6 +584,9 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armalone") {
         hand::alone(server, feed, bad).await?;
     }
+    if wanted("armholds") {
+        holds::scene(server, feed, bad).await?;
+    }
     Ok(())
 }
 

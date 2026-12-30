@@ -144,7 +144,7 @@ function M.arm_up(rec, args)
   local spare = false
   if #wants == 0 and #swap == 0 and free and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1]) then
     -- (Ammo only: guns, armor and equipment held may be what a vehicle or the next step of this very arm is about to use.)
-    for _, st in ipairs(M.kit.surplus(rec, wants.feeds)) do
+    for _, st in ipairs(M.kit.surplus(rec, wants.feeds, wants.holds)) do
       if prototypes.item[st.item].type == "ammo" then spare = true break end
     end
   end
@@ -313,7 +313,7 @@ jobs.kinds.equip = {
       if w.unit then origin[w.unit] = not w.step or nil end -- (what came from elsewhere ends in a gear chest; a wait is at no chest)
     end
     local items = {}
-    for _, s in ipairs(M.kit.surplus(rec, step.wants.feeds)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
+    for _, s in ipairs(M.kit.surplus(rec, step.wants.feeds, step.wants.holds)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
     -- (Where it came from, then the kit chests, then the rest: a full chest passes it on; with every one full it says so once.)
     local returns, left = M.kit.give_back(rec, items, origin, "return")
     for _, st in ipairs(returns) do

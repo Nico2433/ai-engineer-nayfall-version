@@ -49,13 +49,22 @@ local function takes(e, wants, keep, how)
   return steps, unsafe
 end
 
+local AGAIN = 10 * 3600 -- ticks before the refill goes again for what a trip of the kit's moved and the pack still has as it left it
+
+-- Whether a trip of the kit's moved `item` of late and nothing has gone from the pack since (used, lost, or it died).
+local function moved(rec, item)
+  local m = rec.defense.kit_moved and rec.defense.kit_moved[item]
+  return m ~= nil and game.tick - m.tick < AGAIN and m.life == rec.entity.unit_number and rec.entity.get_item_count(item) >= m.n
+end
+
 -- Whether it set out. Before anything is made: a new set out of spare plates with a full gear chest near by was what it did. What is
 -- fetched is what arming fetches from near by, without a vehicle's and without what a fight would want on top, and what isn't worn goes
 -- back.
 function kit.refill(rec, e)
   if stopped.holds(rec, "kit") or kit.chased(rec) then return false end
   local wants = kit.fetch_plan(rec, nil, false)
-  local steps = takes(e, wants, function() return true end)
+  -- (A guard against the plan and the put-back disagreeing where nobody saw: it costs one trip, not one a pass.)
+  local steps = takes(e, wants, function(w) return not moved(rec, w.item) end)
   if not steps[1] then return false end
   steps[#steps + 1] = {action = "equip", tag = "kit", args = {surplus = true, quiet = true, unread = true}, wants = wants, before = {}}
   jobs.start(rec, "kit", {steps = steps, tolerant = true, defense = "kit", describe = "getting my gear from my chests"})
@@ -67,6 +76,15 @@ jobs.kinds.kit = {
   tick = jobs.kinds.steps.tick,
   -- (No word to the model; a step that failed waits a while.)
   finished = function(rec, job)
+    local d, e = rec.defense, rec.entity
+    if d and e and e.valid then
+      for _, step in ipairs(job.steps or {}) do
+        if step.item then
+          d.kit_moved = d.kit_moved or {}
+          d.kit_moved[step.item] = {n = e.get_item_count(step.item), tick = game.tick, life = e.unit_number}
+        end
+      end
+    end
     if job.skipped and #job.skipped > 0 and rec.defense then rec.defense.kit_next = game.tick + 3600 end
     return true
   end,

@@ -5,7 +5,6 @@ local util = require("scripts.core.util")
 local gui = require("scripts.ui.gui")
 local gone = require("scripts.core.gone")
 local crafts = require("scripts.crew.crafts")
-local gear_swap = require("scripts.crew.gear_swap")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
@@ -88,120 +87,6 @@ function M.remember_kit_chest(rec, wants)
   memory.designate(rec, chest, "kit")
   return "I took the gear from the chest at " .. serpent.line(util.pos(chest.position)) .. " and remembered it as my kit chest (tell me if it isn't)"
 end
--- "Store what you don't need": everything in the pack that is combat gear it doesn't use now - spare guns, armor and grid equipment,
--- ammo no gun or turret it holds fires, capsules but the best kind, a remote with no equipment for it - goes into a chest in one job:
--- the owner's storage chest, else the chests at a ping (nearest), else the nearest container of its own. What is equipped, the kit's
--- stock (turrets, repair packs, healing, robots, walls, the best capsule, the best ammo its guns and turrets fire - the weaker kinds of
--- the same category go, whoever put them there: the owner's hand gives no exception) and every item that is no
--- combat gear (materials goals and building need) stay. Said: what went where.
--- The gear in the pack the plan doesn't keep: guns, armor and grid equipment, ammo nothing it holds fires, remotes with no equipment for
--- them, capsules but the best kind. {item, count} each. What is equipped, the kit's stock and the materials aren't in it.
--- The best kind of thrown capsule the engineer holds (by thrown_score; kit_roles.pick over the held ones), or nil.
-function M.best_capsule(e)
-  local held = {}
-  for _, n in ipairs(usable_capsules(e)) do
-    if e.get_item_count(n) > 0 then held[#held + 1] = n end
-  end
-  return pick(e, held, function(n) return thrown_score(n, e) end)
-end
--- How long gear taken on purpose (a take of the model's or the owner's own, no tag) is left alone: arm and the idle give-back don't return it.
-local TAKEN_KEEP = 10 * 3600
-local function taken_on_purpose(rec, name)
-  local at = rec.defense and rec.defense.taken and rec.defense.taken[name]
-  return at ~= nil and game.tick - at < TAKEN_KEEP
-end
--- The ammo in the pack that the vehicle arm equips fires, a set of names.
-function M.vehicle_ammo(rec)
-  local e, out = rec.entity, {}
-  local vehicle = defense.arm_vehicle and defense.arm_vehicle(rec)
-  for _, k in ipairs(vehicle and defense.vehicle_kinds(e, vehicle, function(n) return e.get_item_count(n) end, {}) or {}) do
-    if k.area then out[k.area] = true end
-    if k.direct then out[k.direct] = true end
-  end
-  return out
-end
-local function surplus(rec, feeds)
-  local e = rec.entity
-  local main = e.get_main_inventory()
-  -- The ammo categories something it holds fires.
-  local fired = {}
-  local guns = e.get_inventory(defines.inventory.character_guns)
-  for i = 1, #guns do
-    if guns[i].valid_for_read then for c in pairs(arms.categories(gunproto.attack(guns[i].prototype))) do fired[c] = true end end
-  end
-  for _, s in ipairs(main.get_contents()) do
-    local placed = prototypes.item[s.name].place_result
-    local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
-    if placed and okp and ap and ap.ammo_categories then for c in pairs(arms.categories(ap)) do fired[c] = true end end
-  end
-  -- The ammo the plan keeps: what is loaded in the guns, the best of each role's gun, what the vehicle arm equips fires, and the best for
-  -- each turret held (arms.pick, the one choice): the rest of a kind a gun or turret fires - the weaker magazines left from before - goes back too.
-  local keep_ammo = {}
-  for name in pairs(feeds or {}) do keep_ammo[name] = true end
-  do
-    local slots = e.get_inventory(defines.inventory.character_ammo)
-    for i = 1, #slots do if slots[i].valid_for_read then keep_ammo[slots[i].name] = true end end
-    local foes = defense.foes(rec)
-    local r = gear.roles(e, nil, foes)
-    for _, key in ipairs(gear.ROLE_KEYS) do
-      for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key], nil, nil, foes) or {}) do keep_ammo[k.ammo] = true end
-    end
-    for name in pairs(M.vehicle_ammo(rec)) do
-      keep_ammo[name] = true
-      fired[prototypes.item[name].ammo_category.name] = true
-    end
-    for _, s in ipairs(main.get_contents()) do
-      local placed = prototypes.item[s.name].place_result
-      local okp, ap = pcall(function() return placed and gunproto.attack(placed) end)
-      if placed and okp and ap and ap.ammo_categories and placed.type == "ammo-turret" then
-        local best = arms.pick{holder = e, cats = arms.categories(ap), force = e.force, ap = ap, turret = placed.name, enemies = {}, e = e, at = e.position}
-        local t = M.targets(rec)
-        for _, k in ipairs(gear.feed_turrets(e, placed, best, t.turrets * t.turret_ammo)) do keep_ammo[k.ammo] = true end
-      end
-    end
-  end
-  local armor = e.get_inventory(defines.inventory.character_armor)[1]
-  local grid = armor.valid_for_read and armor.grid
-  local best_capsule = M.best_capsule(e)
-  -- Grid pieces the worn grid's free cells could still take stay (once it has the generator or robots they need), no more than that.
-  local free = grid and grid.width * grid.height or 0
-  for _, q in ipairs(grid and grid.equipment or {}) do free = free - q.shape.width * q.shape.height end
-  local steps, lifted = {}, gear_swap.lifted(rec)
-  for _, s in ipairs(main.get_contents()) do
-    local it = prototypes.item[s.name]
-    local back = math.min(s.count, lifted[s.name] or 0)
-    if back > 0 then lifted[s.name] = lifted[s.name] - back end
-    local drop, count = false, s.count - back
-    if it.type == "gun" or it.type == "armor" then drop = true
-    elseif it.place_as_equipment_result then
-      local eq = it.place_as_equipment_result
-      if grid and defense_equipment.KINDS[eq.type] and defense_equipment.has_room(grid, eq) then
-        local cells = eq.shape.width * eq.shape.height
-        local keep = math.min(count, math.floor(free / cells))
-        free, count = free - keep * cells, count - keep
-      end
-      drop = count > 0
-    elseif it.type == "ammo" then
-      local okc, cat = pcall(function() return it.ammo_category and it.ammo_category.name end)
-      drop = not (okc and cat and fired[cat] and keep_ammo[s.name])
-    elseif it.type == "capsule" and threat.heal(s.name) == 0 then -- (healing is the kit's stock: what arming fetched of it stays)
-      local okc, ca = pcall(function() return it.capsule_action end)
-      if okc and ca and ca.type == "equipment-remote" then
-        local has = false
-        for _, q in ipairs(grid and grid.equipment or {}) do if q.name == ca.equipment then has = true end end
-        drop = not has
-      else
-        drop = s.name ~= best_capsule
-      end
-    end
-    if drop and count > 0 and not taken_on_purpose(rec, s.name) then
-      local quality = H.quality_name(s.quality)
-      steps[#steps + 1] = {item = s.name, count = count, quality = quality ~= "normal" and quality or nil}
-    end
-  end
-  return steps
-end
-function M.surplus(rec, feeds) return handcraft.look(rec.entity, surplus, rec, feeds) end
 -- Where the pack's spare gear goes, as steps: {{item, count}} through memory.store_plan over the tiers (`args.kit`: the kit chests first),
 -- the owner's storage chests, the chests at a ping, else (none of those exist) the nearest chests of its own. Returns the steps, what no
 -- chest took, and who took it ("the kit chest", ...).
@@ -503,51 +388,6 @@ function M.chased(rec)
   return e and e.valid and how_near.at(e, "chase", enemies.ROAMING_TYPES) or false
 end
 
--- Items the owner's standing orders name (any order text with the item's name in it): gear kept whatever the loadout says.
-local function ordered(rec, name)
-  for _, entry in ipairs(rec.memory and rec.memory.entries or {}) do
-    if entry.kind == "order" and type(entry.text) == "string" and entry.text:lower():find(name:lower(), 1, true) then return true end
-  end
-  return false
-end
--- The combat gear beyond the loadout's targets, as {item, count}: what surplus() says is no part of it, and what is kept but past its target - ammo
--- past two stacks for each role's gun (the best turret's ammo past what its turrets take), turrets past the target, the best capsule past
--- its target. What the vehicle in use fires, the kit's repair packs and healing, and anything an order names stay.
-local function hoard(rec)
-  local e = rec.entity
-  local main = e.get_main_inventory()
-  local t = M.targets(rec)
-  local keep = {}
-  local function keep_add(name, n) if name and n > 0 then keep[name] = (keep[name] or 0) + n end end
-  local foes = defense.foes(rec)
-  local r = gear.roles(e, nil, foes)
-  for _, key in ipairs(gear.ROLE_KEYS) do
-    for _, k in ipairs(r[key] and r[key].ammo and gear.feed_gun(e, r[key], nil, nil, foes) or {}) do keep_add(k.ammo, k.count) end
-  end
-  local turret = arms.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
-  if turret then
-    keep_add(turret, t.turrets)
-    local proto = prototypes.item[turret].place_result
-    local ammo = proto and arms.pick{holder = e, cats = arms.categories(gunproto.attack(proto)), force = e.force, ap = gunproto.attack(proto),
-      turret = proto.name, enemies = {}, e = e, at = e.position}
-    for _, k in ipairs(proto and gear.feed_turrets(e, proto, ammo, t.turrets * t.turret_ammo) or {}) do keep_add(k.ammo, k.count) end
-  end
-  keep_add(M.best_capsule(e), t.capsules)
-  for name in pairs(M.vehicle_ammo(rec)) do keep_add(name, 2 * prototypes.item[name].stack_size) end
-  local out, seen = {}, {}
-  for _, st in ipairs(M.surplus(rec)) do
-    if not ordered(rec, st.item) then out[#out + 1] = st; seen[st.item] = seen[st.item] or not st.quality end
-  end
-  for _, st in ipairs(main.get_contents()) do
-    if not seen[st.name] and keep[st.name] and H.quality_name(st.quality) == "normal" and st.count > keep[st.name] and not ordered(rec, st.name)
-      and not taken_on_purpose(rec, st.name) then
-      out[#out + 1] = {item = st.name, count = st.count - keep[st.name]}
-    end
-  end
-  table.sort(out, function(a, b) return a.item < b.item end)
-  return out
-end
-function M.hoard(rec) return handcraft.look(rec.entity, hoard, rec) end
 local GIVE_BACK_IDLE = 3600      -- ticks idle before gear beyond the loadout goes back
 local GIVE_BACK_ATTACK = 5 * 3600 -- ticks since the base was last attacked
 local GIVE_BACK_CLEAR = 3 * 3600  -- ticks since a clear was last sent: two clears in a row keep their gear
@@ -649,7 +489,7 @@ local function signature(rec, e, d)
     if entry.kind == "order" then parts[#parts + 1] = tostring(entry.text) end
   end
   local taken = 0
-  for name in pairs(d.taken or {}) do if taken_on_purpose(rec, name) then taken = taken + 1 end end
+  for name in pairs(d.taken or {}) do if M.taken_on_purpose(rec, name) then taken = taken + 1 end end
   local ping = marks.current(rec.id)[1]
   local p = e.position
   for _, v in ipairs({(storage.research_rev or {})[e.force.index] or 0, e.surface.index, math.floor(p.x / 32), math.floor(p.y / 32),
@@ -747,7 +587,7 @@ function M.forget_missing()
   for _, id in ipairs(util.engineer_order()) do
     local d = storage.engineers[id].defense
     if d then
-      d.kit_run, d.kit_idle = nil, nil
+      d.kit_run, d.kit_idle, d.kit_moved = nil, nil, nil
       gone.drop_keys(d.taken)
       local swapped = d.swapped
       if swapped then
