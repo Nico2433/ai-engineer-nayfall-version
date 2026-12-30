@@ -537,7 +537,8 @@ function P.take_steps(rec, item, left, steps, opts)
     for _, src in ipairs(places) do
       if left <= 0 then break end
       add(src)
-      if steps then steps[#steps].from_kit = true end
+      -- (What is needed and no more: the pack isn't filled up out of it.)
+      if steps then steps[#steps].from_kit, steps[#steps].upto = true, nil end
     end
     local last_step = steps and steps[#steps]
     at = last_step and (last_step.from or last_step.x and last_step) or at
@@ -555,14 +556,16 @@ function P.take_steps(rec, item, left, steps, opts)
   local more = {exclude = skipped(opts.exclude), row = cell.again or row, by = opts.by, made_of = opts.made_of, quality = quality}
   for _, src in ipairs(stops) do add(src, more) end
   if kit == "last" and left > 0 then from_kit() end
-  -- (The rest is waited for at its own machines that are making it: a `collect` step, as an order's is.)
+  -- (Then its own machines that are making it are waited at, for what they can bring of it: a `collect` step, as an order's is.)
   if cell.waits and cell.lists ~= false and left > 0 and not opts.most and not quality then
+    local n = 0
     for _, p in ipairs(own_makers(rec, item)) do
-      if making(p.entity, item) or fed_by_drill(p.entity, item) then
-        if steps then steps[#steps + 1] = {action = "collect", item = item, count = left, wait = true} end
-        left, fetched = 0, fetched + left
-        break
-      end
+      n = n + jobs_machines.brings(p.entity, item, left - n)
+      if n >= left then break end
+    end
+    if n > 0 then
+      if steps then steps[#steps + 1] = {action = "collect", item = item, count = n, wait = true, no_kit = opts.by ~= rec.owner or nil} end
+      left, fetched = left - n, fetched + n
     end
   end
   return left, fetched, false, a.why, far > 1 and far or nil, left > 0 and a.no or nil

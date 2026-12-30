@@ -2,7 +2,7 @@
 -- machines joined by pipes, their tank, and the executor that refuses the rest.
 -- Part of goals (facade): this file's functions are installed on the facade table by init(M, shared).
 
-local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local proto = require("scripts.core.proto")
 local block_facts = require("scripts.production.block_facts")
 local kits = require("scripts.production.goal_kit")
@@ -11,7 +11,7 @@ local P = {}
 
 function P.init(M, shared)
   -- How the engineer can build a recipe's machines: "cell" (an assembler or furnace it places and feeds by
-  -- hand), or nil and why not. A furnace picks its recipe from what's put in it, so it can only make
+  -- hand), or nil and why not (every "why" in this file is a reason: words/). A furnace picks its recipe from what's put in it, so it can only make
   -- recipes of one ingredient (steel from iron plates, bricks from stone).
   -- A recipe with fluids is built only in the one shape fluid_line.lua builds: the plan's only recipe, one fluid
   -- in (no item ingredients), pumped from tiles of it, items out, in one assembling machine. "fluid_line" and
@@ -60,16 +60,16 @@ function P.init(M, shared)
   function M.too_many_stages(order, made)
     if #order <= M.MAX_STAGES then return nil end
     for _, name in ipairs(order) do
-      if made[name].fluid then return #order .. " recipe stages (at most " .. M.MAX_STAGES .. " are linked)" end
+      if made[name].fluid then return {code = "stages_over", count = #order, max = M.MAX_STAGES} end
     end
   end
 
   function M.fluid_graph(p)
-    if #p.recipes > M.MAX_STAGES then return nil, #p.recipes .. " recipe stages (at most " .. M.MAX_STAGES .. " are linked)" end
+    if #p.recipes > M.MAX_STAGES then return nil, {code = "stages_over", count = #p.recipes, max = M.MAX_STAGES} end
     local g = {stages = {}, edges = {}, inputs = {}, terminals = {}}
     local makers = {}
     for i, e in ipairs(p.recipes) do
-      if not (e.ins and e.outs) then return nil, "the plan has no typed lists for " .. e.recipe end
+      if not (e.ins and e.outs) then return nil, {code = "plan_no_lists", recipe = e.recipe} end
       g.stages[i] = {index = i, recipe = e.recipe, machine = e.machine, item = e.item}
       for _, o in ipairs(e.outs) do makers[o.kind .. ":" .. o.name] = makers[o.kind .. ":" .. o.name] or i end
     end
@@ -93,17 +93,8 @@ function P.init(M, shared)
     return g
   end
 
-  -- The graph in words: "stage 1 forge (lava, calcite) -fluid molten-> stage 2 casting -> iron-plate (item)".
-  function M.graph_text(g)
-    local parts = {}
-    for _, s in ipairs(g.stages) do parts[#parts + 1] = "stage " .. s.index .. " " .. s.recipe end
-    local links = {}
-    for _, e in ipairs(g.edges) do links[#links + 1] = "stage " .. e.from .. " -" .. e.kind .. " " .. e.name .. "-> stage " .. e.to end
-    local ends = {}
-    for _, t in ipairs(g.terminals) do ends[#ends + 1] = t.name .. " (" .. t.kind .. ", " .. (t.kind == "fluid" and "a tank" or "a chest") .. ")" end
-    return table.concat(parts, ", ") .. (#links > 0 and ("; links: " .. table.concat(links, ", ")) or "") ..
-      (#ends > 0 and ("; ends in " .. table.concat(ends, ", ")) or "")
-  end
+  -- The graph in words (words/).
+  function M.graph_text(g) return words.say({code = "graph", graph = g}) end
 
   -- The tank item an outlet is made of: the vanilla one, else the first by name that places a storage tank.
   local function tank_item()
@@ -119,19 +110,19 @@ function P.init(M, shared)
     if not g then return nil, why end
     local into, from = {}, {}
     for _, e in ipairs(g.edges) do
-      if e.kind ~= "fluid" then return nil, "stage " .. e.from .. " gives stage " .. e.to .. " the item " .. e.name .. " (only fluid links are piped)" end
-      if into[e.to] or from[e.from] then return nil, "a stage feeds or is fed by more than one other (only a single chain is built)" end
+      if e.kind ~= "fluid" then return nil, {code = "stage_item_link", from = e.from, to = e.to, item = e.name} end
+      if into[e.to] or from[e.from] then return nil, {code = "stage_forks"} end
       into[e.to], from[e.from] = e, e
     end
     local first
-    for i = 1, #p.recipes do if not into[i] then if first then return nil, "more than one stage nothing feeds" end first = i end end
-    if not first then return nil, "the stages feed each other in a circle" end
+    for i = 1, #p.recipes do if not into[i] then if first then return nil, {code = "stages_two_roots"} end first = i end end
+    if not first then return nil, {code = "stages_circle"} end
     local order, at = {}, first
     while at do
       order[#order + 1] = {entry = p.recipes[at], link = from[at]}
       at = from[at] and from[at].to or nil
     end
-    if #order ~= #p.recipes then return nil, "the stages aren't one chain" end
+    if #order ~= #p.recipes then return nil, {code = "stages_no_chain"} end
     return order
   end
 
@@ -149,19 +140,19 @@ function P.init(M, shared)
 
   local function graph_build(p, goal)
     local function no(why, code)
-      return nil, "can't build the pumps and pipes " .. p.recipes[1].recipe .. " needs yet: " .. why .. "; building that isn't supported yet", code
+      return nil, {code = "cant_pipe", recipe = p.recipes[1].recipe, because = why}, code
     end
     local n = #p.recipes
-    if n > M.MAX_STAGES then return no(n .. " recipe stages (at most " .. M.MAX_STAGES .. " are linked)") end
+    if n > M.MAX_STAGES then return no({code = "stages_over", count = n, max = M.MAX_STAGES}) end
     -- (What the whole plan can be asked for if one stage can't make its share: the stage's crafts a second that can be had over the ones asked,
     -- the same share of the goal's rate, said rounded down.)
     local function ask(ratio)
-      return "; ask for at most " .. util.rate_text_down(p.rate * math.max(0, math.min(1, ratio)))
+      return p.rate * math.max(0, math.min(1, ratio))
     end
     local makers, consumer = {}, {}
     for i, e in ipairs(p.recipes) do
-      if not (e.ins and e.outs) then return no("the plan has no typed lists for " .. e.recipe) end
-      if e.machine_type ~= "assembling-machine" then return no("only an assembling machine is (the " .. tostring(e.machine) .. " for " .. e.recipe .. ")") end
+      if not (e.ins and e.outs) then return no({code = "plan_no_lists", recipe = e.recipe}) end
+      if e.machine_type ~= "assembling-machine" then return no({code = "only_assembler", machine = e.machine, recipe = e.recipe}) end
       for _, o in ipairs(e.outs) do
         if o.kind == "fluid" then makers[o.name] = makers[o.name] or {}; table.insert(makers[o.name], i) end
       end
@@ -179,17 +170,16 @@ function P.init(M, shared)
         if x.kind == "item" then
           for j, e2 in ipairs(p.recipes) do
             for _, o in ipairs(e2.outs) do
-              if j ~= i and o.kind == "item" and o.name == x.name then return no("stage " .. j .. " gives stage " .. i .. " the item " .. x.name .. " (only fluid links are piped)") end
+              if j ~= i and o.kind == "item" and o.name == x.name then return no({code = "stage_item_link", from = j, to = i, item = x.name}) end
             end
           end
         elseif makers[x.name] then
           local others = others_of(x.name, i)
           if #others == 0 then
-            return nil, "can't build the pumps and pipes " .. e.recipe .. " needs yet: the " .. e.recipe .. " takes its own output " .. x.name ..
-              " and nothing else makes it (a loop of one recipe); building that isn't supported yet", "UNSUPPORTED_LOOP"
+            return nil, {code = "cant_pipe", recipe = e.recipe, because = {code = "own_output", recipe = e.recipe, output = x.name}}, "UNSUPPORTED_LOOP"
           end
           for _, j in ipairs(others) do deps[i][j] = true end
-          if consumer[x.name] and consumer[x.name] ~= i then return no("the " .. x.name .. " is taken by two stages (each net feeds one machine)") end
+          if consumer[x.name] and consumer[x.name] ~= i then return no({code = "fluid_two_takers", fluid = x.name}) end
           consumer[x.name] = i
         end
       end
@@ -205,12 +195,12 @@ function P.init(M, shared)
           if ready then pick = i end
         end
       end
-      if not pick then return no("the stages feed each other in a circle") end
+      if not pick then return no({code = "stages_circle"}) end
       order[#order + 1] = pick
       pos[pick] = #order
     end
     for k = 2, n do
-      if next(deps[order[k]]) == nil then return no("more than one stage nothing feeds") end
+      if next(deps[order[k]]) == nil then return no({code = "stages_two_roots"}) end
     end
     local raw_of = {}
     for _, r in ipairs(p.raw) do if r.fluid then raw_of[r.item] = r end end
@@ -230,11 +220,11 @@ function P.init(M, shared)
         elseif f == p.item and not tank_done then
           -- (The fluid the goal asks for, left over at the end: kept in a tank at the machine's port, like a single machine's.)
           I.tank_fluid, tank_done = f, true
-        else return no("the " .. e.recipe .. " makes " .. f .. " and nothing in the plan takes it (a fluid left over isn't built in a graph)") end
+        else return no({code = "fluid_left_over", recipe = e.recipe, fluid = f}) end
       end
       if I.tank_fluid then
         I.tank = tank_item()
-        if not I.tank then return no("there is no storage tank to keep the " .. I.tank_fluid .. " in") end
+        if not I.tank then return no({code = "no_tank", fluid = I.tank_fluid}) end
       end
       -- The primary input: a root's the fluid pumped from a well (else the first raw); a later stage's the produced input whose first maker is earliest.
       if i == 1 then
@@ -254,7 +244,7 @@ function P.init(M, shared)
           end
         end
       end
-      if not I.primary then return no("the " .. e.recipe .. " has no fluid input to place it by") end
+      if not I.primary then return no({code = "no_fluid_input", recipe = e.recipe}) end
       -- Sizing: crafts a second against one machine at full speed and one inserter.
       I.per_craft = e.crafts and e.crafts > 0 and e.rate / e.crafts or 1
       I.crafts_s = e.rate / 60 / I.per_craft
@@ -265,10 +255,11 @@ function P.init(M, shared)
         local by_inserter = ins_rate and out_items and ins_rate / out_items or nil
         local cap = full and by_inserter and math.min(full, by_inserter) or full or by_inserter
         local most = limit.most
-        return nil, "can't build a graph for " .. util.rate_text(p.rate) .. " of " .. p.item .. ": the " .. tostring(e.machine) .. " stage of " .. e.recipe .. " needs " .. slots ..
-          " machines, over what one row can be" .. (most and I.crafts_s > 0 and ask(most / I.crafts_s) or (cap and I.crafts_s > 0 and ask(cap / I.crafts_s) or "")), "RATE_LIMIT"
+        local ratio = most and I.crafts_s > 0 and most / I.crafts_s or (cap and I.crafts_s > 0 and cap / I.crafts_s) or nil
+        return nil, {code = "graph_row_over", rate = p.rate, item = p.item, machine = e.machine, recipe = e.recipe, slots = slots,
+          ask = ratio and ask(ratio) or nil}, "RATE_LIMIT"
       end
-      if slots > 1 and I.tank_fluid then return no("the " .. e.recipe .. " needs " .. slots .. " machines and keeps its " .. I.tank_fluid .. " in a tank: a tank per machine isn't built") end
+      if slots > 1 and I.tank_fluid then return no({code = "tank_per_machine", recipe = e.recipe, slots = slots, fluid = I.tank_fluid}) end
       I.slots, I.first = slots, total + 1
       total = total + slots
       e.count = slots
@@ -276,8 +267,7 @@ function P.init(M, shared)
     end
     if total > MAX_UNITS then
       -- (The most the machines allow: the stages' machine counts scaled down together.)
-      return nil, "can't build a graph for " .. util.rate_text(p.rate) .. " of " .. p.item .. ": it needs " .. total .. " machines (at most " .. MAX_UNITS .. " are built in a graph)" ..
-        ask(MAX_UNITS / total), "RATE_LIMIT"
+      return nil, {code = "graph_too_many", rate = p.rate, item = p.item, total = total, max = MAX_UNITS, ask = ask(MAX_UNITS / total)}, "RATE_LIMIT"
     end
     -- The machines making a fluid (units), in order, not those of stage position `i`.
     local function makers_of(f, i)
@@ -297,7 +287,7 @@ function P.init(M, shared)
       for _, it in ipairs(e.items_list or {}) do
         local proven
         for _, r in ipairs(p.raw) do if not r.fluid and r.item == it.name and r.supplied then proven = true end end
-        if not proven then return no("no proven supply of " .. it.name .. " (an output chest of another goal, or what the base supplies) to feed it") end
+        if not proven then return no({code = "no_proven_supply", item = it.name}) end
         items[#items + 1] = {item = it.name, amount = it.amount}
       end
       local proto = e.machine and prototypes and prototypes.entity[e.machine]
@@ -318,14 +308,14 @@ function P.init(M, shared)
             elseif f == I.primary then
               shape.branch_of = I.first -- (fed from the net the stage's first machine is on)
             else
-              return no("the " .. e.recipe .. " needs " .. I.slots .. " machines and takes the " .. f .. " from a machine too: a second produced input of a row isn't built")
+              return no({code = "row_second_input", recipe = e.recipe, slots = I.slots, fluid = f})
             end
           else
             local raw = raw_of[f]
             local src = raw and raw.source
-            if not raw then return no("no source for the " .. f .. " the " .. e.recipe .. " takes") end
+            if not raw then return no({code = "no_fluid_source", fluid = f, recipe = e.recipe}) end
             if src and src.kind == "mine" and src.miner then
-              if f ~= I.primary or i ~= 1 then return no(f .. " from a well is only the first machine's primary input") end
+              if f ~= I.primary or i ~= 1 then return no({code = "well_first_only", fluid = f}) end
               if r == 1 then
                 local mp = prototypes.entity[src.miner]
                 shape.pump_entity = src.miner
@@ -341,8 +331,8 @@ function P.init(M, shared)
               if pump then okp, speed = pcall(function() return pump.get_pumping_speed("normal") end) end
               local need = amount * ((f == I.primary and i == 1) and I.crafts_s or unit_crafts)
               if okp and speed and need > speed * 60 + 1e-9 then
-                return nil, "can't build a graph for " .. util.rate_text(p.rate) .. " of " .. p.item .. ": the " .. src.pump_entity .. " for the " .. f .. " of " .. e.recipe ..
-                  " pumps " .. speed * 60 .. " a second and it takes " .. math.floor(need * 100) / 100 .. ask(speed * 60 / need), "RATE_LIMIT"
+                return nil, {code = "graph_pump_short", rate = p.rate, item = p.item, pump = src.pump_entity, fluid = f, recipe = e.recipe,
+                  pumps = speed * 60, takes = math.floor(need * 100) / 100, ask = ask(speed * 60 / need)}, "RATE_LIMIT"
               end
               if f == I.primary and i == 1 then
                 if r == 1 then shape.pump_entity, shape.pump_item = src.pump_entity, src.pump_item else shape.branch_of = I.first end
@@ -350,7 +340,7 @@ function P.init(M, shared)
                 nets[#nets + 1] = {kind = "pump", stage = u, sid = order[i], fluid = f, pump_item = src.pump_item, pump_entity = src.pump_entity}
               end
             else
-              return no(f .. " from anything but a pump on its tiles or a pumpjack on a well isn't")
+              return no({code = "fluid_not_pumped", fluid = f})
             end
           end
         end
@@ -368,7 +358,7 @@ function P.init(M, shared)
     head.stages = total > 1 and {table.unpack(stages, 2)} or nil -- (one machine with nets has no stages)
     head.nets = #ordered > 0 and ordered or nil
     head.units, head.ask_rate = total, p.rate
-    if not head.pump_entity then return no("the first machine has no source for its " .. head.fluid) end
+    if not head.pump_entity then return no({code = "head_no_source", fluid = head.fluid}) end
     return "fluid_line", head, nil, order[1]
   end
 
@@ -391,7 +381,7 @@ function P.init(M, shared)
   end
 
   local function cant_pipe(entry, why)
-    return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
+    return nil, {code = "cant_pipe", recipe = entry.recipe, because = why}
   end
 
   local function fluid_shape(entry, p, goal)
@@ -407,11 +397,11 @@ function P.init(M, shared)
         for _, x in ipairs(e.outs or {}) do if x.kind == "fluid" then nout = nout + 1 end end
         if nin > 1 or nout > 1 then multi = true end
       end
-      if multi or (not order and why and why:find("more than one other", 1, true)) then
+      if multi or (not order and why and why.code == "stage_forks") then
         return graph_shape(entry, p, goal)
       end
       if not order then
-        return no("its fluids come from other recipes or it's one of several (" .. #p.recipes .. " recipes: " .. (g and M.graph_text(g) or gwhy) .. "; " .. why .. ")")
+        return no({code = "not_a_chain", count = #p.recipes, graph = g, no_graph = gwhy, because = why})
       end
       -- (The chain is built from its first machine: the others are stages of the same line, kept on the first's shape.)
       if order[1].entry ~= entry then return "fluid_stage" end
@@ -437,7 +427,7 @@ function P.init(M, shared)
   fluid_stage = function(entry, p, goal, chain)
     local function no(why) return cant_pipe(entry, why) end
     local fin = entry.fluid_in or {}
-    if #fin ~= 1 then return no("only one fluid going in is (a second fluid needs a net of its own to its port)") end
+    if #fin ~= 1 then return no({code = "one_fluid_in"}) end
     -- Items going in, with the fluid (concrete: water, iron ore, stone bricks): each only with a proven supply, a raw the plan
     -- has as supplied (the base's, or another goal's output chest: M.suppliers, found before the plan is made). What the
     -- engineer happens to hold proves a craft, not a supply, and an item another recipe would make is not a supply either.
@@ -447,7 +437,7 @@ function P.init(M, shared)
       for _, r in ipairs(p.raw) do
         if not r.fluid and r.item == it.name and r.supplied then proven = true end
       end
-      if not proven then return no("no proven supply of " .. it.name .. " (an output chest of another goal, or what the base supplies) to feed it") end
+      if not proven then return no({code = "no_proven_supply", item = it.name}) end
       items[#items + 1] = {item = it.name, amount = it.amount}
     end
     -- A fluid coming out: one, kept in a tank of its own at the machine's port (a fluid product has no chest); items it also makes
@@ -456,15 +446,15 @@ function P.init(M, shared)
     for _, o in ipairs(entry.outs or {}) do
       if o.kind == "fluid" then out_fluids[#out_fluids + 1] = o end
     end
-    if #out_fluids > 1 then return no("more than one fluid coming out is (each needs a tank of its own at its port)") end
-    if chain.link_to and not (#out_fluids == 1 and out_fluids[1].name == chain.link_to) then return no("it makes more than the " .. chain.link_to .. " piped on") end
-    if chain.link_from and fin[1] ~= chain.link_from then return no("it takes more than the " .. chain.link_from .. " piped in") end
+    if #out_fluids > 1 then return no({code = "one_fluid_out"}) end
+    if chain.link_to and not (#out_fluids == 1 and out_fluids[1].name == chain.link_to) then return no({code = "makes_more_than_piped", fluid = chain.link_to}) end
+    if chain.link_from and fin[1] ~= chain.link_from then return no({code = "takes_more_than_piped", fluid = chain.link_from}) end
     local tank
     if #out_fluids == 1 and not chain.link_to then
       tank = tank_item()
-      if not tank then return no("there is no storage tank to keep the " .. out_fluids[1].name .. " in") end
+      if not tank then return no({code = "no_tank", fluid = out_fluids[1].name}) end
     end
-    if entry.machine_type ~= "assembling-machine" then return no("only an assembling machine is") end
+    if entry.machine_type ~= "assembling-machine" then return no({code = "only_assembler"}) end
     local src
     for _, r in ipairs(chain.link_from and {} or p.raw) do
       if r.fluid and r.item == fin[1] then src = r.source end
@@ -478,7 +468,7 @@ function P.init(M, shared)
       field = {resource = src.entity}
       src = {pump_item = (prototypes.entity[src.miner].items_to_place_this or {})[1] and prototypes.entity[src.miner].items_to_place_this[1].name or src.miner, pump_entity = src.miner, kind = "pump"}
     end
-    if not (src and (src.kind == "pump" or src.kind == "link")) then return no(fin[1] .. " from anything but a pump on its tiles or a pumpjack on a well isn't") end
+    if not (src and (src.kind == "pump" or src.kind == "link")) then return no({code = "fluid_not_pumped", fluid = fin[1]}) end
     -- A row of machines: as many as the rate takes, and more when one output inserter can't unload a machine's whole output (every
     -- item a craft makes, byproducts too); sized to the pump, the machine and the inserter before anything is built. The pump is
     -- asked of every line, one machine or many. RATE_LIMIT says the most that can be asked: the smaller of the pump's and the row's.
@@ -499,26 +489,23 @@ function P.init(M, shared)
     -- A line fed from a well is one machine on one pumpjack: a row's branches would each look for a well of their own (a row shares a
     -- header of one pump), so more machines than one are refused before anything is built.
     if field and slots > 1 then
-      return nil, "can't build a row of " .. slots .. " " .. entry.machine .. "s fed from " .. field.resource .. " wells for " .. util.rate_text(entry.rate) .. " of " .. entry.item ..
-        ": a pumpjack feeds one machine, and a row on a header of several pumpjacks isn't built yet; ask for the rate one " .. entry.machine .. " makes", "RATE_LIMIT"
+      return nil, {code = "row_from_wells", slots = slots, machine = entry.machine, resource = field.resource, rate = entry.rate, item = entry.item}, "RATE_LIMIT"
     end
     if limit then
-      local why = {}
+      local short = {code = "row_over", slots = slots, rate = entry.rate, item = entry.item, ask = limit.most * per_craft * 60}
       if limit.pump and src.pump_entity then
-        why[#why + 1] = "its " .. src.pump_entity .. " pumps " .. speed * 60 .. " " .. fin[1] .. " a second, enough for " ..
-          util.rate_text_down(limit.pump * per_craft * 60)
+        short.pump, short.pumps, short.fluid, short.enough = src.pump_entity, speed * 60, fin[1], limit.pump * per_craft * 60
       end
       if limit.row then
-        why[#why + 1] = "a row is at most " .. MAX_ROW .. " machines (" .. slots .. " are needed" ..
-          (limit.inserter and (", one inserter unloading " .. math.floor(limit.inserter * out_items * 100) / 100 .. " items a second of the " ..
-            math.floor(out_items * 100) / 100 .. " each craft makes") or "") .. ")"
+        short.row = MAX_ROW
+        if limit.inserter then
+          short.unloads, short.each = math.floor(limit.inserter * out_items * 100) / 100, math.floor(out_items * 100) / 100
+        end
       end
-      return nil, "can't build " .. (slots > 1 and "a row" or "a line") .. " for " .. util.rate_text(entry.rate) .. " of " .. entry.item .. ": " .. table.concat(why, ", and ") ..
-        "; ask for at most " .. util.rate_text_down(limit.most * per_craft * 60), "RATE_LIMIT"
+      return nil, short, "RATE_LIMIT"
     end
     if (chain.link_to or chain.link_from) and slots > 1 then
-      return nil, "can't build a chain for " .. util.rate_text(entry.rate) .. " of " .. entry.item .. ": the " .. entry.machine .. " stage needs " .. slots ..
-        " machines and a stage of several machines isn't built in a chain yet", "RATE_LIMIT"
+      return nil, {code = "chain_of_rows", rate = entry.rate, item = entry.item, machine = entry.machine, slots = slots}, "RATE_LIMIT"
     end
     entry.count = slots
     local proto = entry.machine and prototypes and prototypes.entity[entry.machine]
@@ -544,10 +531,10 @@ function P.init(M, shared)
     if entry.supply then return "cell" end
     if entry.fluid then return fluid_shape(entry, p, goal) end
     if entry.machine_type == "furnace" and entry.ingredients ~= 1 then
-      return nil, "can't feed a " .. entry.machine .. " the " .. entry.ingredients .. " ingredients of " .. entry.recipe
+      return nil, {code = "furnace_one_ingredient", machine = entry.machine, count = entry.ingredients, recipe = entry.recipe}
     end
     if entry.machine_type ~= "assembling-machine" and entry.machine_type ~= "furnace" then
-      return nil, "can't build " .. (entry.machine or entry.category) .. "s for " .. entry.item .. " yet"
+      return nil, {code = "machine_not_built", machine = entry.machine or entry.category, item = entry.item}
     end
     return "cell"
   end
@@ -558,7 +545,7 @@ function P.init(M, shared)
     local out = {}
     for _, e in ipairs(p.recipes) do
       local how, why, code = executor(e, p)
-      if not how then out[#out + 1] = {recipe = e.recipe, code = code or "UNKNOWN_CAPABILITY", text = "the engineer " .. why} end
+      if not how then out[#out + 1] = {recipe = e.recipe, code = code or "UNKNOWN_CAPABILITY", text = "the engineer " .. words.say(why)} end
     end
     return out
   end

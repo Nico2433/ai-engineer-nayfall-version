@@ -310,7 +310,7 @@ pub(super) async fn lines(c: &Ctx<'_>) -> R<()> {
     let too_deep = c
         .modlua(concat!(
             "local G = mod('goals') local p = {recipes = {}} ",
-            "for i = 1, 5 do p.recipes[i] = {recipe = \"r\" .. i, ins = {}, outs = {}} end local g, why = G.fluid_graph(p) rcon.print(helpers.table_to_json({g = g ~= nil, why = why}))",
+            "for i = 1, 5 do p.recipes[i] = {recipe = \"r\" .. i, ins = {}, outs = {}} end local g, why = G.fluid_graph(p) rcon.print(helpers.table_to_json({g = g ~= nil, why = why and mod('words.init').say(why)}))",
         ))
         .await?;
     let too_deep: Value = serde_json::from_str(too_deep.trim().lines().last().unwrap_or(""))

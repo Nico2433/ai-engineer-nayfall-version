@@ -20,7 +20,7 @@ fn supply(file: &str) -> bool {
 /// The moves and takes, seen in a line.
 pub(crate) fn moves() -> &'static regex::Regex {
     crate::js_regex!(
-        r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity|clear_items_inside)\b|\.(remove|mine) ?\(?\{|\b(mining_state) ?= ?\{ ?mining ?= ?true|\.(clear)\(\)|\.(take) ?\(?\{equipment|(?:ipairs\(|return |[=,] ?)[\w.]+\.(set_recipe)\("
+        r"\b(move_from|move_items|move_stack|move_off_line|transfer_stack|transfer_from_stack|swap_stack|remove_item|mine_entity|clear_items_inside)\b|\.(remove|mine) ?\(?\{|\b(mining_state) ?= ?\{ ?mining ?= ?true|\bengineer\.(mine)\([\w.]+,|\.(clear)\(\)|\.(take) ?\(?\{equipment|(?:ipairs\(|return |[=,] ?)[\w.]+\.(set_recipe)\("
     )
 }
 
@@ -147,12 +147,14 @@ mod tests {
             "local got = grid.take{equipment = q}",
             "for _, left in ipairs(machine.set_recipe(want) or {}) do",
             "e.mining_state = {mining = true, position = p}",
+            "engineer.mine(e, job.target)",
         ] {
             assert_eq!(told("job/x", other, "").len(), 1, "{other}");
         }
         for none in [
             "-- util.move_items(a, b)",
             "e.mining_state = {mining = false}",
+            "engineer.mine(e)",
             "table.remove(list, 1)",
             "ghost.set_recipe(t.recipe)",
             "util.take(5)",

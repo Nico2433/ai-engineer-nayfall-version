@@ -393,14 +393,14 @@ function P.init(M, shared)
     local out = {}
     for _, g in ipairs(jumps or {}) do
       local ka, kb = key(g.a.x, g.a.y), key(g.b.x, g.b.y)
-      if tiles[ka] or tiles[kb] then return nil, "an end on a tile of the route or of another pair (" .. (tiles[ka] and ka or kb) .. ")", g.jk end
+      if tiles[ka] or tiles[kb] then return nil, {code = "pair_end_taken", tile = tiles[ka] and ka or kb}, g.jk end
       tiles[ka], tiles[kb] = true, true
       local horizontal = g.v == 1 or g.v == 3
       local lo, hi = math.min(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y), math.max(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y)
       local line = math.floor(horizontal and g.a.y or g.a.x)
       local axis = horizontal and "x" or "y"
       for _, other in ipairs(out) do
-        if other.axis == axis and other.line == line and other.hi >= lo and other.lo <= hi then return nil, "two lanes overlapping on line " .. line, g.jk end
+        if other.axis == axis and other.line == line and other.hi >= lo and other.lo <= hi then return nil, {code = "pair_lanes_overlap", line = line}, g.jk end
       end
       out[#out + 1] = {a = g.a, b = g.b, dir_a = ground_dir(u, (g.v + 2) % 4), dir_b = ground_dir(u, g.v), axis = axis, line = line,
         lo = math.floor(lo), hi = math.floor(hi), cat = u.cat, cats = u.cats}

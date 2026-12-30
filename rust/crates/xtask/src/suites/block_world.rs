@@ -154,7 +154,7 @@ pub async fn shaped_at(
         server,
         &format!(
             "{} {}local block, why, draft if spec then local prof = helpers.create_profiler() block, why, draft = Sh.plan(spec) prof.stop() storage.prof = prof else why = unfit end \
-             storage.block = block rcon.print(helpers.table_to_json(block or {{why = why, draft = draft}}))",
+             storage.block = block rcon.print(helpers.table_to_json(block or {{why = why and mod('words.init').say(why), draft = draft}}))",
             spec_lua(goal, bus, can),
             asked(rate)
         ),

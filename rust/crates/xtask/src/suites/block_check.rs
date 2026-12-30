@@ -139,7 +139,7 @@ pub async fn run() -> R<()> {
             // (The card machine runs full, so the last pack machine stocks up only slowly: 0.96, the owner's 1.21 of 1.25.)
             check!(T, measured >= planned * 0.96, "red built gives {measured:.2}/s of {planned:.2} planned");
             // Krastorio 2 alone has no circuit without wood: green from two lines of plates is refused, naming it.
-            let green = modj(server, &format!("{} rcon.print(helpers.table_to_json({{why = unfit}}))", spec_lua("logistic-science-pack", &bus, can))).await?;
+            let green = modj(server, &format!("{} rcon.print(helpers.table_to_json({{why = unfit and mod('words.init').say(unfit)}}))", spec_lua("logistic-science-pack", &bus, can))).await?;
             println!("green on Krastorio 2 alone: {green}");
             check!(T, green["why"].as_str().is_some_and(|x| x.contains("takes wood")), "green needs wood here: {green}");
 

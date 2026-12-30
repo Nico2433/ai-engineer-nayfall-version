@@ -367,6 +367,7 @@ end
 -- `ammo` in it, or with the best ammo there is for it. Resistances and research are counted as the game applies them, and a shot is
 -- worth no more than what it hits has left (a rocket on a small biter). Who has the ammo, and how much, is the caller's to weigh.
 -- 0: nothing goes into it. This is the question of one tough target, on which all of a shot lands: a crowd is crowd_value's.
+M.NOTHING = 0.01 -- damage a second: the least gun_value counts on one enemy, so a gun that can't hurt it at all reads this
 function M.gun_value(force, gun, enemies, ammo)
   local ap = attack_of(prototypes.item[gun])
   if not ap then return 0 end
@@ -375,9 +376,11 @@ function M.gun_value(force, gun, enemies, ammo)
     if not (enemies and #enemies > 0) then return threat.per_shot(info, {}, st.mult) * st.rate + threat.over_time(info, {}, st.mult) end
     local hp, time = 0, 0
     for _, en in ipairs(enemies) do
-      local dps = math.min(threat.per_shot(info, en.resist, st.mult), en.health) * st.rate + threat.over_time(info, en.resist, st.mult)
+      -- (`at`: its distance, when known: a shell's pellets spread and only those that land there count.)
+      local per = threat.per_shot(info, en.resist, st.mult) * (en.at and threat.landed(info, en.at) or 1)
+      local dps = math.min(per, en.health) * st.rate + threat.over_time(info, en.resist, st.mult)
       local w = en.weight * en.health
-      hp, time = hp + w, time + w / math.max(dps, 0.01)
+      hp, time = hp + w, time + w / math.max(dps, M.NOTHING)
     end
     return hp / math.max(time, 1e-9)
   end

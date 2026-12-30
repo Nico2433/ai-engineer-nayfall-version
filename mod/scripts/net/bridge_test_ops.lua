@@ -1,4 +1,5 @@
 -- Test-only ops (test_*): refused unless the world is a test world; the fake players and engineers the suites drive.
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
 require("scripts.ui.gui")
@@ -127,7 +128,7 @@ ops.test_plan = function(req)
   p.graph_shape = goals.graph_summary(p)
   -- (The recipe stages and their typed links, as goals.fluid_graph reads the plan.)
   local graph, why = goals.fluid_graph(p)
-  p.graph, p.graph_text, p.graph_why = graph, graph and goals.graph_text(graph) or nil, why
+  p.graph, p.graph_text, p.graph_why = graph, graph and goals.graph_text(graph) or nil, why and words.say(why)
   return {plan = p}
 end
 

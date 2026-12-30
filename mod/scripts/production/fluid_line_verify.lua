@@ -248,7 +248,7 @@ function P.init(M, shared)
   -- nothing the owner removed (F.removed, either end of a pair), no other entity of its name standing there, an
   -- underground end not while a compatible endpoint of someone else is on its line, a surface pipe not beside a fluid
   -- entity that isn't the line's own bound part (it would join another network). Said again right before the engineer
-  -- creates the entity (jobs' place guard), as well as when the places are made. Second result: why not. The entities
+  -- creates the entity (jobs' place guard), as well as when the places are made. Second result: why not (a reason). The entities
   -- beside a pipe are listed and each asked whether it is ours: another network's pipe has our pipe's name, so no name filter,
   -- limit or invert can say "foreign" by itself.
   function M.safe_part(surface, force, b, kind, name, p, gi, slot)
@@ -260,37 +260,37 @@ function P.init(M, shared)
     local k = M.part_key(name, p)
     local present, foreign = find(surface, name, p, force, F)
     if present then return true end
-    if F.removed and F.removed[k] then return false, "the owner removed it" end
-    if foreign then return false, "another " .. name .. " that isn't the line's stands there" end
+    if F.removed and F.removed[k] then return false, {code = "part_removed"} end
+    if foreign then return false, {code = "other_part_there", name = name} end
     -- A pipe and a pipe-to-ground replace each other when one is put on the other (fast replace): whatever fluid entity stands at the
     -- spot, of another name, is never destroyed by putting this part there.
     if kind == "pipe" or kind == "ground" then
       -- (The part's own box, a little under a tile: an offshore pump beside the tile has a box wider than its tile that a half-tile area would touch.)
       for _, ent in ipairs(surface.find_entities_filtered{area = geometry.box_around(p, 0.3), type = FLUID_TYPES}) do
-        return false, "a " .. ent.name .. " that isn't this part stands at its spot at " .. serpent.line(util.pos(ent.position))
+        return false, {code = "spot_taken", name = ent.name, at = util.pos(ent.position)}
       end
     end
     if kind == "ground" then
       local g = F.grounds and F.grounds[gi]
-      if not g then return false, "its pair is gone from the plan" end
+      if not g then return false, {code = "pair_gone"} end
       if F.removed and (F.removed[M.part_key(F.ground.entity, g.a)] or F.removed[M.part_key(F.ground.entity, g.b)]) then
-        return false, "the owner removed its mate"
+        return false, {code = "mate_removed"}
       end
       local other = lane_foreign(surface, F, g, all)
-      if other then return false, "a " .. other.name .. " of someone else stands in its lane at " .. serpent.line(util.pos(other.position)) end
+      if other then return false, {code = "lane_taken", name = other.name, at = util.pos(other.position)} end
       -- (Its mate: the one standing there must be the line's own, bound by unit number: a pair put back never pairs with another.)
       local mate = (math.abs(p.x - g.a.x) < 0.6 and math.abs(p.y - g.a.y) < 0.6) and g.b or g.a
       local present_mate, foreign_mate = find(surface, F.ground.entity, mate, force, F)
-      if foreign_mate and not present_mate then return false, "its mate's spot holds a " .. F.ground.entity .. " that isn't the line's" end
+      if foreign_mate and not present_mate then return false, {code = "mate_spot_taken", name = F.ground.entity} end
       -- (Its surface side: the normal connection opens onto a tile; a fluid entity of another network there joins the end at once.)
       local is_a = math.abs(p.x - g.a.x) < 0.6 and math.abs(p.y - g.a.y) < 0.6
       local bad = foreign_at_ports(surface, root, F.ground.entity, p, is_a and g.dir_a or g.dir_b)
-      if bad then return false, "a " .. bad.name .. " of another network stands at its surface connection at " .. serpent.line(util.pos(bad.position)) end
+      if bad then return false, {code = "surface_joins_other", name = bad.name, at = util.pos(bad.position)} end
     elseif kind == "pipe" then
       for _, ent in ipairs(M.fluid_beside(surface, p)) do
         local mine = false
         for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, kits.of(sb), ent) then mine = true end end
-        if not mine then return false, "a " .. ent.name .. " of another network stands beside it at " .. serpent.line(util.pos(ent.position)) end
+        if not mine then return false, {code = "beside_other_network", name = ent.name, at = util.pos(ent.position)} end
       end
     else
       -- A machine or the pump put back: the tiles its live connections open onto (every box) hold no fluid entity of another network
@@ -302,7 +302,7 @@ function P.init(M, shared)
       elseif F.outlet and name == F.outlet.entity and near(F.outlet.position) then dir = F.outlet.direction end
       if dir then
         local bad = foreign_at_ports(surface, root, name, p, dir)
-        if bad then return false, "a " .. bad.name .. " of another network stands at its connection at " .. serpent.line(util.pos(bad.position)) end
+        if bad then return false, {code = "connection_joins_other", name = bad.name, at = util.pos(bad.position)} end
       end
     end
     return true
