@@ -31,7 +31,7 @@ const WAYS: [(&str, &str, &str); 5] = [
         "local parts, e = mod('parts'), rec.entity \
          local at_ = e.surface.find_non_colliding_position('assembling-machine-1', e.position, 30, 1) \
          local m = assert(e.surface.create_entity{name = 'assembling-machine-1', position = at_, force = e.force}) \
-         parts.bind(rec.id, goal, m) parts.taken(m.unit_number) m.destroy()",
+         parts.bind(rec.id, goal, m) parts.taken(m.unit_number) m.destroy() goals.parts_watch()",
     ),
     // (Last: nothing takes it up again. A goal replaced by one at another rate is cancelled the same way.)
     (
