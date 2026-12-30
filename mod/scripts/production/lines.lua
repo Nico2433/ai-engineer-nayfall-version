@@ -276,7 +276,8 @@ function M.plan(force, surface, center, entry, rate, fuel, inserter)
   end
   local drill, fits = burner_drill(ctx, force, resource.resource_category)
   if not drill then
-    return nil, {code = fits and "line_no_burner_drill" or "line_drill_unfit", resource = resource.name}
+    if fits then return nil, {code = "line_no_burner_drill", resource = resource.name} end
+    return nil, {code = "line_drill_unfit", resource = resource.name}
   end
   -- What one unit makes a minute: the drill's ore, limited by what the furnace can smelt.
   local props = resource.mineable_properties
