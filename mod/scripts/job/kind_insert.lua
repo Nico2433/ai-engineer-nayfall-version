@@ -391,7 +391,7 @@ function M.insert_tick(rec, job)
       note = (note and (note .. ". ") or "") .. "It has no fuel, so it won't run: " .. M.fuel_note(rec, job.target, "too")
     else
       -- Small models set a timer to come back for the plates; take with a count already waits.
-      local made = smelter.is(job.target) and smelts_into(e.force, job.item)
+      local made = smelter.is(job.target) and smelts_into(e.force, job.item, job.target)
       if made then
         note = (note and (note .. ". ") or "") .. "It smelts it into " .. made .. ": call take(" .. made ..
           ", count) now; it waits for the machine"

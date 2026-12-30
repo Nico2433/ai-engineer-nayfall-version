@@ -24,6 +24,7 @@ mod parts;
 mod place;
 mod poles;
 mod robot_rebuild;
+mod smelting;
 mod spots;
 mod state;
 mod tiers;
@@ -53,6 +54,19 @@ pub async fn run() -> R<()> {
     };
     let _ = ONLY.set(select("ONLY", CASES)?);
     with_server("audit", options, body).await?;
+    // An ore with two smelting recipes and a furnace set by recipe are only there with a mod.
+    if smelting::MODDED.iter().filter(|name| wanted(name)).count() > 0 {
+        let options = StartOptions {
+            space_age,
+            fixture_mods: vec![smelting::fixture()],
+            ..StartOptions::port(ports::AUDIT)
+        };
+        with_server("audit", options, async |server: &Server| {
+            ready(server).await?;
+            smelting::modded(server).await
+        })
+        .await?;
+    }
     // (Every one asked, so that each counts as run.)
     if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
         return Ok(());

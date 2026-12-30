@@ -6,6 +6,7 @@ local status = require("scripts.core.status")
 local inventory = require("scripts.core.inventory")
 local sorted = require("scripts.core.sorted")
 local staged = require("scripts.core.staged")
+local handcraft = require("scripts.core.handcraft")
 local M = {}
 
 M.CATEGORY = "smelting"
@@ -83,17 +84,34 @@ function M.by_input(item)
   return by_input[item] or {}
 end
 
--- What `proto` smelts `item` alone into, of the recipes `force` has: the one named as what it makes first (iron-plate), else by name. nil: none.
+-- The recipe `proto` smelts `item` alone by (nil `proto`: any furnace), of those `force` has: the one named as what it makes first
+-- (iron-plate), else by name. nil: none.
 function M.recipe_for(force, proto, item)
   local best, best_own
-  for name, r in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = item}}}}) do
+  local found = proto and prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = item}}}}
+  if not found then
+    found = {}
+    for _, name in ipairs(M.by_input(item)) do found[name] = prototypes.recipe[name] end
+  end
+  for name, r in pairs(found) do
     local mine = force.recipes[name]
-    if mine and mine.enabled and not r.hidden and #r.ingredients == 1 and proto_of.crafted_by(r, proto.crafting_categories) then
+    if mine and mine.enabled and not r.hidden and #r.ingredients == 1 and proto_of.crafted_by(r, proto and proto.crafting_categories or SMELTS) then
       local own = r.main_product ~= nil and r.main_product.name == name
       if not best or (own and not best_own) or (own == best_own and name < best) then best, best_own = name, own end
     end
   end
   return best
+end
+
+-- What a furnace fed `item` makes of it: by the recipe `machine` is set to, if that uses it, else by the one it would be given
+-- (M.recipe_for). nil `machine`: any furnace of `force`. nil: nothing.
+function M.made_from(force, item, machine)
+  local current = machine and machine.get_recipe()
+  for _, i in ipairs(current and current.ingredients or {}) do
+    if i.name == item then return handcraft.product(current.prototype) end
+  end
+  local name = M.recipe_for(force, machine and machine.prototype, item)
+  return name and handcraft.product(prototypes.recipe[name])
 end
 
 -- Whether `machine` still has work in it. A plain furnace or recycler with a recipe set is mid-craft, also one that starved of
@@ -256,13 +274,15 @@ function M.answer(rec, machine, item, recipe)
     return "nothing it can make now uses " .. item .. " alone"
   end
   local e = rec.entity
-  for _, left in ipairs(machine.set_recipe(want) or {}) do
+  local has, removed = proto_of.set_recipe(machine, want)
+  for _, left in ipairs(removed or {}) do
     local took = e.insert(left)
     if took < left.count then
       left.count = left.count - took
       e.surface.spill_item_stack{position = e.position, stack = left, force = e.force}
     end
   end
+  if not has then return "can't be set to " .. want end
   return nil
 end
 
@@ -280,8 +300,7 @@ function M.fed_with(machine, item)
   local current = machine.get_recipe()
   for _, i in ipairs(current and current.ingredients or {}) do if i.name == item then return current.name end end
   local want = M.recipe_for(machine.force, machine.prototype, item)
-  if want then machine.set_recipe(want) end
-  return want
+  return want and proto_of.set_recipe(machine, want) and want or nil
 end
 
 return M

@@ -115,6 +115,7 @@ Date: 26. 12. 2026
     - Turrets it can't load are reported once, not every five minutes.
     - A guard turret put up again where a better-quality one was lost takes a better one, if the engineer holds it.
     - Putting gear away is reported as that, not as turrets loaded.
+    - With a mod that gives an ore two smelting recipes, a furnace is now counted as making what it is really set to.
     - A mining outpost short of power or fuel is no longer paused in your name for a drill you took out.
     - Bitten, it runs to its turrets without slowing down to shoot, and stands behind them.
     - With "Take from the force's production" on, it no longer says your chests lack something before it has looked through them.
