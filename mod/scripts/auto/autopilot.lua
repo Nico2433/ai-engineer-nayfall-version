@@ -374,11 +374,9 @@ function M.finished(rec, job, ok, result)
   end
   if danger then
     s.status = job.describe .. ": left for now, " .. tostring(result)
-    -- (A goal's waits and says why, the others go on; a step of the build order's own holds all of it a while.)
+    -- (A goal's is that goal's alone, the others go on; a step of the build order's own holds all of it a while.)
     local goal = info.goal_id and goals.get(rec.id, info.goal_id)
-    if goal then
-      goals.note_waiting(rec, goal, nil, tostring(result))
-      if goal.waiting then goal.waiting.till = game.tick + 600 end
+    if goal then failed.left(goals, rec, s.fails, goal, job, tostring(result))
     elseif info.goal then s.pause_until = game.tick + 600 end
     return
   end
@@ -419,6 +417,7 @@ function M.finished(rec, job, ok, result)
     if goal then over, n = failed.trip(goal, job, ok) end
     if ok then
       s.streak, s.fails[key] = 0, nil
+      if goal then goal.left_since = nil end
       if info.label ~= "feeding" and not info.partial then tell(rec, "Built the " .. info.label .. ".") end
       return
     end

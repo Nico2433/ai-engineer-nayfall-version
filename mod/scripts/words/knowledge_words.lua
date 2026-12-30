@@ -2,6 +2,9 @@
 return {
   -- Why a walk judged on the way turns back (calm.turns).
   turned_hostiles = function() return "Turned back: hostile units came near" end,
+  -- (Not asked for: refused or turned before, calm.rested.)
+  left_stands = function(r) return r.spot .. " is left alone: the worm, turret or nest at " .. r.by .. " that kept me from it still stands" end,
+  left_rests = function(r) return r.spot .. " is left alone for a while: I was turned from there" end,
   turned_bare = function(r)
     return "Turned back: I'm unarmed, " .. r.name .. " are faster than me and my loaded turrets only get farther this way"
   end,

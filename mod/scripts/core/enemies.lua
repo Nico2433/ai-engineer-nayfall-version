@@ -305,6 +305,10 @@ function M.left_out(rec, x, y)
   return false
 end
 
+-- Whether a worm, turret or nest still stands at `position`: for what is left till it's gone.
+local STANDS = {"turret", "ammo-turret", "electric-turret", "fluid-turret", "unit-spawner"}
+function M.stands_at(surface, force, position) return M.any_near(surface, force, position, 1, STANDS) end
+
 -- The hostile entities of `types` within `radius` of `position`.
 function M.near(surface, force, position, radius, types)
   -- (Nothing of these types there at all, the usual answer: given before the forces are gone through, which costs more than looking.)

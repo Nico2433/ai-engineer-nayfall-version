@@ -447,6 +447,7 @@
   },
   "autopilot_failed": {
     "last": "function",
+    "left": "function",
     "over": "function",
     "trip": "function"
   },
@@ -1130,6 +1131,7 @@
     "short_of": "function",
     "sight": "function",
     "stand": "number",
+    "stays": "function",
     "stuck": "number",
     "take": "number",
     "turn_back": "number",
@@ -2038,6 +2040,7 @@
     "somebody": "function",
     "spared": "function",
     "spawned": "function",
+    "stands_at": "function",
     "walk_counts": "function"
   },
   "engineer": {
@@ -2479,6 +2482,7 @@
     "recycler_route_gone": "function",
     "resume_to_retry": "function",
     "side_means_nothing": "function",
+    "stands_holds": "function",
     "surface_gone": "function",
     "taps_cant_get": "function",
     "taps_dont_go_in": "function",
@@ -3642,6 +3646,8 @@
     "warm": "function"
   },
   "knowledge_words": {
+    "left_rests": "function",
+    "left_stands": "function",
     "not_gone": "function",
     "not_gone_death": "function",
     "order_death": "function",

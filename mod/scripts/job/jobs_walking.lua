@@ -405,13 +405,16 @@ local function approach(rec, job, position, radius, strict)
       spot = spot or flight.back(rec.entity, job.set_out or on.from)
       if util.distance(spot, position) <= SAME then why = nil end
     end
-    if why and who == "work" then how_near.rest(rec, position, why.stays) end
     if why and first and not trip then
+      if who == "work" then how_near.rest(rec, position, why.stays) end
       motion.step(rec, nil)
-      refuse(no("danger", words.say(why), position))
+      refuse(no("danger", words.say(why), position, why.stays and why.stays[1]))
     end
     if why then
-      turn_back(job, spot or flight.back(rec.entity, job.set_out or on.from), why)
+      spot = spot or flight.back(rec.entity, job.set_out or on.from)
+      -- (Left from where it is turned to: there it stands when the job is over.)
+      if who == "work" then how_near.rest(rec, position, why.stays, spot) end
+      turn_back(job, spot, why)
       job.turned.to = {x = position.x, y = position.y}
       job.turned.gun = gun
       job.turned.turrets = arms.defenders(rec.entity.surface, rec.entity.force, job.turned, 12, 1)[1] ~= nil or nil
@@ -431,7 +434,8 @@ local function approach(rec, job, position, radius, strict)
   if result == "arrived" then
     -- (Said here: a reason handed to `fail` is kept as the job's `no`, which is for why it couldn't walk.)
     if job.turned then
-      if job.turned.to then refuse(no("danger", words.say(job.turned.why), job.turned.to)) end
+      local stays = job.turned.why.stays
+      if job.turned.to then refuse(no("danger", words.say(job.turned.why), job.turned.to, stays and stays[1])) end
       util.fail(words.say(job.turned.why))
     end
     if who == "work" then how_near.rested(rec, position, true) end
@@ -448,10 +452,17 @@ local CORPSE_NEAR = 8
 -- take too much of what it has, or a nest is by it.
 local function check_spot(rec, position, stay, back)
   local may = how_near.may(rec.entity, position, "work", {stay = stay, back = back})
-  if not may.go or not how_near.rested(rec, position, may) then
-    local said = no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position)
+  if not may.go then
+    local stands = how_near.stays(may.v)
+    local said = no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position,
+      stands and stands[1])
     said.foe = may.v.nearest and may.v.nearest.name
     refuse(said)
+  end
+  local free, kept = how_near.rested(rec, position, may)
+  if not free then
+    refuse(no("danger", words.say({code = kept and "left_stands" or "left_rests", spot = serpent.line(util.pos(position)),
+      by = kept and serpent.line(util.pos(kept))}), position, kept))
   end
 end
 

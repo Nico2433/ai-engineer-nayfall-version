@@ -509,12 +509,14 @@ local function ahead(e, walk, path)
     return r and r.last >= now and r.tiles * math.min(1, (r.last - now + 1) / (r.last - r.first + 1)) or nil
   end
 end
--- Of a no with the figures `v`: where what forbids it stands, when that stays put (a worm or turret whose harm is more than the
--- mod's own work takes, or alone on the way; a nest); nil: it is what roams.
+-- Of a no with the figures `v`: where all that forbid it stand, when that stays put (worms and turrets whose harm is more than the
+-- mod's own work takes, or alone on the way; nests); nil: it is what roams.
 local function stays(v)
   local guns = v.by_guns or 0
-  return guns > 0 and (v.units == 0 or guns > GUNS_MOST * v.pool) and (v.there or v.gun) or v.nest_at
+  if guns > 0 and (v.units == 0 or guns > GUNS_MOST * v.pool) then return v.harm end
+  return v.nests_at
 end
+M.stays = stays
 function M.turns(e, to, who, back, own, path, first, on)
   if not first and game.tick % LOOK ~= 0 then return nil end
   if own then
@@ -567,20 +569,23 @@ function M.turns(e, to, who, back, own, path, first, on)
 end
 
 -- Where work was refused or turned on its way (turns), by 32-tile square. What roams: it rests, twice as long each time in a
--- row, and goes again when that is over or nobody is there any more. What stays (`stays`, where it stands): left until that is
--- gone, or until it can take more than it could then (another armor, a tenth more). What it may do elsewhere it does meanwhile.
+-- row, and goes again when that is over or nobody is there any more. What stays (`stays`, where each of it stands): left until one
+-- of them is gone, or it can take more than it could then (another armor, a tenth more), or it stands elsewhere than where that
+-- no left it (`from`): the way from there is another way. What it may do elsewhere it does meanwhile.
 local REST, REST_MOST = 30 * 60, 5 * 60 * 60 -- ticks
-local STANDS = {"turret", "ammo-turret", "electric-turret", "fluid-turret", "unit-spawner"}
+local ELSEWHERE = 32 -- tiles
 local function square(rec, p) return rec.entity.surface.name .. ":" .. math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
-function M.rest(rec, to, stands)
+function M.rest(rec, to, stands, from)
   rec.rests = rec.rests or {}
   for k, x in pairs(rec.rests) do if not x.stays and game.tick - x.till > REST_MOST then rec.rests[k] = nil end end
   local k = square(rec, to)
   local n = (rec.rests[k] and rec.rests[k].n or 0) + 1
   local had = stands and way.carries(rec.entity)
-  rec.rests[k] = {n = n, till = game.tick + math.min(REST * 2 ^ (n - 1), REST_MOST), stays = stands, armor = had and had.armor, takes = had and had.takes}
+  from = from or rec.entity.position
+  rec.rests[k] = {n = n, till = game.tick + math.min(REST * 2 ^ (n - 1), REST_MOST), stays = stands, armor = had and had.armor, takes = had and had.takes,
+    from = stands and {x = from.x, y = from.y}}
 end
--- Whether work may go to `to` as far as that goes; second: what stays is why not. `may`: what `may` says of it now, or true:
+-- Whether work may go to `to` as far as that goes; second: where the first of what stays stands, when that is why not. `may`: what `may` says of it now, or true:
 -- it got there (the rest is forgotten).
 function M.rested(rec, to, may)
   local k = square(rec, to)
@@ -589,9 +594,9 @@ function M.rested(rec, to, may)
   if may ~= true and x.stays then
     local e = rec.entity
     local had = way.carries(e)
-    if had.armor == x.armor and had.takes <= x.takes * 1.1 and enemies.any_near(e.surface, e.force, x.stays, 1, STANDS) then
-      return false, true
-    end
+    local same = geometry.distance(e.position, x.from) <= ELSEWHERE and had.armor == x.armor and had.takes <= x.takes * 1.1
+    for _, spot in ipairs(x.stays) do same = same and enemies.stands_at(e.surface, e.force, spot) end
+    if same then return false, x.stays[1] end
     may = true
   end
   if may == true then rec.rests[k] = nil return true end

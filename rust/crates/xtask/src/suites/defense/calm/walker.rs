@@ -145,21 +145,26 @@ pub(super) async fn again(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Left for a worm: barred while it stands, till the body can take more than it could then.
+/// Left for worms: barred while all of them stand, it can take no more and it stands where the no left it; and said in words.
 pub(super) async fn armor(server: &Server) -> R<()> {
     let _feed = set(server).await?;
     let said = modl(server, &format!(
-        "{ME}s.create_entity{{name='big-worm-turret',position={{60,0}},force='enemy'}} e.get_inventory(defines.inventory.character_armor).clear() \
-         local c,p,out=mod('knowledge.calm'),{{x=60,y=0}},{{}} c.rest(r,p,p) out[1]=c.rested(r,p,{{go=true}}) \
-         e.get_inventory(defines.inventory.character_armor).insert('power-armor') out[2]=c.rested(r,p,{{go=true}}) \
-         c.rest(r,p,p) out[3]=c.rested(r,p,{{go=true}}) rcon.print(tostring(out[1])..' '..tostring(out[2])..' '..tostring(out[3]))"
+        "{ME}local a=s.create_entity{{name='big-worm-turret',position={{60,0}},force='enemy'}} local b=s.create_entity{{name='small-worm-turret',position={{60,30}},force='enemy'}} \
+         e.get_inventory(defines.inventory.character_armor).clear() local c,p,out=mod('knowledge.calm'),{{x=60,y=0}},{{}} \
+         local function rest() c.rest(r,p,{{a.position,b.position}}) end local function ask() out[#out+1]=tostring(c.rested(r,p,{{go=true}})) end \
+         rest() ask() e.get_inventory(defines.inventory.character_armor).insert('power-armor') ask() rest() ask() b.destroy() ask() \
+         c.rest(r,p,{{a.position}}) e.teleport({{45,45}}) ask() e.teleport({{0,0}}) \
+         local q={{x=0,y=40}} s.create_entity{{name='iron-chest',position=q,force=e.force}}.insert{{name='iron-ore',count=9}} c.rest(r,q,{{a.position}}) \
+         local ok,err=pcall(mod('jobs').start,r,'walk',{{x=0,y=40}},{{what='x'}}) \
+         rcon.print(table.concat(out,' ')..' | '..tostring(ok)..' '..(type(err)=='table' and tostring(err.message) or tostring(err)))"
     ))
     .await?;
-    check_eq!(
+    check!(
         "defense/wayarmor",
-        said.trim(),
-        "false true false",
-        "barred, asked again in better armor, barred again"
+        said.starts_with("false true false true true | false")
+            && said.contains("left alone")
+            && said.contains("still stands"),
+        "barred; better armor, one gone, standing elsewhere: asked again; refused in words: {said}"
     );
     Ok(())
 }
@@ -182,6 +187,24 @@ pub(super) async fn goal(server: &Server) -> R<()> {
         case,
         said.contains("sure death") && said.contains("paused nil"),
         "the goal says it, the rest goes on: {said}"
+    );
+    // (What stands: after a few such trips the goal is blocked and told, and it takes itself up once that is gone.)
+    for _ in 0..6 {
+        modl(server, "local r=storage.engineers[0] local J=mod('jobs') local g=mod('goals').list(0) g=g[#g] if g.status=='ACTIVE' then J.cancel(r) J.start(r,'take',{x=80,y=0,item='iron-ore',count=5},{goal_id=g.id,what='feeding'}) end rcon.print(1)").await?;
+        wait_ticks(server, 60).await?;
+    }
+    let held = modl(server, "local g=mod('goals').list(0) g=g[#g] local b=g.blockers and g.blockers[1] rcon.print(g.status..' '..tostring(b and b.code)..' '..tostring(b and b.nest and b.nest.stands)..' | '..tostring(g.reason))").await?;
+    check!(
+        case,
+        held.starts_with("BLOCKED ENEMY_NEAR true") && held.contains("goes on by itself"),
+        "blocked for what stands: {held}"
+    );
+    let again = modl(server, "local r=storage.engineers[0] local g=mod('goals').list(0) g=g[#g] local G=mod('goals') local before=G.take_again(r,g) for _,w in ipairs(r.entity.surface.find_entities_filtered{force='enemy',type='turret'}) do w.destroy() end rcon.print(tostring(before)..' '..tostring(G.take_again(r,g))..' '..g.status)").await?;
+    check_eq!(
+        case,
+        again.trim(),
+        "false true ACTIVE",
+        "taken up once it is gone, not before"
     );
     Ok(())
 }
