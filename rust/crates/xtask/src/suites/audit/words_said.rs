@@ -1,14 +1,17 @@
-//! Each reason's template says the sentence the mod said before (mod/scripts/words/).
-use super::walks::at_once;
+//! `words_said`: each reason's template says the sentence the mod said before its reasons were codes.
+use super::case;
+use super::walks::CLEAR;
 use crate::R;
 use crate::server::Server;
 
-pub(super) async fn words_said(server: &Server) -> R<()> {
+pub(super) async fn cases(server: &Server) -> R<()> {
     // A reason's sentence, made from its code and facts (words/): each template's is the one the mod said before.
-    at_once(
+    case(
         server,
         "words_said",
-        r#"local words, util = mod('words.init'), mod('core.util')
+        &[
+            CLEAR,
+            r#"local words, util = mod('words.init'), mod('core.util')
         local growing = {code = "growing", plant = "tree-plant", secs = 30}
         local said = "tree-plant near home still growing, ready in 30 s; call remind_me(seconds=35) and mine it then"
         assert(words.say(growing) == said, words.say(growing))
@@ -19,7 +22,103 @@ pub(super) async fn words_said(server: &Server) -> R<()> {
         for _, row in ipairs({
           {{code = "no_lab", packs = {"a", "b"}, labs = {{name = "lab", locked = true}, {name = "biolab"}}}, "no lab the engineer can make takes a, b (lab's recipe is locked; biolab doesn't work here)"},
           {{code = "no_lab", packs = {}, labs = {}}, "no lab the engineer can make takes its packs"},
+          {{code = "match_no_gun"}, "no loaded gun against them"},
+          {{code = "match_resisted", name = "medium-biter", ammo = "firearm-magazine"}, "medium-biter resists firearm-magazine"},
+          {{code = "match_rounds", held = 2, ammo = "firearm-magazine", needed = 5}, "not the rounds for them: 2 magazines of firearm-magazine and about 5 needed"},
+          {{code = "match_too_much", damage = 300, budget = 250, gun = "pistol", ammo = "firearm-magazine"}, "about 300 damage against 250 health, shield and healing with pistol and firearm-magazine"},
+          {{code = "match_too_much", damage = 300, budget = 250, gun = "pistol", ammo = "firearm-magazine", because = {code = "match_rounds", held = 1, ammo = "firearm-magazine", needed = 4}}, "about 300 damage against 250 health, shield and healing with pistol and firearm-magazine; and not the rounds for them: 1 magazines of firearm-magazine and about 4 needed"},
+          {{code = "guards_unloaded", empty = 2, at = "(1, 2)"}, "2 turrets at (1, 2) are out of magazines: they get theirs before more go up."},
+          {{code = "guards_resisted", at = "(1, 2)", wave = 12, resists = "big-biter"}, "Raids at (1, 2) are 12 big-biter: no turret ammo I have or can make harms them."},
+          {{code = "guards_barred", at = "(1, 2)", because = "a small-worm-turret at (3, 4) reaches there"}, "No turret can stand at (1, 2): a small-worm-turret at (3, 4) reaches there."},
+          {{code = "guards_lost_again", at = "(1, 2)", slain = "a small-biter at (3, 4)"}, "Turrets at (1, 2) were put back and lost again to the same enemy, a small-biter at (3, 4)."},
+          {{code = "guards_fortified", at = "(1, 2)", ring = 4, asks = 9}, "The ring at (1, 2) was built by order with 4 turrets; raids there now ask for 9."},
+          {{code = "guards_carried", at = "(1, 2)"}, "No turret goes up at (1, 2): the magazines I carry are for my gun, and I can't make more yet."},
+          {{code = "guards_raided", enemies = 20, at = "(1, 2)", turrets = 2}, "20 enemies at (1, 2): 2 turrets won't hold them, I go when they leave."},
+          {{code = "guards_too_big", at = "(1, 2)", wave = 60, asks = 7, most = 3}, "Raids at (1, 2) reach about 60; that takes 7 turrets and I pay for 3."},
+          {{code = "guards_plates", stand = 2, want = 7, at = "(1, 2)"}, "2 of 7 turrets stand at (1, 2); the next pair waits for plates."},
+          {{code = "guards_no_turret"}, "I can't make a turret yet."},
+          {{code = "guards_no_room", at = "(1, 2)"}, "There's no room for turrets near (1, 2): the ground there is taken or built on."},
+          {{code = "capsule_nothing"}, "nothing worth throwing"},
+          {{code = "capsule_no", name = "grenade", because = {code = "would_hit_me"}}, "grenade: it would reach me"},
+          {{code = "fleet_would_wreck", damage = 900, health = 600}, "the group would wreck them one by one: about 900 damage could land on one with 600 health"},
+          {{code = "fleet_taken", who = "another engineer"}, "another engineer got into it"},
+          {{code = "feed_stocked", item = "automation-science-pack"}, "enough automation-science-pack in stock for research"},
+          {{code = "feed_crafting", item = "gear"}, "waiting for crafting for the gear machines"},
+          {{code = "feed_waiting", items = {"iron-plate", "coal"}, item = "gear"}, "waiting for iron-plate, coal for the gear machines"},
           {{code = "no_lab", built = true, packs = {"a"}, labs = {{name = "x", supply = "fluid"}, {name = "y", no_fuel = true}}}, "no lab the engineer can build takes a (x needs a fluid supply; y has no fuel here)"},
+          {{code = "respawn_turret"}, "beside its turret"},
+          {{code = "respawn_away"}, "away from them"},
+          {{code = "respawn_room"}, "as far from them as there is room"},
+          {{code = "no_exit_hub", platform = "P"}, "the game would not let me out of the hub of P"},
+          {{code = "cannot_return", platform = "P", surface = "nauvis", at = {x = 1, y = 2}}, "I could not get back to P: I'm standing on nauvis at (1,2)"},
+          {{code = "pod_refused", platform = "P"}, "the pod did not take me: I'm standing beside the hub of P"},
+          {{code = "ship_where", at = "vulcanus"}, "at vulcanus"},
+          {{code = "ship_list", ships = {}}, "none"},
+          {{code = "no_ship", name = "x", ships = {{name = "A", at = "nauvis"}}}, "No ship called 'x'. Ships: A (at nauvis)"},
+          {{code = "several_ships", name = "x", ships = {{name = "A", along = "c", from = "nauvis", no_thrusters = true}, {name = "B"}}}, "Several ships match 'x'. Ships: A (flying along c from nauvis, no thrusters); B (flying)"},
+          {{code = "craft_needs_normal", quality = "rare"}, "it is rare quality, and hand-crafting takes normal quality only"},
+          {{code = "kept_on"}, "it is kept on as asked (worn=false)"},
+          {{code = "not_better", product = "x"}, "x isn't better for you than what you wear; if your owner wants it used anyway, call craft with worn=true"},
+          {{code = "in_the_air"}, "you're in the air"},
+          {{code = "enemies_about"}, "enemies are about"},
+          {{code = "no_room_off"}, "your inventory has no room for what comes off"},
+          {{code = "short_of", items = {"a", "b"}}, "short of a, b"},
+          {{code = "short_of", items = {}}, "short of ingredients"},
+          {{code = "set_aside", label = "ghosts", item = "iron-plate", task = "drill"}, "ghosts: waiting, the iron-plate carried is set aside to build drill"},
+          {{code = "place_cancelled", item = "coal"}, "the coal production there was cancelled"},
+          {{code = "surface_missing"}, "that surface is gone"},
+          {{code = "mined_out", ore = "coal"}, "the coal there is mined out"},
+          {{code = "ore_unknown", ore = "x"}, "there is no x in this game any more"},
+          {{code = "nothing_places", name = "x"}, "nothing places x"},
+          {{code = "no_spot_near_me", name = "x"}, "no free spot for the x near me"},
+          {{code = "surface_property", property = "pressure", value = 0, surface = "s"}, "pressure is 0 on s"},
+          {{code = "person_disconnected"}, "isn't connected"},
+          {{code = "person_absent"}, "isn't here (not in the game, or on another surface)"},
+          {{code = "no_furnace_room"}, "there's no room nearby for a furnace"},
+          {{code = "no_furnace"}, "there's no furnace to smelt in: none stands free nearby, it holds none that burns fuel and can't make one now"},
+          {{code = "lacking", short = {{need = 5, item = "iron-ore", held = 1}, {need = 2, item = "coal", held = 0}}}, "5 more iron-ore (you hold 1) and 2 more coal (you hold 0)"},
+          {{code = "by_hand", max = 50}, ". There is no chest or machine of the base with that many for you, and it is more than is mined by hand (over 50)"},
+          {{code = "lacks_ore", short = {{need = 5, item = "coal", held = 0}}, max = 50, drills = 2}, "it lacks 5 more coal (you hold 0). There is no chest or machine of the base with that many for you, and it is more than is mined by hand (over 50); a big order gets at least 2 drills"},
+          {{code = "lacks_ore", short = {{need = 5, item = "coal", held = 0}}, max = 50}, "it lacks 5 more coal (you hold 0). There is no chest or machine of the base with that many for you, and it is more than is mined by hand (over 50); no more drills are built for it"},
+          {{code = "mod_took_it"}, "a mod on this map took it away as soon as I built it"},
+          {{code = "drill_no_burn", ore = "stone", drill = "d"}, "stone doesn't burn in a d, so drills can't feed each other on it"},
+          {{code = "ring_would_jam", ore = "o"}, "o gives more than fuel, which would jam drills feeding each other"},
+          {{code = "engines_not_mine"}, "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine"},
+          {{code = "no_steam_engine"}, "there's no steam engine"},
+          {{code = "keeps_failing", what = "w", last = "l"}, "'w' keeps failing (l): left a while"},
+          {{code = "nothing_left_to_do"}, "nothing left it can build or research yet; keeping everything fueled"},
+          {{code = "no_furnace_fuel", label = "x"}, "x: nothing that burns in a furnace can be had here"},
+          {{code = "job_failed", what = "w", n = 3, last = "l"}, "w failed 3 times: l"},
+          {{code = "drills_lack", lacks = {"a", "b"}, last = "l"}, "a; b. Say what is missing and ask your owner where to take it from (no drills for it: l)"},
+          {{code = "drills_first", last = "l"}, "couldn't build the drills it needs first: l"},
+          {{code = "failed_too_often", what = "w"}, "the w failed too often"},
+          {{code = "a_thing_at", name = "p", at = {x = 1, y = 2}}, "a p at {x = 1, y = 2}"},
+          {{code = "no_drill_row", drills = 4, ore = "o", at = {x = 1, y = 2}}, "there's no room for 4 electric drills in a row on the o near {x = 1, y = 2}"},
+          {{code = "no_smelting_ground"}, "there's no clear ground for a smelting area near the ore fields"},
+          {{code = "no_network"}, "there's no power network to connect to"},
+          {{code = "built_where", name = "n", at = {x = 1, y = 2}}, "something got built where a n goes ({x = 1, y = 2}) while they were planned"},
+          {{code = "claimed_where", name = "n", at = {x = 1, y = 2}}, "a goal's machines went where a n goes ({x = 1, y = 2}) while they were planned"},
+          {{code = "claimed_area"}, "a goal's machines went where the smelting area goes while it was planned"},
+          {{code = "claimed_bus"}, "a goal's or another engineer's claim went where the main bus goes while it was planned"},
+          {{code = "furnace_no_coal", furnace = "f"}, "coal doesn't burn in a f, and the lines' furnaces are fed coal"},
+          {{code = "ore_planning_failed", error = "e"}, "planning failed: e"},
+          {{code = "layout_puts", twice = "t"}, "the layout puts t"},
+          {{code = "in_way_of", name = "n", at = {x = 1, y = 2}}, "terrain in the way of a n at {x = 1, y = 2}"},
+          {{code = "got_nowhere", label = "x"}, "x: it got nowhere, left for a few minutes"},
+          {{code = "plan_puts", label = "x", twice = "t"}, "I can't build the x: its plan puts t"},
+          {{code = "robots_putting", label = "x", n = 2}, "x: the base's robots are putting 2 back"},
+          {{code = "holding_back", because = "p"}, "holding back new drills and machines: p"},
+          {{code = "plant_full"}, "its room is full"},
+          {{code = "tech_researched", tech = "t"}, "t is researched"},
+          {{code = "you_cancelled", pack = "p"}, "you cancelled the goal for p: say so if you want it again"},
+          {{code = "say_if_again", pack = "p"}, "say if you want the goal for p again (you cancelled it)"},
+          {{code = "cant_plan", pack = "p", error = "e"}, "can't plan p: e"},
+          {{code = "your_goal_left", pack = "p", status = "paused"}, "your goal for p is paused; left as it is"},
+          {{code = "resume_paused", pack = "p"}, "resume the goal for p (it is paused)"},
+          {{code = "cant_automate", pack = "p", last = "l"}, "p can't be automated yet: l"},
+          {{code = "under_way", tech = "t", pack = "p"}, "t is being researched and nothing here makes its p"},
+          {{code = "unqueue", tech = "t", pack = "p"}, "take t off the research queue (nothing here makes its p)"},
+          {{code = "needs_planet", tech = "t", needs = {"a", "f:b"}, notes = {" (far)"}}, "t needs a, b (fluid) from another planet (far)"},
           {{code = "kept_quality", quality = "rare"}, "is of rare quality"},
           {{code = "kept_better", name = "inserter"}, "is better than a inserter"},
           {{code = "kept_other_kind", name = "pipe"}, "is another kind of thing than a pipe"},
@@ -244,6 +343,8 @@ pub(super) async fn words_said(server: &Server) -> R<()> {
           {{code = "lab_none_of_base", off = true, because = {code = "no_lab", built = true, packs = {"a-pack"}, labs = {{name = "lab", supply = "fluid"}, {name = "lab2", no_fuel = true}}}},
             "no lab the engineer can build takes a-pack (lab needs a fluid supply; lab2 has no fuel here) (no lab of mine and none of the base's I may use: using the force's production is off in the map settings)"},
           {{code = "researching", tech = "automation", percent = 40}, "researching automation (40%)"},
+          {{code = "researching", tech = "automation", base = true, label = "(keep-busy)", awaited = "logistic-science-pack"},
+            "researching automation in the base's labs (keep-busy): waiting for the logistic-science-pack the base brings to its labs"},
           {{code = "line_fuel_gathering", fuel = "coal", item = "iron-plate"}, "gathering coal for the iron-plate line's fuel chest"},
           {{code = "fluid_line_unbuilt", item = "concrete", because = "no pipe"}, "the concrete fluid line: no pipe"},
           {{code = "machines_moving", item = "iron-plate"}, "moving the iron-plate machines: looking for another site"},
@@ -297,6 +398,14 @@ pub(super) async fn words_said(server: &Server) -> R<()> {
           {{code = "order_started_built", order = "mine"}, "started the mine it was building for"},
           {{code = "radar_spot_search"}, "looking for a clear spot for a radar"},
           {{code = "growth_no_spare_power"}, "growing the smelting area: waiting for spare power"},
+          {{code = "no_belt_for_mine", drill = "d", because = "x"}, "no belt available (a lower rate won't help): x; by hand instead: place (item d, on the patch, output = \"chest\"), one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"},
+          {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
+          {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
+          {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},
+          {{code = "pair_end_taken", tile = "1,2"}, "an end on a tile of the route or of another pair (1,2)"},
+          {{code = "pair_lanes_overlap", line = 3}, "two lanes overlapping on line 3"},
+          {{code = "goal_gone"}, "its goal is gone"},
+          {{code = "goal_stopped", status = "BLOCKED"}, "its goal is blocked"},
           {{code = "line_not_laid"}, "not laid out yet"},
           {{code = "line_owner_removed", name = "pipe", at = {x = 1, y = 2}}, "the owner removed the pipe at (1,2); the line is down until it's back or the goal is cancelled"},
           {{code = "line_foreign_part", name = "pipe", at = {x = 1, y = 2}}, "the pipe at (1,2) isn't the one the engineer built there; the line is down until it's cleared or the goal is cancelled"},
@@ -419,18 +528,11 @@ pub(super) async fn words_said(server: &Server) -> R<()> {
           {{code = "tech_needs_recycling", tech = "t", want = "gear"}, "I can't do t by myself here (gear needs a recycler step I can't run)"},
           {{code = "recycler_route_gone", want = "gear", blocker = "no power"}, "gear no longer comes out of a recycler I can run here: no power"},
           {{code = "planning_failed"}, "planning it failed"},
-          {{code = "wrong_side", heading = "east", left = "north", right = "south", want = "west"}, "the bus heads east, so a block stands north or south of it, not west. Ask again with one of those sides"},
-          {{code = "no_join_end", to = {fluid = "light-oil", entity = "chemical-plant", at = {x = 1, y = 2}}}, "no free tile beside the light-oil net of the chemical-plant at {x = 1, y = 2} to join"},
-          {{code = "row_room_taken", count = 2, machine = "chemical-plant"}, "the room for the row of 2 chemical-plant was taken by other goals each time it was planned"},
-          {{code = "pair_end_taken", tile = "1,2"}, "an end on a tile of the route or of another pair (1,2)"},
-          {{code = "pair_lanes_overlap", line = 3}, "two lanes overlapping on line 3"},
-          {{code = "goal_gone"}, "its goal is gone"},
-          {{code = "goal_stopped", status = "BLOCKED"}, "its goal is blocked"},
         }) do
           assert(words.say(row[1]) == row[2], words.say(row[1]))
         end"#,
+        ]
+        .concat(),
     )
-    .await?;
-
-    Ok(())
+    .await
 }

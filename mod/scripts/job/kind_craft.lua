@@ -1,4 +1,5 @@
 -- Job part, job kind craft (hand-crafting).
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local crafts = require("scripts.crew.crafts")
@@ -52,7 +53,7 @@ local kind_craft = {
     -- (An order that is gone isn't one that is made.)
     local short = job.order and crafts.shortfall(rec, job.order)
     if not short then return {crafted = job.count, item = job.item, note = job.note} end
-    local why = short.why
+    local why = words.say(short.why)
     if short.count >= job.count then util.fail("Couldn't craft " .. short.count .. " " .. job.item .. ": " .. why) end
     return {crafted = job.count - short.count, item = job.item, note = "only " .. (job.count - short.count) .. " of " .. job.count .. ": " .. why}
   end,

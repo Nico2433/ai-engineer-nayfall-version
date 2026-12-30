@@ -248,7 +248,7 @@ end
 function P.arrived(b, rec)
   if not b.lacks_stock then return not jobs.bill_lacks(rec, b.lacks) end
   local need = next(b.lacks)
-  return rec.entity.get_item_count(need) > 0 or jobs.to_hand(rec)(need, true) > 0
+  return rec.entity.get_item_count(need) > 0 or jobs.to_hand(rec)(need) > 0
 end
 
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.

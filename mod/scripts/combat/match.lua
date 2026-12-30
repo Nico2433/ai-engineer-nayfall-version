@@ -1,7 +1,6 @@
 -- The match on foot: whether the engineer comes through `units` (nothing spawns more) with the guns, armor and health it has,
 -- and the sums it stands on. It reads, and changes nothing. A sally, a hunt and an order ask "apart" (the units of a whole radius
 -- don't come at once: crowd by crowd); what is already coming at it is asked "together".
-local words = require("scripts.words.init")
 local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
@@ -141,7 +140,7 @@ local function outmatched(rec, units)
       proto = u.prototype
       seen[name] = proto
       local unread = threat.bite(proto).unread
-      if unread then return words.say({code = "harm_unread", unit = name, because = unread}), math.huge end
+      if unread then return {code = "harm_unread", unit = name, because = unread}, math.huge end
     end
     list[i] = {name = name, proto = proto, health = u.health, d = geometry.distance(at, p)}
   end
@@ -149,7 +148,7 @@ local function outmatched(rec, units)
   local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
   local shield = shield_of(e)
   local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local why, short, risk = "no loaded gun against them", nil, math.huge
+  local why, short, risk = {code = "match_no_gun"}, nil, math.huge
   for i = 1, #guns do
     local gun, slot = guns[i], slots[i]
     if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
@@ -160,7 +159,7 @@ local function outmatched(rec, units)
         reach = arms.range_with(ap, slot.name), pellets = threat.pellets(info)}, list)
       -- (A reason with no figure doesn't stand over one the player may insist on.)
       if not cost then
-        if risk == math.huge then why = seconds .. " resists " .. slot.name end
+        if risk == math.huge then why = {code = "match_resisted", name = seconds, ammo = slot.name} end
       elseif cost == math.huge then
         if risk == math.huge then why = past(gun, slot, stats) end
       else
@@ -171,15 +170,14 @@ local function outmatched(rec, units)
         local survives = cost <= SHARE * budget
         if survives and rounds >= needed then return nil end
         -- (Counted in rounds, said in magazines.)
-        local ammo = "not the rounds for them: " .. e.get_item_count(slot.name) .. " magazines of " .. slot.name .. " and about " ..
-          math.ceil(needed / size) .. " needed"
+        local ammo = {code = "match_rounds", held = e.get_item_count(slot.name), ammo = slot.name, needed = math.ceil(needed / size)}
         if survives then short = ammo
         else
           local share = rounds < needed and math.huge or cost / budget
           if share <= risk then
             risk = share
-            why = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " ..
-              gun.name .. " and " .. slot.name .. (rounds < needed and ("; and " .. ammo) or "")
+            why = {code = "match_too_much", damage = math.floor(cost), budget = math.floor(budget), gun = gun.name, ammo = slot.name,
+              because = rounds < needed and ammo or nil}
           end
         end
       end

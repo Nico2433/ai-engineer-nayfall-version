@@ -1,5 +1,6 @@
 -- Placing a step's parts: what's unlocked, what's already there, and the stage (the next trip of a plan).
 
+local words = require("scripts.words.init")
 local ap_core = require("scripts.auto.autopilot_core")
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
@@ -82,12 +83,12 @@ end
 -- or nil and why it waits. `works`: the holder of keep-busy's own works, when it is a step of its own; with nothing to place because a
 -- player took out what is missing, `steps.out` says so.
 local function missing(rec, places, label, works)
-  if circling(rec, label) then return nil, label .. ": it got nowhere, left for a few minutes" end
+  if circling(rec, label) then return nil, {code = "got_nowhere", label = label} end
   local e = rec.entity
   local twice = doubled(places)
   if twice then
-    local why = "I can't build the " .. label .. ": its plan puts " .. twice
-    ap_core.tell_once(rec, "doubled:" .. label, why)
+    local why = {code = "plan_puts", label = label, twice = twice}
+    ap_core.tell_once(rec, "doubled:" .. label, words.say(why))
     -- (A goal's plan: M.decide, production/cells_upkeep.lua, has it planned anew or blocks it.)
     if rec.deciding_goal and not works then rec.deciding_goal.doubled = why end
     return nil, why
@@ -117,7 +118,7 @@ local function missing(rec, places, label, works)
     end
   end
   say_turned(rec, holder, label, turned_parts)
-  if theirs > 0 and #steps == 0 then return nil, label .. ": the base's robots are putting " .. theirs .. " back" end
+  if theirs > 0 and #steps == 0 then return nil, {code = "robots_putting", label = label, n = theirs} end
   failed.last(holder, steps)
   return steps
 end

@@ -238,8 +238,8 @@ local function furnace_steps(rec, smelts, steps, exclude)
     end
   end
   if #furnaces == 0 then
-    return nil, item and "there's no room nearby for a furnace"
-      or "there's no furnace to smelt in: none stands free nearby, it holds none that burns fuel and can't make one now"
+    if item then return nil, {code = "no_furnace_room"} end
+    return nil, {code = "no_furnace"}
   end
   -- Just the fuel the smelting burns (a stone furnace: 288 kJ a plate, 4 MJ a coal, so 13.9 plates each),
   -- shared between the furnaces like the ore: the fuel this world gives for it (goals.burner_fuel: coal on
@@ -315,12 +315,15 @@ local function no_drills(rec, args)
 end
 
 -- What an order lacks, as the thing it takes (never the ore that would be smelted for it), of the drills it would need ({item, need}).
-local function lacking(rec, ores)
-  local parts = {}
-  for _, s in ipairs(ores) do parts[#parts + 1] = s.need .. " more " .. s.item .. " (you hold " .. rec.entity.get_item_count(s.item) .. ")" end
-  return table.concat(parts, " and ")
+local function short_rows(rec, ores)
+  local rows = {}
+  for _, s in ipairs(ores) do rows[#rows + 1] = {need = s.need, item = s.item, held = rec.entity.get_item_count(s.item)} end
+  return rows
 end
-local BY_HAND = ". There is no chest or machine of the base with that many for you, and it is more than is mined by hand (over " .. HAND_MAX .. ")"
+local function lacking(rec, ores)
+  return words.say({code = "lacking", short = short_rows(rec, ores)})
+end
+local BY_HAND = words.say({code = "by_hand", max = HAND_MAX})
 
 -- Returns the steps, or nil, why and (when the base needs drills for it first) the ores to build them for; fourth, true when `why` is what to ask
 -- its owner first (base_supply.before_drills).
@@ -379,10 +382,11 @@ local function plan_steps(rec, item, count, player, drills_ready, exclude, back,
   end
   if #asks > 0 then return nil, table.concat(asks, ". "), nil, true end
   if #starter > 0 then
-    local why = "it lacks " .. lacking(rec, starter) .. BY_HAND
+    local why = {code = "lacks_ore", short = short_rows(rec, starter), max = HAND_MAX}
     -- (The drills were built for this order already, or a player wants none: never again.)
-    if drills_ready then return nil, why .. "; no more drills are built for it" end
-    return nil, why .. "; a big order gets at least " .. BIG_DRILLS .. " drills", starter
+    if drills_ready then return nil, why end
+    why.drills = BIG_DRILLS
+    return nil, why, starter
   end
   if #smelts > 0 then
     local ok, why = furnace_steps(rec, smelts, steps, exclude)

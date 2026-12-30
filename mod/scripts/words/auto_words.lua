@@ -4,7 +4,6 @@ local pos_text = require("scripts.words.pos_text")
 local function at_xy(p) return p.x .. "," .. p.y end
 
 return {
-  looking_through = function(r) return "looking through the base for " .. r.item end,
   -- A belt route (autopilot_belts.lua).
   belt_end_blocked = function(r) return "the belt's end at " .. at_xy(r) .. " is blocked" end,
   belt_start_blocked = function(r) return "the field's belt start at " .. at_xy(r) .. " is blocked" end,
@@ -14,6 +13,7 @@ return {
   belt_route_crosses = function(r) return "the only belt route crosses itself at " .. r.at end,
   -- The build order.
   crafting_packs = function(r) return "crafting science packs for " .. r.tech end,
+  labs_none_left = function(r) return "no " .. r.item .. " left to take for the labs" end,
   step_skipped = function(r) return "skipped the " .. r.label end,
   no_grid_lab = function(r, to, say) return "no lab on the power near home yet: " .. say(r.because, to) end,
   -- What was planned and found taken as it went up (`why`: ap_place's words still).
@@ -72,4 +72,58 @@ return {
   autopilot_here = function(r) return "Autopilot here: " .. (r.needs_owner and ("waiting for you to " .. r.reason) or r.reason) end,
   order_started = function(r) return "started the " .. r.order .. " with what the base has" end,
   order_started_built = function(r) return "started the " .. r.order .. " it was building for" end,
+  -- What a replacement waits for (replace.lua).
+  nothing_places = function(r) return "nothing places " .. r.name end,
+  no_spot_near_me = function(r) return "no free spot for the " .. r.name .. " near me" end,
+  drill_no_burn = function(r) return r.ore .. " doesn't burn in a " .. r.drill .. ", so drills can't feed each other on it" end,
+  ring_would_jam = function(r) return r.ore .. " gives more than fuel, which would jam drills feeding each other" end,
+  engines_not_mine = function() return "the coal belt feeds a power plant of mine, and I have none: the engines standing aren't mine" end,
+  no_steam_engine = function() return "there's no steam engine" end,
+  -- `what`: the job's own line; `last`: what it failed with.
+  keeps_failing = function(r) return "'" .. r.what .. "' keeps failing (" .. r.last .. "): left a while" end,
+  nothing_left_to_do = function() return "nothing left it can build or research yet; keeping everything fueled" end,
+  no_furnace_fuel = function(r) return r.label .. ": nothing that burns in a furnace can be had here" end,
+  job_failed = function(r) return r.what .. " failed " .. r.n .. " times: " .. r.last end,
+  -- An order whose drills can't be built: `lacks`, supply's words for each material; `last`, why the build gave up.
+  drills_lack = function(r)
+    return table.concat(r.lacks, "; ") .. ". Say what is missing and ask your owner where to take it from (no drills for it: " .. r.last .. ")"
+  end,
+  drills_first = function(r) return "couldn't build the drills it needs first: " .. r.last end,
+  failed_too_often = function(r) return "the " .. r.what .. " failed too often" end,
+  a_thing_at = function(r) return "a " .. r.name .. " at " .. serpent.line(r.at) end,
+  -- Why the ore lines can't be laid, or were planned again (ore_lines).
+  no_drill_row = function(r) return "there's no room for " .. r.drills .. " electric drills in a row on the " .. r.ore .. " near " .. serpent.line(r.at) end,
+  no_smelting_ground = function() return "there's no clear ground for a smelting area near the ore fields" end,
+  no_network = function() return "there's no power network to connect to" end,
+  built_where = function(r) return "something got built where a " .. r.name .. " goes (" .. serpent.line(r.at) .. ") while they were planned" end,
+  claimed_where = function(r) return "a goal's machines went where a " .. r.name .. " goes (" .. serpent.line(r.at) .. ") while they were planned" end,
+  claimed_area = function() return "a goal's machines went where the smelting area goes while it was planned" end,
+  claimed_bus = function() return "a goal's or another engineer's claim went where the main bus goes while it was planned" end,
+  furnace_no_coal = function(r) return "coal doesn't burn in a " .. r.furnace .. ", and the lines' furnaces are fed coal" end,
+  ore_planning_failed = function(r) return "planning failed: " .. r.error end,
+  layout_puts = function(r) return "the layout puts " .. r.twice end,
+  -- `things`: what stands there, as positions; none: the ground itself.
+  in_way_of = function(r) return (r.things or "terrain") .. " in the way of a " .. r.name .. " at " .. serpent.line(r.at) end,
+  got_nowhere = function(r) return r.label .. ": it got nowhere, left for a few minutes" end,
+  plan_puts = function(r) return "I can't build the " .. r.label .. ": its plan puts " .. r.twice end,
+  robots_putting = function(r) return r.label .. ": the base's robots are putting " .. r.n .. " back" end,
+  -- (pollution.HOLDING's words, which it puts before its own line too.)
+  holding_back = function(r, to, say) return "holding back new drills and machines: " .. say(r.because, to) end,
+  plant_full = function() return "its room is full" end,
+  -- Keep-busy's route (autopilot_routes), and what its owner has to do about it.
+  tech_researched = function(r) return r.tech .. " is researched" end,
+  you_cancelled = function(r) return "you cancelled the goal for " .. r.pack .. ": say so if you want it again" end,
+  say_if_again = function(r) return "say if you want the goal for " .. r.pack .. " again (you cancelled it)" end,
+  cant_plan = function(r) return "can't plan " .. r.pack .. ": " .. r.error end,
+  your_goal_left = function(r) return "your goal for " .. r.pack .. " is " .. r.status .. "; left as it is" end,
+  resume_paused = function(r) return "resume the goal for " .. r.pack .. " (it is paused)" end,
+  cant_automate = function(r) return r.pack .. " can't be automated yet: " .. r.last end,
+  under_way = function(r) return r.tech .. " is being researched and nothing here makes its " .. r.pack end,
+  unqueue = function(r) return "take " .. r.tech .. " off the research queue (nothing here makes its " .. r.pack .. ")" end,
+  -- `needs`: names, a fluid's with "f:" before it.
+  needs_planet = function(r)
+    local said = {}
+    for i, n in ipairs(r.needs) do said[i] = n:sub(1, 2) == "f:" and n:sub(3) .. " (fluid)" or n end
+    return r.tech .. " needs " .. table.concat(said, ", ") .. " from another planet" .. table.concat(r.notes)
+  end,
 }

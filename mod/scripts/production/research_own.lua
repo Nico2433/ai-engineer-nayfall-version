@@ -12,12 +12,11 @@ local R = {}
 
 local PATIENCE = 7200 -- ticks
 
--- Whether `pack` is somewhere the engineer's labs can get it from: held, being crafted, in a chest or lab, or coming out of a
--- machine.
+-- Whether `pack` is somewhere the engineer's labs can get it from: nobody's in the pack, being crafted, where a take for a lab
+-- would bring it from, in a lab, or coming out of a machine.
 local function there(rec, pack)
   local e = rec.entity
-  if e.get_item_count(pack) > 0 or crafts.pending(rec, pack) then return true end
-  if base_supply.chests_holding(rec, pack)[1] then return true end
+  if crafts.free(rec, pack) > 0 or crafts.pending(rec, pack) or base_supply.have(rec, "feed")(pack) > 0 then return true end
   if core_labs.holding(e.surface, e.force, pack) then return true end
   local status = defines.entity_status
   for _, m in pairs(by_type.of(rec, "assembling-machine")) do

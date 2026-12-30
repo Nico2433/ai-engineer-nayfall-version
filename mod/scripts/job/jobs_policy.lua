@@ -202,9 +202,10 @@ local function person(rec, key, giving)
   if character then return character, key end
   local there = player and player.connected and (player.character or player)
   if there and there.valid then
-    return nil, key, "is on " .. there.surface.name .. " (I can travel there if you want me to; I don't go by myself)", true
+    return nil, key, {code = "engineer_elsewhere", surface = there.surface.name}, true
   end
-  return nil, key, (player and not player.connected) and "isn't connected" or "isn't here (not in the game, or on another surface)"
+  if player and not player.connected then return nil, key, {code = "person_disconnected"} end
+  return nil, key, {code = "person_absent"}
 end
 
 P.HAND_MAX = HAND_MAX

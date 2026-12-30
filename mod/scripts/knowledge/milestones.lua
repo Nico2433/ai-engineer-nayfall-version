@@ -13,6 +13,7 @@
 -- - import: `tech` waits for `needs` from elsewhere.
 -- - idle: nothing left here.
 local world = require("scripts.knowledge.world")
+local made_here = require("scripts.knowledge.made_here")
 local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local gone = require("scripts.core.gone")
@@ -500,8 +501,9 @@ function M.lines(r, tick)
   return out
 end
 
--- The intent for the owner's engineer around `center`: goals of its (ACTIVE or COMPLETE, this surface)
--- count as automated. Engineer-scoped in storage.milestones[id].
+-- The intent for the owner's engineer around `center`: what its goals (ACTIVE or COMPLETE, this surface) make counts as
+-- automated, and of the labs' packs what the machines standing here make (knowledge/made_here). Nil while that isn't
+-- known yet. Engineer-scoped in storage.milestones[id].
 function M.current(rec, center, goal_list)
   local e = rec.entity
   local force, surface = e.force, e.surface
@@ -510,6 +512,16 @@ function M.current(rec, center, goal_list)
     if g.item and g.surface == surface.name and (g.status == "ACTIVE" or g.status == "COMPLETE") and not automated[g.item] then
       automated[g.item] = true
       names[#names + 1] = g.item
+    end
+  end
+  for _, item in ipairs(sorted.keys(inputs())) do
+    if not automated[item] then
+      local how = made_here.of(surface, force, item)
+      if how == nil then return nil end
+      if how then
+        automated[item] = true
+        names[#names + 1] = item
+      end
     end
   end
   table.sort(names)

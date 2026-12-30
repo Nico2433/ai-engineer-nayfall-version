@@ -138,13 +138,14 @@ function M.pace(machine)
   return sub and sub.parent_network.flow_last_tick.consumption_satisfaction or 0
 end
 
--- When a machine is no longer producing, THE one rule: nothing finished for M.patience(it) ticks - two of its crafts, at
--- least 30 s (a burner drill's ore comes every 4 s, and the first takes a moment). Longer only where said why (job/feed.LIMIT).
+-- When a machine is no longer producing, THE one rule: nothing finished for M.patience(it) ticks - two of its crafts at the
+-- speed its power allows now (M.pace), at least 30 s (a burner drill's ore comes every 4 s, and the first takes a moment). Longer only where said why (job/feed.LIMIT).
 local PATIENCE = 30 * 60
 function M.patience(machine, recipe)
   if machine.type ~= "furnace" and machine.type ~= "assembling-machine" then return PATIENCE end
   recipe = recipe or machine.get_recipe()
-  return math.max(recipe and math.ceil(recipe.energy / machine.crafting_speed * 120) + 60 or 0, PATIENCE)
+  local pace = M.pace(machine)
+  return math.max(recipe and pace > 0 and math.ceil(recipe.energy / (machine.crafting_speed * pace) * 120) + 60 or 0, PATIENCE)
 end
 
 local CAUSES = {full = "has a full output", power = "has no power", fuel = "has no fuel", short = "has nothing coming in"}

@@ -1,9 +1,9 @@
 //! The audit's cases of waits: something counts as "being made" only while it is, and a wait that comes no nearer is
 //! looked at again.
 use super::{HEAD, case};
-use crate::R;
 use crate::server::Server;
 use crate::suites::util::{modl, wait_ticks};
+use crate::{R, check};
 
 /// A clean patch with copper ore under the engineer's feet and no belt of the base: `held(f)` a furnace holding one plate
 /// (its drill's ore gone), and an iron furnace at work beside it. The engineer's kit is off in these scenes: with a scene and its
@@ -178,6 +178,7 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         local function ask()
           while true do
             local a, why = cells.feed(rec, mod('autopilot_survey').survey(rec), goal, h)
+            why = why and mod('words.init').say(why)
             if a or not (why and why:find("seeing what can be had here", 1, true)) or looks >= 200 then return a, why end
             looks = looks + 1
             storage.had_budget = nil
@@ -294,6 +295,7 @@ pub(super) async fn spare_maker(server: &Server) -> R<()> {
         local spare = s.find_entities_filtered{name = "stone-furnace", position = {1, 1}, radius = 0.5}[1]
         local function ask()
           local a, why = mod('cells').feed(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H)
+          why = why and mod('words.init').say(why)
           local taken, put_in = 0, 0
           for _, st in ipairs(a and a.args.steps or {}) do
             if st.item == "stone-brick" and st.action == "take" then taken = taken + st.count end
@@ -369,6 +371,7 @@ pub(super) async fn set_aside(server: &Server) -> R<()> {
         -- (The owner's queued research needs the pack nothing makes: only the owner can move it.)
         f.technologies.logistics.researched = false f.research_queue = {"toolbelt"}
         local _, _, _, code, _, owner = A.carry_out(rec, A.survey(rec), {kind = "research", tech = "logistics", key = "research:logistics"})
+        owner = owner and mod('words.init').say(owner)
         assert(code == "UNDER_WAY" and owner and owner:find("take toolbelt off the research queue", 1, true), tostring(code) .. " " .. tostring(owner))
         -- (What needs red only is taken up all the same.)
         f.research_queue = {} storage.milestones = nil MS.research_changed(f)
@@ -417,6 +420,140 @@ pub(super) async fn one_rate(server: &Server) -> R<()> {
         A.autonomous_rate, G.planned = rate, planned
         assert(ok, tostring(err))
         assert(#asked == 2 and asked[1] == asked[2], 'asked: ' .. table.concat(asked, '; '))"#,
+    )
+    .await
+}
+
+/// A pack the machines standing here make isn't asked for again, whoever put them up and whatever goal was cancelled:
+/// held in their output, or made lately. Dry ones don't count, nor the count a machine brought from another recipe, and
+/// while the surface is still being looked through nothing is added and nothing asked.
+pub(super) async fn made_here(server: &Server) -> R<()> {
+    if !super::wanted("made_here") {
+        return Ok(());
+    }
+    const RED: &str = "local P = 'automation-science-pack' local H = mod('knowledge.made_here') \
+        local function how() return H.of(s, f, P) end \
+        local function reread() storage.find_index = nil end ";
+    case(
+        server,
+        "made_here",
+        r#"mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+        storage.goals, storage.milestones, storage.events, storage.find_index = {}, nil, {}, nil
+        rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}
+        f.research_all_technologies() f.research_queue = {}
+        f.technologies['logistic-science-pack'].researched = false
+        for n, t in pairs(f.technologies) do if not t.researched and n ~= 'logistic-science-pack' then t.enabled = false end end
+        mod('milestones').research_changed(f)
+        f.get_item_production_statistics(s).clear()
+        put("electric-energy-interface", 9, -3) put("substation", 9, 1) put("substation", -3, 12) put("lab", 4.5, 4.5)
+        storage.t_red = {}
+        for i = 1, 6 do
+          local m = put("assembling-machine-2", -18.5 + 4 * i, 10.5)
+          m.set_recipe("automation-science-pack")
+          m.insert{name = "copper-plate", count = 20} m.insert{name = "iron-gear-wheel", count = 20}
+          m.get_output_inventory().insert{name = "automation-science-pack", count = 50}
+          storage.t_red[i] = m
+        end
+        local g = G.add(rec, "automation-science-pack", 5, "PLAYER")
+        mod('tools').run(0, "goal", {action = "cancel", id = g.id})"#,
+    )
+    .await?;
+    wait_ticks(server, 300).await?;
+    // (The candidates are ranked over several decisions: asked until one is chosen.)
+    server
+        .until(
+            "a technology chosen beside six full machines",
+            60.0,
+            async || {
+                let out = modl(
+                    server,
+                    &format!("{HEAD}{GENERAL} rcon.print(tostring(r.tech) .. ' ' .. said)"),
+                )
+                .await?;
+                check!(
+                    "audit",
+                    !out.contains("needs_owner"),
+                    "made_here: asked beside six full machines: {out}"
+                );
+                Ok(out
+                    .trim()
+                    .starts_with("logistic-science-pack ")
+                    .then_some(()))
+            },
+        )
+        .await?;
+    case(
+        server,
+        "made_here",
+        &[
+            RED,
+            GENERAL,
+            r#"
+        assert(how() == "machines", "six full machines: " .. tostring(how()) .. " " .. storage.t_red[1].status)
+        local goals = #G.list(rec.id)
+        for _, g in ipairs(G.list(rec.id)) do assert(g.item ~= P or g.status == "CANCELLED", "a goal for it: " .. g.status) end
+        -- (Dry: nothing in them, nothing made lately. While the surface is being looked through, neither yes nor no.)
+        for _, m in ipairs(storage.t_red) do m.clear_items_inside() end
+        storage.events = {}
+        local index = mod('knowledge.index') local now = index.NOW index.NOW = 0 reread()
+        assert(how() == nil, "while looking: " .. tostring(how()))
+        A.general(rec, A.survey(rec)) r = mod('milestones').record_of(0, s)
+        assert(r.state == "waiting" and #G.list(rec.id) == goals, tostring(r.state) .. ": " .. tostring(r.reason))
+        for _, x in ipairs(storage.events) do assert(x.kind ~= 'keep_busy_needs_owner', "asked while looking") end
+        index.NOW = now reread()
+        assert(how() == false, "six dry machines: " .. tostring(how()))"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    stands(server, "needs_owner").await?;
+    // (What is produced shows in the ten-minute figure a moment later, once its sample closes.)
+    case(
+        server,
+        "made_here",
+        &[
+            RED,
+            GENERAL,
+            r#"assert(said:find("say if you want the goal for automation-science-pack again", 1, true), said)
+        f.get_item_production_statistics(s).on_flow(P, 5)"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    wait_ticks(server, 120).await?;
+    case(
+        server,
+        "made_here",
+        &[
+            RED,
+            r#"assert(how() == "machines", "short for a moment: " .. tostring(how()))
+        local red = storage.t_red
+        for i = 2, 6 do red[i].destroy() end
+        f.get_item_production_statistics(s).clear()
+        -- (A machine just switched over brings its old count with it.)
+        red[1].set_recipe("iron-gear-wheel") red[1].products_finished = 40 red[1].set_recipe(P)
+        assert(red[1].products_finished == 40, "count after the switch: " .. red[1].products_finished)
+        assert(how() == false, "switched just now: " .. tostring(how()))
+        f.get_item_production_statistics(s).on_flow(P, 5)"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    wait_ticks(server, 120).await?;
+    case(
+        server,
+        "made_here",
+        &[
+            RED,
+            r#"assert(how() == "machines", "the flow shows: " .. tostring(how()))
+        storage.t_red[1].destroy()
+        assert(how() == false, "no machine, only the flow: " .. tostring(how()))
+        for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        rec.built, rec.auto, storage.goals, storage.milestones, storage.events = {}, nil, {}, nil, {}
+        for _, t in pairs(f.technologies) do t.enabled = true end f.research_all_technologies()
+        f.get_item_production_statistics(s).clear()"#,
+        ]
+        .concat(),
     )
     .await
 }

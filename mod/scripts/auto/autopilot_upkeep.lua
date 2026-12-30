@@ -130,7 +130,9 @@ local function by_row(rec, w, item, want)
   -- (A chest keeps nothing for the arm into a machine the fuel is for.)
   local steps, feeds = {}, {}
   for _, b in ipairs(w.burners) do feeds[b.unit_number] = true end
-  local _, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true, feeds = feeds})
+  local left, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true, feeds = feeds})
+  -- (A part, or a base still being read: not yet "nothing is short", so what was said of it stays said.)
+  w.part = w.part or looking or left > 0
   if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
   if looking then return nil end
   w.short = words.made(no) or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"

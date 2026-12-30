@@ -108,7 +108,8 @@
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
 1 where-from auto/autopilot: the starter asks whether drills should bring it: goes with how it is had, step 4
-12 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+11 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+1 where-from auto/autopilot_from_base: the getting's turn at the base, moved out of autopilot_acquire: goes with its lines
 2 where-from auto/autopilot_actions: its own works' stock from farther off: goes in step 6
 1 where-from auto/autopilot_hand: the first fuel and machine for smelting by hand: goes in step 8
 1 where-from auto/autopilot_keep: keeping labs fed: goes in step 5
@@ -129,12 +130,11 @@
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
 2 where-from production/block_parts: which quality a block is built in: not yet in a step
 3 where-from production/cells_build: a fluid line's fuel and input from supply chests: go in step 8
-3 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
+4 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
 4 where-from production/farm_run: a farm's seeds and fuel from starter chests: go in step 8
 1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
 2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
-9 where-from production/outside: what planning counts and watches: goes in step 9
-1 where-from production/research_own: whether there is a pack for a research: goes in step 8
+4 where-from production/outside: what planning counts and watches: goes in step 9
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
 1 gear-choice combat/arm_better: which gun standing somewhere is worth more than the carried one, for the report; combat/gear says what is worn: stays
@@ -186,7 +186,6 @@
 2 raw-count production/block_parts: whether a part is carried or to hand, for a next pass
 3 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count production/goals_capabilities: the coal count its caller gives (upkeep's, index added)
-1 raw-count production/outside: what planning counts: the index is added while unread
 1 raw-count tool/tools_action: hands to_hand to the job engine
 2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
 1 look-clock combat/door: asks whether it was all read, to say so
@@ -226,4 +225,6 @@
 1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
 2 fuel-choice production/goals_fixture: the fuel a plan counts on, building's
 1 fuel-choice production/outside: what may be brought from another planet: planning's
+1 count production/cells_feed: part: a lab is filled from what shows, the next trip brings the rest
+1 so-far production/cells_feed: a lab is filled from what shows, the next trip brings the rest
 1 walking ui/director: parks the owner's own character while they watch, not an engineer

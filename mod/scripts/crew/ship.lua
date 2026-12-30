@@ -2,6 +2,7 @@
 -- force (`list`, `find`, the one it remembers), the rocket silo that sends it up, `rec.travel` while it is in a cargo pod or on a platform,
 -- what changes with the surface it stands on (`switch_surface`: its build-order state is kept per surface) and what happens when the
 -- platform goes with it aboard (`lost`). The job that does the trip is `job/kind_travel.lua`.
+local words = require("scripts.words.init")
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
 local sorted = require("scripts.core.sorted")
@@ -41,12 +42,14 @@ function M.platform(force, index)
 end
 
 -- Where a platform is, in words: the planet or location it orbits, or on its way.
+local function whereabouts(p)
+  local at, from, along = p.space_location, p.last_visited_space_location, p.space_connection
+  return {at = at and at.name, along = along and along.name, from = from and from.name}
+end
+
 function M.where(p)
-  local at = p.space_location
-  if at then return "at " .. at.name end
-  local from = p.last_visited_space_location
-  local connection = p.space_connection
-  return "flying" .. (connection and (" along " .. connection.name) or "") .. (from and (" from " .. from.name) or "")
+  local w = whereabouts(p)
+  return words.say({code = "ship_where", at = w.at, along = w.along, from = w.from})
 end
 
 local function thruster_count(p) return p.surface.count_entities_filtered{type = "thruster", limit = 1} end
@@ -64,13 +67,18 @@ function M.list(rec)
 end
 
 -- "name (where)" for each platform, for the sentence that asks which ship.
-function M.list_text(rec)
-  local names = {}
+-- The force's platforms as the facts of the list (words/crew_words.lua ship_list).
+local function ship_rows(rec)
+  local rows = {}
   for _, p in ipairs(M.platforms(rec.entity.force)) do
-    names[#names + 1] = p.name .. " (" .. M.where(p) .. (thruster_count(p) == 0 and ", no thrusters" or "") .. ")"
+    local row = whereabouts(p)
+    row.name, row.no_thrusters = p.name, thruster_count(p) == 0 or nil
+    rows[#rows + 1] = row
   end
-  return #names > 0 and table.concat(names, "; ") or "none"
+  return rows
 end
+
+function M.list_text(rec) return words.say({code = "ship_list", ships = ship_rows(rec)}) end
 
 local plain = names.plain
 
@@ -86,7 +94,8 @@ function M.find(rec, name, exact_only)
   if exact then return exact end
   if exact_only then return nil end
   if #partial == 1 then return partial[1] end
-  return nil, (#partial > 1 and "Several ships match '" or "No ship called '") .. tostring(name) .. "'. Ships: " .. M.list_text(rec), #partial > 1
+  if #partial > 1 then return nil, {code = "several_ships", name = tostring(name), ships = ship_rows(rec)}, true end
+  return nil, {code = "no_ship", name = tostring(name), ships = ship_rows(rec)}, false
 end
 
 -- The ship it remembers as the one it travels on (memory action ship), or nil.
@@ -239,7 +248,7 @@ function M.leave_hub(rec, carrier, destination)
   if e.hub then
     local other = game.surfaces.nauvis or game.surfaces[1]
     local away = other.find_non_colliding_position("character", e.force.get_spawn_position(other), 20, 1) or e.force.get_spawn_position(other)
-    if not e.teleport(away, other) or e.surface ~= other then return give_up("the game would not let me out of the hub of " .. carrier.name) end
+    if not e.teleport(away, other) or e.surface ~= other then return give_up({code = "no_exit_hub", platform = carrier.name}) end
     -- (It is on the other surface now: it has to come back to the platform, beside the hub.)
     local back_ok = false
     for _ = 1, 3 do
@@ -248,13 +257,13 @@ function M.leave_hub(rec, carrier, destination)
     if not back_ok then
       M.release(rec)
       rec.travel = nil -- (it really stands on that surface now: it is not aboard, and the world says so)
-      return give_up("I could not get back to " .. carrier.name .. ": I'm standing on " .. e.surface.name .. " at " .. geometry.short_text(e.position))
+      return give_up({code = "cannot_return", platform = carrier.name, surface = e.surface.name, at = {x = e.position.x, y = e.position.y}})
     end
   end
   local ok = pcall(function() pod.set_passenger(e) end)
   if not (ok and e.cargo_pod) then
     rec.travel.stage = "outside"
-    return give_up("the pod did not take me: I'm standing beside the hub of " .. carrier.name)
+    return give_up({code = "pod_refused", platform = carrier.name})
   end
   pod.cargo_pod_destination = destination
   rec.travel.stage = "pod"

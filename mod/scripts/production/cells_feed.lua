@@ -12,6 +12,7 @@ local bus = require("scripts.production.bus")
 local by_type = require("scripts.core.built")
 local mall_stock = require("scripts.production.mall_stock")
 local base_supply = require("scripts.job.base_supply")
+local supply = require("scripts.job.supply")
 
 local P = {}
 
@@ -53,8 +54,7 @@ function P.init(M, shared)
       end
     end
     if floor == 0 then return false end
-    local stock = e.get_item_count(item)
-    for _, chest in ipairs(M.holding(rec, item)) do stock = stock + chest.get_item_count(item) end
+    local stock = M.stock(rec, item)
     local need, next_two = 0, {force.current_research, force.research_queue[2]}
     for i = 1, 2 do
       local t = next_two[i]
@@ -82,7 +82,7 @@ function P.init(M, shared)
     -- A line's drills feed its furnaces (by belt too), a fluid line's pump its machine: nothing to carry.
     if not b or b.direct or b.fluid or b.belt then return nil end
     if M.stocked(rec, goal) then
-      return nil, "enough " .. goal.item .. " in stock for research"
+      return nil, {code = "feed_stocked", item = goal.item}
     end
     local mall = goal.item == "mall"
     -- (What is still to go up of a half-built goal isn't its machines': fed to them, the build would wait for parts it already had.)
@@ -386,10 +386,10 @@ function P.init(M, shared)
       end
     end
     if #inserts == 0 then
-      if crafting then return nil, "waiting for crafting for the " .. goal.item .. " machines" end
+      if crafting then return nil, {code = "feed_crafting", item = goal.item} end
       -- (Only inputs from stock, and none to hand: the inserters bring them.)
       if next(gatherable) == nil and next(stalled) == nil then
-        return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
+        return nil, {code = "feed_waiting", items = order, item = goal.item}
       end
       -- Nothing on hand to bring: gather the base's materials, or wait for the cells upstream.
       if #gather > 0 then
@@ -406,7 +406,7 @@ function P.init(M, shared)
         if action and action.kind == "supply" and action.args.all then action.args.count, action.args.trips = action.args.all, nil end
         if busy then return action, waiting end
       end
-      return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
+      return nil, {code = "feed_waiting", items = order, item = goal.item}
     end
     for _, x in ipairs(inserts) do crafts_queue.feeds(rec, goal.item .. " machines", x.step.item, x.step.count) end
     return h.round(rec, inserts, "feeding the " .. goal.item .. " machines", {takes = takes})
@@ -414,6 +414,16 @@ function P.init(M, shared)
 
   -- The engineer's own and given chests holding `item` (science packs collect in goals' chests).
   function M.holding(rec, item) return base_supply.chests_holding(rec, item) end
+  -- How many of `item` there are for its labs: the pack's only what nobody set aside, the rest as a take for a lab would bring it.
+  function M.stock(rec, item) return crafts_queue.free(rec, item) + supply.have(rec, "feed")(item) end
+  -- Appends to `takes` what brings the pack to `want` of `item`; returns how many there are for the labs then, and whether none
+  -- shows only because the base isn't read yet.
+  function M.fetch(rec, item, want, takes)
+    local n = crafts_queue.free(rec, item)
+    if n >= want then return n end
+    local _, brought, unread = supply.take_steps(rec, item, want - n, takes, {row = "feed", part = true})
+    return n + brought, unread and n + brought == 0
+  end
 
   shared.feed = feed
   M.feed = feed -- (tests)

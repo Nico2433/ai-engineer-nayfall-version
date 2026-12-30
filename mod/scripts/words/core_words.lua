@@ -15,4 +15,6 @@ return {
   kept_quality = function(r) return "is of " .. r.quality .. " quality" end,
   kept_better = function(r) return "is better than a " .. r.name end,
   kept_other_kind = function(r) return "is another kind of thing than a " .. r.name end,
+  -- A surface property rules a recipe or a machine out (proto.surface_ok).
+  surface_property = function(r) return r.property .. " is " .. r.value .. " on " .. r.surface end,
 }
