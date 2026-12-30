@@ -32,7 +32,8 @@ local next_stage = clear_walk.next_stage
 local place = clear_walk.place
 local stages = clear_walk.stages
 local standing = clear_walk.standing
-local turret_spot = clear_walk.turret_spot
+local siege_spot = require("scripts.combat.clear_siege_spot")
+local support_spot, safe_names = siege_spot.support_spot, siege_spot.safe_names
 local walk = clear_walk.walk
 
 local ON_IT = 12         -- a unit this near during a siege is kept off with the other gun, and so is one that reaches it from farther
@@ -51,6 +52,16 @@ local function siege_names(job, first)
   for _, t in ipairs(alive(job.group)) do if t.type == "turret" then add(t) end end
   for _, t in ipairs(alive(job.group)) do add(t) end
   return out
+end
+-- The support turrets are told what to shoot. One with area ammo keeps that for good (it isn't listed in `filtered`, which every
+-- end of the siege takes off): left standing and loaded, it must never be free to shoot anything.
+local function name_support(job, e, first)
+  local sup, names = job.plan.support, siege_names(job, first)
+  local area = threat.blast(sup.ammo) > 0
+  for _, t in ipairs(job.siege.support) do
+    if t.valid then turret_filter.set({t}, safe_names(e, sup.ammo, t.position, sup.range, names), area) end
+  end
+  job.siege.filtered = not area and job.siege.support or nil
 end
 local WALK_TRIES = 4 -- spots round a nest tried before it gives the siege up: a path request each, answered in the walk's own time
 local function no_way(s)
@@ -135,8 +146,8 @@ local function fortify_siege(rec, job)
   if sup then
     for i = 1, sup.n do
       if e.get_item_count(sup.item) == 0 then break end
-      local want = {x = job.stand.x - ux * 3 - uy * (i - 2) * 3, y = job.stand.y - uy * 3 + ux * (i - 2) * 3}
-      local spot = turret_spot(e, sup.proto, want)
+      -- (Asked again here: the position moves up as the nests fall.)
+      local spot = support_spot(e, sup, job.group, first, job.stand, i)
       if spot then
         local t = build_site.place(rec, {name = sup.proto, position = spot, force = e.force,
           direction = util.facing(prototypes.entity[sup.proto], ux, uy)}, {item = sup.item})
@@ -148,6 +159,8 @@ local function fortify_siege(rec, job)
         end
       end
     end
+    -- (Named at once, not only from the first shot: the upkeep takes area ammo out of a turret that may shoot anything.)
+    name_support(job, e)
   end
   job.siege.placed = true
   return true
@@ -304,10 +317,7 @@ function stages.siege_fire(rec, job)
   if job.siege.target ~= target.unit_number then
     job.siege.target = target.unit_number
     turret_filter.off(job)
-    if #job.siege.support > 0 then
-      local names = siege_names(job, target)
-      if turret_filter.set(job.siege.support, names) > 0 then job.siege.filtered = job.siege.support end
-    end
+    if #job.siege.support > 0 then name_support(job, e, target) end
     job.siege.order = job.siege.order or {}
     job.siege.order[#job.siege.order + 1] = target.name
   end

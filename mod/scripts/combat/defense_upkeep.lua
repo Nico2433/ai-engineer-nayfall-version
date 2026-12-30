@@ -170,8 +170,9 @@ local function upkeep(rec, e)
   local low = {}
   for _, t in ipairs(turrets) do
     -- Ammo whose blast reaches the turret or what stands round it is taken out (into the pack, or left where it lies if the pack is
-    -- full): the turret then counts as empty, and is loaded with the ammo that fits.
-    local unsafe = arms.turret_unsafe_ammo(t)
+    -- full): the turret then counts as empty, and is loaded with the ammo that fits. One that shoots only what it was told to (a
+    -- siege's support, at nests far from all of ours) keeps it: by its room, any wall within its range would count.
+    local unsafe = not t.ignore_unprioritised_targets and arms.turret_unsafe_ammo(t)
     if unsafe then
       local inv = arms.ammo_inventory(t)
       local stack = inv[unsafe.slot]

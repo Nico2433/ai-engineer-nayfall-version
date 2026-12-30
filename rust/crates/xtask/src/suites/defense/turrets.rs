@@ -38,7 +38,7 @@ pub(super) async fn turrets(server: &Server) -> R<()> {
             "{BARE} for _,n in ipairs({{{{'gun-turret',2}},{{'firearm-magazine',20}}}}) do e.insert{{name=n[1],count=n[2]}} end \
              for dx=-1,1 do for dy=-1,1 do s.create_entity{{name='fire-flame',position={{-3+dx*0.7,-3+dy*0.7}},force='enemy'}} end end \
              local job={{plan={{n=1,turret='gun-turret',proto='gun-turret',tammo='firearm-magazine',each=5,gap=2.2,support={{item='gun-turret',proto='gun-turret',ammo='firearm-magazine',each=5,n=1}}}},at={{x=0,y=0}}, \
-              stand={{x=0,y=0}},first={{x=30,y=0}},siege={{first={{x=30,y=0}}}},placed=0,group={{}},methods={{}}}} \
+              stand={{x=0,y=0}},first={{x=12,y=0}},siege={{first={{x=12,y=0}}}},placed=0,group={{}},methods={{}}}} \
              mod('clear_walk').stages.siege_approach(r,job) local t=job.siege.support and job.siege.support[1] \
              rcon.print(t and s.count_entities_filtered{{type='fire',area=t.bounding_box}} or -1)"
         ))

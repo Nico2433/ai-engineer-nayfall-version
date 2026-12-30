@@ -63,6 +63,7 @@ mod seat;
 mod siege;
 mod siege_guns;
 mod siege_supplies;
+mod siege_support;
 mod targets;
 mod trip_ways;
 mod turrets;
@@ -107,6 +108,7 @@ use repairlist::repair_list;
 use sally::*;
 use searches::searches;
 use siege::*;
+use siege_support::*;
 use targets::*;
 use turrets::*;
 use upgrades::*;
@@ -431,6 +433,14 @@ pub async fn run() -> R<()> {
                 no_mods("siege");
             }
         }
+        if wanted("siegesupport") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
+                session.server(o, siege_support).await?;
+            } else {
+                no_mods("siegesupport");
+            }
+        }
         if wanted("siegeshort") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
@@ -614,7 +624,7 @@ pub(super) const VA: [&str; 5] = ["scene", "volley", "gun", "cost", "probe"];
 pub(super) const CASES: &[&str] = &[
     "remote-engine", "remote", "remote-mods", "audit", "loadout", "threat", "bites", "combat", "capsules", "artyhold",
     "mendpack", "vehammo", "clear", "perf", "damagescope", "guard", "slots", "perfchart", "mixed", "aim", "grenades", "spacing", "layers-gun",
-    "reload", "gridkeep", "choice", "atomic", "siege", "siegeshort", "turretsized", "layers", "target", "basedrive",
+    "reload", "gridkeep", "choice", "atomic", "siege", "siegesupport", "siegeshort", "turretsized", "layers", "target", "basedrive",
     "outmatched", "research", "priority", "roamers", "byname", "combatfix", "c79", "c79-robots", "c79-blast", "c79-set",
     "c79-layout", "c79-ammo", "c79-grid", "c79-vehicle", "c79-drive", "c79-ride", "c79-hoard", "c79-hunt", "c79-taken",
     "c79-audit", "c79-guns", "c79-pickup", "c79-tune", "c79-trunk", "c79-refusal", "c79-line", "unread", "holdgun", "lateblast", "friendly", "lateflare", "flownshell", "fleetaside", "rival", "routecost", "losthunt", "meets", "meetshunt", "fewrounds", "farnests", "gunloop", "deadgun", "gungoal", "gpast", "gorder", "gauto", "gdone", "gcodes", "gunseen", "gring", "gleft", "arms", "armchests", "armshort", "armslots", "armkeep", "armcut", "armoff",

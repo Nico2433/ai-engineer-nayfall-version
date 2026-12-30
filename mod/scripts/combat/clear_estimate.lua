@@ -32,7 +32,8 @@ local keeping_up = clear_scan.keeping_up
 local positions = clear_scan.positions
 local foot_cost, shield_of, walk_seconds = clear_scan.foot_cost, clear_scan.shield_of, clear_scan.walk_seconds
 local turret_need = require("scripts.combat.turret_need")
-local siege_positions = require("scripts.combat.clear_siege_spot").positions
+local siege_spot = require("scripts.combat.clear_siege_spot")
+local siege_positions, support_spot = siege_spot.positions, siege_spot.support_spot
 local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
@@ -411,19 +412,24 @@ local function long_gun(rec, need, enemies_expected)
   end
   return best
 end
--- Turrets of the pack that reach as far as the gun (mortars, artillery pieces of a turret kind), with ammo to match: they take the targets
--- the siege names and nothing else.
-local function support_plan(e, reach, front)
+-- Turrets of the pack that reach the first target from ground of their own near the position (siege_spot's support_spot), with ammo
+-- to match: they take the targets the siege names and nothing else. The one that reaches farthest, then the one that does it most.
+local function support_plan(e, front, group, spot)
   local best
+  local first = spot.first
+  local resist = threat.resistances(first.prototype)
   for _, st in ipairs(e.get_main_inventory().get_contents()) do
     local ok, placed = pcall(function() return prototypes.item[st.name].place_result end)
     if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
       local ap = gunproto.attack(placed)
-      local ammo = arms.pick{holder = util.for_turrets(e), cats = arms.categories(ap), least = 4}
-      local range = ap and ammo and arms.range_with(ap, ammo)
-      if range and range >= reach * 0.8 and (not best or range > best.range) then
-        best = {item = st.name, proto = placed.name, ammo = ammo, range = range, n = math.min(st.count, 3),
-          each = math.max(math.min(math.floor(util.turret_spare(e, ammo) / math.min(st.count, 3)), 20), 1)}
+      local ammo = ap and arms.pick{holder = util.for_turrets(e), cats = arms.categories(ap), least = 4}
+      if ammo and support_spot(e, {proto = placed.name, ammo = ammo}, group, first.position, spot.stand, 1) then
+        local range, info, stats = arms.range_with(ap, ammo), threat.ammo(ammo), threat.shot_stats(e.force, ap, ammo, placed.name)
+        local dps = threat.per_shot(info, resist, stats.mult) * stats.rate + threat.over_time(info, resist, stats.mult)
+        if not best or range > best.range or range == best.range and dps > best.dps then
+          best = {item = st.name, proto = placed.name, ammo = ammo, range = range, dps = dps, n = math.min(st.count, 3),
+            each = math.max(math.min(math.floor(util.turret_spare(e, ammo) / math.min(st.count, 3)), 20), 1)}
+        end
       end
     end
   end
@@ -525,7 +531,7 @@ local function siege_plan(rec, group, ban_said)
     short.way, short.said, short.dry = "the " .. gun.name .. " in a siege", "short " .. own:sub(3), gun.dry
     return nil, "siege with " .. gun.name .. ": " .. short.said, short
   end
-  local support = support_plan(e, gun.range, front.turret)
+  local support = support_plan(e, front.turret, group, spot)
   local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
     n = front.n, each = front.each, mags = mags, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
