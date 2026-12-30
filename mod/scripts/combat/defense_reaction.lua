@@ -36,6 +36,13 @@ local REACT_QUIET = 180    -- no hostile within range this long: it is over
 local REACT_LIMIT = 3600   -- and never longer than a minute
 local CALM = 600           -- after a reaction that began before any hit, this long before the next one may
 local MAX_TURN = math.rad(50) -- the most its heading turns in one decision (5 ticks)
+-- Whether a flight is over: nobody that would attack has been near it for REACT_QUIET, or it has run REACT_LIMIT. `run`: {started,
+-- last_seen}; `list`: who is near and would, now. The one rule: the evade job's and a clear's flight ask it.
+function M.flight_over(run, list, now)
+  if #list > 0 then run.last_seen = now end
+  return now - (run.last_seen or run.started) > REACT_QUIET or now - run.started > REACT_LIMIT
+end
+
 -- Hostile things within `radius` of the engineer: any force that is an enemy of its own (the `enemy` force, a mod's natives, a
 -- player's), by type, never by name.
 local function hostile_near(e, radius) return enemies.near(e.surface, e.force, e.position, radius) end
@@ -177,6 +184,9 @@ local function under_guns(e, list)
     if enemies.covers(en, e.position) then return en end
   end
 end
+
+-- Who near the body would attack it: what a flight runs from.
+function M.after_it(e) return attackers(hostile_near(e, 40)) end
 
 -- What the selected gun reaches.
 local function gun_reach(e)
@@ -631,8 +641,7 @@ jobs.kinds.evade = {
         for _, en in ipairs(job.snap) do if en.valid then hostile[#hostile + 1] = en end end
       end
       local list = attackers(hostile)
-      if #list > 0 then job.last_seen = now end
-      if now - (job.last_seen or job.started) > REACT_QUIET or now - job.started > REACT_LIMIT then
+      if M.flight_over(job, list, now) then
         (rec.defense or {}).calm_until = now + CALM
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}
       end

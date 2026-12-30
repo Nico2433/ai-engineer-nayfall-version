@@ -336,7 +336,7 @@ pub(super) async fn parts(server: &Server, feed: &mut Feed, bad: &mut Vec<String
 }
 
 /// The slots once it has no arming left and nothing in its hands' queue.
-async fn settled(server: &Server) -> R<String> {
+pub(super) async fn settled(server: &Server) -> R<String> {
     server.lua("game.speed=10 rcon.print(1)").await?;
     let _ = server
         .until("the arming done", 40.0, async || {
@@ -479,7 +479,7 @@ async fn armored(server: &Server, items: &str) -> R<()> {
 }
 
 /// Until the arming's job and every craft, one that waits included, are done.
-async fn crafted(server: &Server, feed: &mut Feed, what: &str) -> R<()> {
+pub(super) async fn crafted(server: &Server, feed: &mut Feed, what: &str) -> R<()> {
     idle(server, feed, what).await?;
     server.lua("game.speed=10 rcon.print(1)").await?;
     server

@@ -9,6 +9,7 @@ local words = require("scripts.words.init")
 local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local parts = require("scripts.knowledge.parts")
+local ledger = require("scripts.knowledge.goals_ledger")
 local bus_read = require("scripts.production.bus_read")
 local base_supply = require("scripts.job.base_supply")
 
@@ -180,6 +181,25 @@ local function ghost_of(b, rec, goal, t)
   end
   if ghost and t.recipe then ghost.set_recipe(t.recipe) end
   return ghost
+end
+
+-- jobs' place (jobs.on_placed): a part a block's job puts down is its goal's at once, so that one taken back while the job
+-- goes on is known. (Dressed here too: once bound it isn't missing, which is where it was.)
+function P.placed(rec, entity)
+  local id = rec.job and rec.job.block
+  local b = id and storage.blocks and storage.blocks.list[id]
+  local goal = b and b.goal_id and ledger.get(rec.id, b.goal_id)
+  if not goal then return end
+  local at = parts.key(entity.position)
+  for _, list in ipairs({b.todo or {}, b.tap_parts or {}}) do
+    for _, t in ipairs(list) do
+      if parts.key(t.position) == at and prototypes.entity[t.name].type == entity.type then
+        dress(entity, t)
+        parts.bind(b.engineer, goal, entity)
+        return
+      end
+    end
+  end
 end
 
 -- Each of b.todo is the goal's part as it stands, so that one lost while the rest goes up is known.

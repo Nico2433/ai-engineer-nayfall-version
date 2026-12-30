@@ -3,6 +3,7 @@
 use super::*;
 
 pub(super) mod hand;
+mod making;
 mod onelist;
 
 /// The foes at (0, 70) a table is read against; "nobody" has none.
@@ -539,6 +540,15 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     }
     if wanted("armheld") {
         hand::held(server, feed, bad).await?;
+    }
+    if wanted("armready") {
+        making::ready(server, feed, bad).await?;
+    }
+    if wanted("armtwice") {
+        making::twice(server, feed, bad).await?;
+    }
+    if wanted("armbrings") {
+        making::brings(server, feed, bad).await?;
     }
     if wanted("armfull") {
         hand::full(server, feed, bad).await?;

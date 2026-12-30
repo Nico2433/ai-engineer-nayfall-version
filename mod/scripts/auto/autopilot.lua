@@ -116,6 +116,7 @@ M.smelter_layout = P_ore_lines.smelter_layout
 M.survey = P_ore_lines.survey
 M.lines_step = P_ore_lines.lines_step
 M.lines_clash = P_ore_lines.lines_clash
+M.leaving = P_ore_lines.leaving
 M.smelting_sample = P_ore_lines.smelting_sample
 M.grow_smelting = P_ore_lines.grow_smelting
 M.ore_lines = P_ore_lines.ore_lines -- (for test:lines-race)

@@ -101,16 +101,16 @@ end
 
 -- Its own places for the long way (decide.makers), as machines: kept with the own view for its 30 ticks (`making` and `fed_by_drill` look at
 -- recipes and drills, which a few hundred own buildings make costly to ask every decision). Each is checked again when it's reached.
-local function own_makers(rec, item, exclude)
+local function own_makers(rec, item, exclude, between)
   local view = jobs_own_stock.kept_view(rec)
-  local key = item .. "|" .. tostring(exclude)
+  local key = item .. "|" .. tostring(exclude) .. "|" .. tostring(between)
   local found = view.items[key]
   if not found then
     local list = {}
     for _, m in ipairs(view.list) do
       if m.valid and m.unit_number ~= exclude and not base_supply.kit(rec, m) then
         local n, p = takeable(m, item), m.position
-        list[#list + 1] = {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, makes = n <= 0 and (making(m, item) or fed_by_drill(m, item)) and true}
+        list[#list + 1] = {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, makes = n <= 0 and (making(m, item) or between and jobs_machines.between_crafts(m, item) or fed_by_drill(m, item)) and true}
       end
     end
     found = {}
@@ -130,7 +130,7 @@ end
 -- `till`: for who waits to that tick and no longer.
 local function being_made(rec, item, most, till)
   local n, first = 0, nil
-  for _, p in ipairs(own_makers(rec, item)) do
+  for _, p in ipairs(own_makers(rec, item, nil, till ~= nil)) do
     local k = jobs_machines[till and "brings_by" or "brings"](p.entity, item, most - n, till)
     n, first = n + k, first or k > 0 and p.entity or nil
     if n >= most then break end
@@ -174,9 +174,10 @@ end
 
 -- Where an order looks for `item`, the machines and chests alone (the long way's, decide.makers and decide.given), for who still goes round them
 -- itself. `exclude`: a unit number left out. `need`: a given chest far off only when what it gives of that many is worth the walk.
-function P.machines_with(rec, item, exclude, need)
+-- `between`: an assembler between crafts too, for a row that was planned to wait there (brings_by).
+function P.machines_with(rec, item, exclude, need, between)
   local out, have = {}, {}
-  for _, p in ipairs(own_makers(rec, item, exclude)) do out[#out + 1], have[p.unit] = p.entity, true end
+  for _, p in ipairs(own_makers(rec, item, exclude, between)) do out[#out + 1], have[p.unit] = p.entity, true end
   for _, p in ipairs(given_after(rec, item, exclude, have, need)) do out[#out + 1] = p.entity end
   return out
 end

@@ -244,11 +244,17 @@ function M.arm(rec, args)
   -- are survival, as turret ammo is, and stay.)
   local by = args.surplus and not how_near.at(rec.entity, "gear") and "kit" or nil
   local function make(name, n)
+    -- (What this arming's first dressing ordered and the hands are still at is the one wanted: it counts, and isn't ordered again.)
+    if args.dressed and args.dressed[name] and crafts.pending(rec, name) then return n end
     if args.surplus then
       -- (What is under way counts. The gun's own part comes before what a goal saves, too.)
       n = crafts.pending(rec, name) and 0 or surplus_ok(rec, name) and crafts.spare(rec, name, n) or crafts.gun_short(rec, name)
     end
-    return n > 0 and craft(rec, name, n, args.quiet, by) or 0
+    if n <= 0 then return 0 end
+    local started = craft(rec, name, n, args.quiet, by)
+    -- (`started` is 0 for one that enters the queue a tick later: what is on order is asked of crafts.)
+    if args.orders and crafts.pending(rec, name) then args.orders[name] = true end
+    return started
   end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)

@@ -88,8 +88,6 @@
 1 put-down combat/defense_reaction: a turret put up in a fight, at once and within reach
 1 put-down combat/storm: a rod put up in a storm, at once and within reach
 3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all
-1 refuge combat/clear_stages: a clear that flees with no spot takes safe_spot's: refuge commit 6
-2 refuge combat/clear_walk: safe_spot, the clear's own way to flee, and its asker: refuge commit 6
 1 research production/cells_feed: reads the queue to stock packs
 2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
 1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')
