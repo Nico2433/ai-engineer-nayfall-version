@@ -1,0 +1,78 @@
+-- The sentences of auto/'s reasons (words/init.lua).
+local pos_text = require("scripts.words.pos_text")
+
+local function at_xy(p) return p.x .. "," .. p.y end
+
+local function said_as(sentence)
+  return function() return sentence end
+end
+
+return {
+  -- A belt route (autopilot_belts.lua).
+  belt_end_blocked = function(r) return "the belt's end at " .. at_xy(r) .. " is blocked" end,
+  belt_start_blocked = function(r) return "the field's belt start at " .. at_xy(r) .. " is blocked" end,
+  belt_no_route = function(r) return "there's no belt route from " .. at_xy(r.from) .. " to " .. at_xy(r.to) end,
+  belt_field_far = said_as("the field is too far from the smelting area"),
+  belt_route_broke = said_as("the belt route broke off"),
+  belt_route_crosses = function(r) return "the only belt route crosses itself at " .. r.at end,
+  -- The build order.
+  crafting_packs = function(r) return "crafting science packs for " .. r.tech end,
+  step_skipped = function(r) return "skipped the " .. r.label end,
+  no_grid_lab = function(r, to, say) return "no lab on the power near home yet: " .. say(r.because, to) end,
+  -- What was planned and found taken as it went up (`why`: ap_place's words still).
+  plan_again = function(r) return r.what .. ": planned again (" .. r.why .. ")" end,
+  -- The coal belt (autopilot_coal.lua). `tried`: the tiles beside the boiler, with what stands there.
+  no_engine_boiler = said_as("there's no boiler by the steam engine"),
+  no_safe_coal = function(r) return "there's no coal within " .. r.reach .. " tiles that's safe from enemy nests" end,
+  inserter_drop_unknown = said_as("can't work out which way an inserter drops"),
+  no_boiler_inserter_room = function(r)
+    local tried = {}
+    for i, t in ipairs(r.tried or {}) do
+      tried[i] = serpent.line(t.at) .. (t.has and #t.has > 0 and (" has " .. table.concat(t.has, "/")) or "")
+    end
+    return "there's no room for an inserter beside the boiler at " .. serpent.line(r.at) .. " (tried " .. table.concat(tried, ", ") .. ")"
+  end,
+  no_coal_route = function(r)
+    return "there's no belt route from the coal to the boiler (within " .. r.belts .. " belts; " .. r.spots ..
+      " drill spots in reach, " .. r.fitting .. " with room, coal at " .. serpent.line(r.at) .. ")"
+  end,
+  coal_no_burn = said_as("coal doesn't burn in a boiler"),
+  coal_belt_planning = said_as("planning the coal belt"),
+  no_coal_poles = said_as("there's no way to run poles along the coal belt"),
+  coal_unreached = said_as("the coal belt is built but no coal reaches the boiler"),
+  -- Electric drills.
+  drills_no_power = said_as("electric drills: waiting for power"),
+  drills_no_spare_power = function(r) return "electric drills: waiting for spare power (power at " .. r.percent .. "%)" end,
+  no_safe_ore = function(r) return "there's no " .. r.ore .. " within " .. r.reach .. " tiles that's safe from enemy nests" end,
+  electric_spot_search = function(r) return "looking for a clear spot for an electric drill on " .. r.on end,
+  no_electric_room = function(r) return "there's no room for an electric drill on " .. r.ore .. " near the others" end,
+  -- The power plant.
+  no_water = function(r) return "there's no water within " .. r.reach .. " tiles" end,
+  steam_shore_search = function(r) return (r.more and "more " or "") .. "steam power: looking for a shore for the offshore pump" end,
+  no_water_room = function(r) return "there's no room by the water near " .. serpent.line(r.at) end,
+  plant_clash = function(r) return "steam power: the planned plant " .. r.clash .. "; planning it again" end,
+  no_boiler_fuel = said_as("steam power: nothing that burns in a boiler can be had here"),
+  -- The lab and red science.
+  lab_spot_search = said_as("looking for a clear spot for a lab by the power poles"),
+  no_pole_lab_room = said_as("there's no room for a lab by the power poles near home"),
+  no_spare_power = function(r) return "the power network at " .. pos_text.short(r.at) .. " has no spare power: more engines or fuel would give it" end,
+  no_own_network = function(r) return "there's no electric network of ours within " .. r.reach .. " tiles of home: a power plant there would give one" end,
+  no_plant_lab_room = said_as("there's no room for a lab outside the power plant's area"),
+  lab_unpowered = said_as("the lab and its poles are placed but the lab has no power"),
+  no_science_room = said_as("there's no room by the lab for the science and gear assemblers with their inserters, chests and poles"),
+  science_unfed = said_as("the science assemblers are placed but don't feed the lab"),
+  radar_spot_search = said_as("looking for a clear spot for a radar"),
+  -- Ore lines.
+  growth_no_spare_power = said_as("growing the smelting area: waiting for spare power"),
+  lines_no_spare_power = said_as("ore lines: waiting for spare power"),
+  ore_lines_planning = said_as("ore lines: planning the layout"),
+  ore_lines_held = function(r) return "ore lines wait: " .. r.held end,
+  lines_no_ore = said_as("ore lines: waiting for ore to reach the furnaces"),
+  -- Keep-busy's route, and an order that waited for its drills.
+  planning_pack = function(r) return "planning " .. r.item end,
+  waiting_to_hang = function(r) return "waiting to hang " .. r.item .. " from the bus, after the block being built" end,
+  automating_pack = function(r) return "automating " .. r.item .. " (" .. r.goal .. " " .. r.status .. ")" end,
+  autopilot_here = function(r) return "Autopilot here: " .. (r.needs_owner and ("waiting for you to " .. r.reason) or r.reason) end,
+  order_started = function(r) return "started the " .. r.order .. " with what the base has" end,
+  order_started_built = function(r) return "started the " .. r.order .. " it was building for" end,
+}

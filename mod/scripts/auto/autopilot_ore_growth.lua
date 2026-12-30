@@ -423,7 +423,7 @@ function P.grow_smelting(rec, w, limited)
   local job = s.growing
   if not job then return nil end
   local load = power_load(e, locate.home(rec))
-  if not load or load > MAX_LOAD then return nil, "growing the smelting area: waiting for spare power" end
+  if not load or load > MAX_LOAD then return nil, {code = "growth_no_spare_power"} end
   -- (A pole of ours on the belt's tiles is moved first, and the pole that takes its place gathered.)
   local how, a, b = ap_place.stage(rec, w, {label = "smelting area", places = job.places, works = s.works, row = "try"})
   if how == "wait" then return a, b end
