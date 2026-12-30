@@ -180,8 +180,10 @@ local function collected(rec, job, target)
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
-      -- (Arming's wait ends with enemies near, and is said once: kind_steps.)
-      if job.watch and not job.no_wait and how_near.at(e, "chase", enemies.ROAMING_TYPES) then job.no_wait = true end
+      -- (Arming's wait ends with enemies near, an order queued behind it or at the tick its list was planned to; it is said once: kind_steps.)
+      if job.watch and not job.no_wait then
+        job.no_wait = game.tick >= job.watch or M.queued(rec) or how_near.at(e, "chase", enemies.ROAMING_TYPES)
+      end
       if not job.no_wait and keep_waiting(rec, job, m, job.item, share) then
         if job.watch and not job.says then -- (the steps job says it: an engine doesn't tell)
           job.says = true
@@ -223,13 +225,15 @@ local kind_collect = {
     local held = rec.entity.get_item_count(args.quality and {name = args.item, quality = args.quality} or args.item)
     -- (`from`: a source supply.lua chose, that one and no other: what it doesn't bring, kind_steps asks for again.)
     local list = args.from and {} or M.machines_with(rec, args.item, args.exclude, args.count)
-    -- (`no_kit`: an order that isn't the owner's.)
-    for i = args.no_kit and #list or 0, 1, -1 do
-      if base_supply.kit(rec, list[i]) then table.remove(list, i) end
+    -- (`no_kit`: an order that isn't the owner's. `watch`: at a machine and nowhere else: what chests give of it is planned by its row, and what
+    -- they keep stays.)
+    for i = (args.no_kit or args.watch) and #list or 0, 1, -1 do
+      if base_supply.kit(rec, list[i]) or args.watch and (containers.is_chest(list[i].type) or feeders.emptied(list[i])) then table.remove(list, i) end
     end
     return {item = args.item, quality = args.quality, watch = args.watch, count = held + args.count, wanted = args.count, held = held, exclude = args.exclude,
       collect = #list > 0 and list or nil, no_wait = not args.wait, comes = args.comes, own_limit = args.comes and true or nil,
-      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true, quality = args.quality}) or nil,
+      supply = args.from and supply_errand(rec, args.item, held + args.count, {exclude = args.exclude, from = args.from, one = true, quality = args.quality})
+        or args.watch and supply_errand(rec, args.item, held + args.count, {one = true}) or nil,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)

@@ -47,8 +47,9 @@ M.chests_near = chests_near
 -- looked through.
 -- `part`: for who may not wait for the look: what shows so far (`looking`: not all is read). `waits`: for an order, which may wait at
 -- its own machine that is making a thing: counted, and taken so.
+local WAIT = 60 * 60 -- ticks from its plan on that an order waits at its own machines, for all it waits for together
 function M.at_hand(rec, part, waits)
-  local chests, opts = chests_near(rec), {row = "gear", exclude = {}, waits = waits}
+  local chests, opts = chests_near(rec), {row = "gear", exclude = {}, waits = waits and game.tick + WAIT or nil, made = {}}
   local has = supply.gear_has(rec)
   for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
   local stock, names, looking
@@ -105,7 +106,8 @@ end
 function M.fetch_plan(rec, more, named, from, away)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local hand = not from and M.at_hand(rec, false, true) or nil
+  -- (With a clear behind it, it stands at no machine: docs/decisions.md, Arming.)
+  local hand = not from and M.at_hand(rec, false, not more) or nil
   local chests = from or hand.chests
   local total = {}
   for _, s in ipairs((supply_given.holdings(chests))) do
@@ -169,15 +171,26 @@ function M.fetch_plan(rec, more, named, from, away)
   local function have(n) return e.get_item_count(n) + stock(n) end
   local r = gear.roles(e, have, seen)
   local fed, feeds = {}, {}   -- what the guns take of each ammo, what is held of it included
-  local function feed_gun(info, least)
+  local function feed_gun(info, least, count)
     local grew = {}
-    for _, k in ipairs(gear.feed_gun(e, info, have, least, seen)) do
+    for _, k in ipairs(gear.feed_gun(e, info, count or have, least, seen)) do
       local before = want[k.ammo] or 0
       fed[k.ammo], feeds[k.ammo] = math.max(fed[k.ammo] or 0, k.count), true
       need(k.ammo, k.count - e.get_item_count(k.ammo))
       if (want[k.ammo] or 0) > before then grew[#grew + 1] = k.ammo .. " x" .. want[k.ammo] end
     end
     return grew
+  end
+  -- (What a machine is still making may not come: what lies ready is fetched as if none were, so it never ends with less than that.)
+  local made = hand and hand.opts.made or {}
+  local function ready(n) return have(n) - (made[n] or 0) end
+  local sure = next(made) and gear.roles(e, ready, seen) or {}
+  for _, key in ipairs(gear.ROLE_KEYS) do
+    local info = sure[key]
+    if info then
+      if e.get_item_count(info.name) == 0 then need(info.name, 1) end
+      feed_gun(info, nil, ready)
+    end
   end
   for _, key in ipairs(gear.ROLE_KEYS) do
     local info = r[key]
@@ -199,12 +212,15 @@ function M.fetch_plan(rec, more, named, from, away)
   local incoming = threat.incoming(seen)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   -- (While gear is off it for a craft, its armor and grid are left as they are: crew/gear_swap.lua puts them back.)
-  local armor = not rec.swap and worn.valid_for_read and worn.name or nil
-  local best = armor and H.armor_value(armor, incoming) or -1
-  for _, a in ipairs(rec.swap and {} or arms.items_of_type("armor")) do
-    if has(a) and H.armor_value(a, incoming) > best then armor, best = a, H.armor_value(a, incoming) end
+  local armor
+  for _, count in ipairs(next(made) and {ready, have} or {have}) do -- (the best that lies ready, then the best with what is being made)
+    armor = not rec.swap and worn.valid_for_read and worn.name or nil
+    local best = armor and H.armor_value(armor, incoming) or -1
+    for _, a in ipairs(rec.swap and {} or arms.items_of_type("armor")) do
+      if count(a) > 0 and H.armor_value(a, incoming) > best then armor, best = a, H.armor_value(a, incoming) end
+    end
+    if armor and e.get_item_count(armor) == 0 then need(armor, 1) end
   end
-  if armor and e.get_item_count(armor) == 0 then need(armor, 1) end
   local grid = armor and prototypes.item[armor].equipment_grid
   local roboport, port_limit = false, 0
   local armor_used, armor_within = {}, {}
@@ -389,10 +405,14 @@ function M.fetch_plan(rec, more, named, from, away)
   if hand then
     local steps = {}
     for _, name in ipairs(order) do supply.take_steps(rec, name, want[name], steps, hand.opts) end
-    for _, s in ipairs(steps) do
-      local at = s.from or s
-      s.tag = "arm"
-      out[#out + 1] = {item = s.item, count = s.count, x = at.x, y = at.y, unit = s.expect_unit or at.unit, step = s}
+    for _, waits in ipairs({false, true}) do -- (what it stands and waits for: last)
+      for _, s in ipairs(steps) do
+        if (s.wait == true) == waits then
+          local at = s.from or s
+          s.tag = "arm"
+          out[#out + 1] = {item = s.item, count = s.count, x = at.x, y = at.y, unit = s.expect_unit or at.unit, step = s}
+        end
+      end
     end
     out.looking = hand.looking
   end

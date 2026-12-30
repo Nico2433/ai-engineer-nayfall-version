@@ -200,6 +200,15 @@ local function brings(machine, item, want)
   return n
 end
 
+-- The same by tick `till`, for who waits no longer (arming): as far as its crafts get by then, and nothing of a machine that stands (no power, no
+-- fuel) or that an arm empties (each is gone before it can be taken).
+local function brings_by(machine, item, want, till)
+  local recipe = making(machine, item)
+  if not recipe or smelter.cause(machine) or feeders.emptied(machine) then return 0 end
+  local crafts = math.floor((till - game.tick) / (recipe.energy / machine.crafting_speed * 60) + machine.crafting_progress)
+  return math.min(brings(machine, item, want), math.floor(crafts * rates.yield(recipe, item, rates.standing_bonus(machine, recipe)) + 0.001))
+end
+
 -- `inside` (take): wait only for what the machine can make of what was in it when the engineer got there. One an inserter
 -- keeps fed never stops, and is somebody's production: what is ready is taken and the job goes on (`job.still_made`).
 local function keep_waiting(rec, job, machine, item, wanted, inside)
@@ -247,7 +256,7 @@ P.fed_by_drill = fed_by_drill
 P.unset = unset
 P.keep_waiting = keep_waiting
 P.making = making
-P.brings = brings
+P.brings, P.brings_by = brings, brings_by
 P.output_blocked = output_blocked
 P.short_input = short_input
 P.takeable = takeable

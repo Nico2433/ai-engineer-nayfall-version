@@ -157,7 +157,9 @@ function M.may_break(rec, why, other)
   local spared = SPARED[KINDS[job.kind] or TAGS[job.defense]]
   -- (Between its fights a bite gets through; over, and only waiting to fetch its turrets, an enemy in reach does too.)
   local through = (says == "between" and why == "hit") or (says == "over" and (why == "hit" or why == "near"))
-  if spared and spared[why] and not through then return nil end
+  -- (Arming that stands at a machine has on what it fetched: a turret under attack doesn't wait for the rest.)
+  local stands = job.current and job.current.says
+  if spared and spared[why] and not (through or stands) then return nil end
   return "keep"
 end
 
