@@ -497,10 +497,11 @@ local function feed_science(rec, w)
     end
   end
   local todo, list, used = {}, {}, {}
+  local way = crafts_queue.on_the_way(rec)
   for _, f in ipairs(fills) do
     local n = f.inv.get_item_count(f.item)
     if n < f.low then
-      local want, have = f.full - n, crafts_queue.free(rec, f.item) - (used[f.item] or 0)
+      local want, have = f.full - n, crafts_queue.free(rec, f.item, nil, way) - (used[f.item] or 0)
       if have >= math.min(want, 5) then
         local give = math.min(have, want)
         todo[#todo + 1] = insert(f.entity, f.item, give)

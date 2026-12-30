@@ -186,9 +186,10 @@ local function maintenance(rec, w, refuel_only, own_only)
   if urgent then
     -- Each machine burns what fits its burner (job/feed). Handed in: what may be given of each item, and what is the round's
     -- to know. (One coal stays for the loop that is to go up: P.coal_first.)
+    local way = crafts.on_the_way(rec)
     local ask = {level = level_of, world = fuel_item, spare = {[fuel_item] = math.max(0, coal - (M.coal_first(rec, w) and 1 or 0))}, quality = {},
       resource = M.fuel_resource(fuel_item),
-      free = function(name) return crafts.free(rec, name, "kit") end,
+      free = function(name) return crafts.free(rec, name, "kit", way) end,
       brought = goals.outside and function(proto) return goals.outside.brought_fuel(rec, proto) end,
       center = function() return M.search_center(rec) end,
       kept = function(machine, name) return not M.is_hand_machine(rec, machine) and M.hand_made(rec, name) end}

@@ -362,7 +362,7 @@ local function upkeep(rec, e)
   end
   -- Nothing to load and nothing to make.
   places.dry(rec, low, true)
-  d.short = {turrets_low = #low, make = to_make, guns = without, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
+  d.short = {turrets_low = #low, make = to_make, guns = without, why = missing_kind or {code = "upkeep_uncraftable"}, since = (d.short and d.short.since) or game.tick}
   -- (Each reason once, until no turret is low.)
   missing = missing or "makings"
   d.short_told = type(d.short_told) == "table" and d.short_told or {} -- (a time, up to 0.2.80)
@@ -376,7 +376,7 @@ local function upkeep(rec, e)
         lies = M.supply_said(rec, M.supplies(rec, a.name, need), a.name, need)
       end
     end
-    util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why .. (lies and ". " .. lies or ""),
+    util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = words.say(d.short.why) .. (lies and ". " .. lies or ""),
       note = "Bring or make ammo" .. (to_make and (" (" .. to_make .. ")") or "") .. " and I load the turrets again by myself."})
   end
 end

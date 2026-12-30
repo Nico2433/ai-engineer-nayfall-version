@@ -1,6 +1,7 @@
 -- Defense vehicles: vehicle weapons and what a vehicle is loaded with.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local spider_aim = require("scripts.core.spider_aim")
 local route = require("scripts.crew.vehicle_route")
 local handcraft = require("scripts.core.handcraft")
@@ -282,9 +283,9 @@ function M.tune_vehicle_ammo(rec, v, center)
         local mode = (slot.valid_for_read and threat.blast(slot.name) > 0) and "area" or "direct"
         local safe = clear_of(r, mode == "area" and 0 or AREA_BACK)
         local want, why = "area", nil
-        if reserved then want, why = "direct", keep .. " of " .. same .. " " .. route.name(v) .. " guns stay on " .. direct .. (dense < DENSE and " (the group is scattered: " .. dense .. " per blast)" or " for what comes close")
-        elseif dense < DENSE then want, why = "direct", "the group is not dense (" .. dense .. " per blast of " .. area .. ")"
-        elseif not safe then want, why = "direct", "something is within " .. r .. " + " .. BLAST_MARGIN .. " of the " .. route.name(v) .. " (enemies, my buildings or a player)" end
+        if reserved then want, why = "direct", {code = "vehicle_direct_kept", keep = keep, of = same, vehicle = route.name(v), ammo = direct, scattered = dense < DENSE and dense or nil}
+        elseif dense < DENSE then want, why = "direct", {code = "vehicle_not_dense", dense = dense, ammo = area}
+        elseif not safe then want, why = "direct", {code = "vehicle_blast_near", radius = r, margin = BLAST_MARGIN, vehicle = route.name(v)} end
         local target = want == "area" and area or direct
         if want ~= mode and (want == "direct" or game.tick - (state.at[i] or -1e9) >= TUNE_HOLD) and not (slot.valid_for_read and slot.name == target) then
           if slot.valid_for_read then
@@ -296,7 +297,7 @@ function M.tune_vehicle_ammo(rec, v, center)
             load_slot(trunk, main, slot, target, want == "direct" and math.max(math.min(math.floor(held(target) / same), VEHICLE_FILL), 1) or VEHICLE_FILL)
             state.at[i] = game.tick
             swapped = swapped + 1
-            notes[#notes + 1] = gun.name .. " -> " .. target .. (why and (": " .. why) or ": a dense group (" .. dense .. " per blast) and nothing within the blast")
+            notes[#notes + 1] = gun.name .. " -> " .. target .. (why and (": " .. words.say(why)) or ": a dense group (" .. dense .. " per blast) and nothing within the blast")
           end
         end
       end

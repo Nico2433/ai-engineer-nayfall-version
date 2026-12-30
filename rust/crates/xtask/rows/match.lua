@@ -28,7 +28,7 @@ local words = require("scripts.words.init")
 
 local function body(facts)
   local e = {health = facts.health or 250, shield = facts.shield or 0, vehicle = facts.vehicle, position = {x = 0, y = 0},
-    character_running_speed = 0.15}
+    character_running_speed = 0.15, prototype = {running_speed = 0.15}}
   local ammo = facts.ammo or "mags"
   local gun = facts.gun ~= false and {valid_for_read = true, name = "gun", prototype = {attack = {dead = facts.dead}}} or {}
   local slot = facts.gun ~= false and {valid_for_read = true, name = ammo} or {}
