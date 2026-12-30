@@ -65,7 +65,7 @@ const PRE: &str = concat!(
     "elseif IT=='fast-transport-belt' then return at('assembling-machine-2',15.5,0.5,'express-transport-belt') end return false end ",
     "local function parts() local A=mod('autopilot') local ok,a,why=pcall(A.nested,rec,function() return A.H.get_items(rec,A.survey(rec),{{IT,5}},'test') end) ",
     "if not ok then T.over,SAID=true,'error: '..tostring(type(a)=='table' and a.message or a) return end ",
-    "if not a then T.over,SAID=true,tostring(why) return end T.rounds=(T.rounds or 0)+1 T.did=(T.did or '')..tostring(a.describe)..'; ' ",
+    "if not a then T.over,SAID=true,tostring(why and mod('words.init').say(why)) return end T.rounds=(T.rounds or 0)+1 T.did=(T.did or '')..tostring(a.describe)..'; ' ",
     "if T.rounds>8 then T.over,SAID=true,'still asking after 8 rounds: '..T.did return end ",
     "local ok2,err=pcall(J.start,rec,a.kind,a.args) if not ok2 then T.over,SAID=true,'start failed: '..tostring(type(err)=='table' and err.message or err) end end ",
 );

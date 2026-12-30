@@ -72,19 +72,19 @@ function P.init(M, shared)
     local function no(why) return nil, nil, nil, why end
     local fuel = goals.fuel_item(surface, force)
     local ins = prototypes.item[F.inserter].place_result
-    if (ins.filter_count or 0) == 0 then return no("the " .. F.inserter .. " can't be filtered") end
+    if (ins.filter_count or 0) == 0 then return no({code = "arm_unfiltered", inserter = F.inserter}) end
     local burner = reach.burner(ins)
     local drop, pick = ins.inserter_drop_position, ins.inserter_pickup_position
     local function reach_of(v) return math.max(math.abs(v.x or v[1]), math.abs(v.y or v[2])) end
     if tower.prototype.tile_width ~= 3 or not (burner and burner.fuel_categories and reach.burns(burner, fuel))
         or not reach.burns(reach.burner(tower.prototype) or {}, fuel) or reach_of(drop) > 1.5 or reach_of(pick) > 1.5 then
-      return no("it needs a 3x3 tower and a one-tile burner inserter that both burn " .. fuel)
+      return no({code = "loop_needs_burners", fuel = fuel})
     end
     local home = F.home or e.position
     local supplies = goals.farm_supplies(e, home)
     local machine, entity = seed_machine(e, reach.context(force, surface, home), recipe, fuel,
       function(name) return supplies.held[name] or supplies.chest[name] end)
-    if not machine then return no("no burner assembler for " .. F.seed .. " can be had here") end
+    if not machine then return no({code = "no_seed_assembler", seed = F.seed}) end
     local t = tower.position
     local chest = prototypes.item[F.chest].place_result.name
     local g = tower.prototype.growth_grid_tile_size or 3
@@ -176,7 +176,7 @@ function P.init(M, shared)
         end
       end
     end
-    return no("no room around the tower for the assembler, its arms and fuel chests with a cell left to plant")
+    return no({code = "no_loop_room"})
   end
 
   -- Seeds already on the way back to (or in) the tower.
