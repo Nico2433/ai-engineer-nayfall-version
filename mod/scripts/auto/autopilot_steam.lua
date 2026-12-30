@@ -640,7 +640,7 @@ local function coal_mine(rec, w)
   -- (Planned again at the same drill spot: the line's way there is looked for anew.)
   if how == "taken" then
     s.mine_plan = nil
-    return nil, "coal mine: planned again (" .. steps .. ")", partial
+    return nil
   end
   if how == "done" then
     s.mine_plan = nil
