@@ -150,9 +150,9 @@ local function about(e, to, path)
   return list[1] and list or nil
 end
 
-local function judged(e, to, back, list, path, had)
+local function judged(e, to, back, list, path, had, stay)
   if not list then return "safe", {damage = 0, pool = e.health + threat.shield_of(e)} end
-  local v = estimate(e, to, back, list, path, had)
+  local v = estimate(e, to, back, list, path, had, stay)
   if v.deadly or v.damage > v.pool then return "death", v end
   if v.units + v.guns + v.nests + v.unknown > 0 then return "risky", v end
   return "safe", v
@@ -160,8 +160,8 @@ end
 
 -- "safe", "risky" (something reaches it on the way) or "death" (it passes all it has, on the kindest assumptions) for a walk of the
 -- body `e` to `to` as it is now; `back`: and out again; `path`: its worms and turrets along these points, not the straight way.
--- With the figures (calm_walk) when it isn't safe. `had`: judged with this carried (calm_walk).
-local function walk(e, to, back, path, had)
+-- With the figures (calm_walk) when it isn't safe. `had`: judged with this carried; `stay`: seconds worked there (calm_walk).
+local function walk(e, to, back, path, had, stay)
   if path then
     local points = {path[1]}
     for i = 2, #path do
@@ -169,7 +169,7 @@ local function walk(e, to, back, path, had)
     end
     path = points
   end
-  return judged(e, to, back, about(e, to, path), path, had)
+  return judged(e, to, back, about(e, to, path), path, had, stay)
 end
 
 -- What a way costs, for no asker in particular: walk's answer. `about`: `back`, `path` (as walk's), `foes` (who is about it,
@@ -197,10 +197,13 @@ local function units_by(from, to, list, margin)
   return n
 end
 
+-- Three quarters of what it can take: an order is told it may well die there, the mod's own work doesn't set out.
+local MUCH = 0.75
+
 -- The warning of an order that goes by a risky way. From three quarters of what it can take, it says it may well die there, and
 -- what would help: nothing asks and nothing is refused.
 local function warning(v)
-  if v.damage < 0.75 * v.pool then return "A risky way: " .. M.seen(v) end
+  if v.damage < MUCH * v.pool then return "A risky way: " .. M.seen(v) end
   return "A risky way, and it may well kill me: " .. M.seen(v) .. ". What would help: " .. M.would_help(v)
 end
 
@@ -297,8 +300,8 @@ local function at(p) return math.floor(p.x) .. ", " .. math.floor(p.y) end
 
 -- The answer to an order to go to `to`: where it goes, and the line the reply says when that isn't a safe way; nil and why not
 -- when it is sure death. `short`: it may stop at the last spot short of one that is (a walk to look at something).
-local function ordered(e, to, short)
-  local level, v = walk(e, to)
+local function ordered(e, to, short, stay)
+  local level, v = walk(e, to, nil, nil, nil, stay)
   if level == "safe" then return to end
   if level == "risky" then return to, warning(v) end
   local spot = short and M.short_of(e, to)
@@ -316,14 +319,15 @@ local function ordered(e, to, short)
 end
 
 -- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
--- as far as isn't), "work" (the mod's own on the way of its job: unless sure death; `back`), "trip" (one that can wait: its
+-- as far as isn't), "work" (the mod's own on the way of its job: below MUCH of what it can take and never by a nest; `back`), "trip" (one that can wait: its
 -- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged
 -- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"; "risky" is nothing against work), `by`
--- (where an order goes), `words`, `v` (the figures). Changes nothing.
+-- (where an order goes), `words`, `v` (the figures); "nest": the end is by one. `stay` (order, work): seconds it works there.
+-- Changes nothing.
 function M.may(e, to, who, about_way)
   local o = about_way or {}
   if who == "order" then
-    local spot, line = ordered(e, to, o.short)
+    local spot, line = ordered(e, to, o.short, o.stay)
     return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line}
   end
   if who == "trip" then
@@ -331,8 +335,10 @@ function M.may(e, to, who, about_way)
     return {go = stop == nil, code = stop == "units" and "near" or stop, v = v, words = words}
   end
   assert(who == "work", "calm: no such asker: " .. tostring(who))
-  local level, v = walk(e, to, o.back)
-  return {go = level ~= "death", code = level ~= "safe" and level or nil, v = v}
+  local level, v = walk(e, to, o.back, nil, nil, o.stay)
+  local nest = (v.nests or 0) > 0
+  return {go = level == "safe" or not nest and level ~= "death" and v.damage < MUCH * v.pool,
+    code = level == "death" and "death" or nest and "nest" or level ~= "safe" and level or nil, v = v}
 end
 
 -- Where a trip that turns back goes: the nearest loaded turret of its own that it can walk to, else `from`, the way it came.

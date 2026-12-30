@@ -57,6 +57,12 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmghost") {
         session.server(options(), ghost).await?;
     }
+    if wanted("wayedge") {
+        session.server(options(), edge).await?;
+    }
+    if wanted("waybehind") {
+        session.server(options(), behind_them).await?;
+    }
     if wanted("calmcloser") {
         session.server(options(), closer).await?;
     }
@@ -466,6 +472,50 @@ async fn ghost(server: &Server) -> R<()> {
         case,
         built == 0.0,
         "nothing is built under the worm's reach: {built}"
+    );
+    Ok(())
+}
+
+/// A ghost 5 tiles past a worm's range is built: the margin over a range is 2.
+async fn edge(server: &Server) -> R<()> {
+    let case = "defense/wayedge";
+    let mut feed = stage(server, "big-worm-turret", 1, 47, 4).await?;
+    modl(server, &format!(
+        "local e={E} e.insert{{name='wooden-chest',count=1}} e.surface.create_entity{{name='entity-ghost',inner_name='wooden-chest',position={{1.5,1.5}},force=e.force}} rcon.print(1)"
+    ))
+    .await?;
+    let _ = feed
+        .game
+        .tool(
+            "build_ghosts",
+            json!({"x": 1, "y": 1, "radius": 4, "by_hand": true}),
+        )
+        .await?;
+    wait_ticks(server, 600).await?;
+    feed.poll().await?;
+    let built = num(
+        server,
+        "rcon.print(game.surfaces[1].count_entities_filtered{name='wooden-chest'})",
+    )
+    .await?;
+    check!(case, built == 1.0, "it's out of the worm's reach: {built}");
+    Ok(())
+}
+
+/// A walk of the mod's own to a quiet spot with biters between isn't begun.
+async fn behind_them(server: &Server) -> R<()> {
+    let case = "defense/waybehind";
+    stage(server, "medium-biter", 12, 30, 0).await?;
+    let said = modl(
+        server,
+        "local r for _,id in ipairs(mod('util').engineer_order()) do r=r or storage.engineers[id] end \
+         local ok,why=pcall(mod('job.jobs_walking').check_spot,r,{x=80,y=0}) rcon.print(ok and 'goes' or tostring(why))",
+    )
+    .await?;
+    check!(
+        case,
+        said.contains("too dangerous"),
+        "the way counts, not only its end: {said}"
     );
     Ok(())
 }

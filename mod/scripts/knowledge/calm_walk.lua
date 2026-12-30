@@ -8,6 +8,7 @@ local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 
 local AT_NEST = 12 -- an end this near a nest wakes it, with units nobody can count yet
+local MARGIN = 2 -- tiles past the range of a worm or gun: a path is followed to 0.6 of a point, the body is 0.4 wide
 
 -- Of the way from `a` to `b`: the tiles within `r` of `c`, how far along they begin, and the way's length; nil: none.
 local function within(a, b, c, r)
@@ -79,11 +80,12 @@ end
 
 -- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads them).
 -- Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given. `had`: what
--- another body had on (carries), to say what this way would cost with that in place of its own.
+-- another body had on (carries), to say what this way would cost with that in place of its own. `stay`: seconds it works at
+-- `to`, hurt by each worm and gun that reaches there.
 -- Returns {damage, pool, units, guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
 -- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
 -- (`units`, `guns`) and never refused.
-local function estimate(e, to, back, list, path, had)
+local function estimate(e, to, back, list, path, had, stay)
   local from = e.position
   local speed = math.max(e.character_running_speed * 60, 1)
   had = had or carries(e)
@@ -104,7 +106,7 @@ local function estimate(e, to, back, list, path, had)
       end
     elseif fixed and not enemies.can_fire(f) then
     else
-      local notice = fixed and range + 1 or enemies.notice(proto)
+      local notice = fixed and range + MARGIN or enemies.notice(proto)
       local tiles, begins, len = within(from, to, f.position, notice)
       if fixed and path then tiles = along_path(path, f.position, notice) end
       -- (The place of one worm or turret that reaches the way, for who remembers what turned a trip back.)
@@ -142,7 +144,7 @@ local function estimate(e, to, back, list, path, had)
           seconds = math.max(0, (back and 2 * len or len - begins) / speed - caught)
         else
           local near = fixed and tiles or (within(from, to, f.position, range + 1) or 0)
-          seconds = near / speed * (back and ends_in and 2 or 1)
+          seconds = near / speed * (back and ends_in and 2 or 1) + (fixed and ends_in and stay or 0)
         end
         -- (Met, however briefly: that is a risky way. Hurt: only while there is time to.)
         do

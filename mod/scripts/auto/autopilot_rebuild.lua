@@ -10,6 +10,7 @@ local jobs = require("scripts.job.jobs")
 local goals = require("scripts.production.goals")
 local decide = require("scripts.auto.autopilot_rebuild_decide")
 local danger = require("scripts.knowledge.danger")
+local how_near = require("scripts.knowledge.calm")
 local parts = require("scripts.knowledge.parts")
 local by_type = require("scripts.core.built")
 local ap_core = require("scripts.auto.autopilot_core")
@@ -142,8 +143,10 @@ local function works_facts(s, near, rec, key, part, robots)
     local position = {x = part.x, y = part.y}
     local chunk = geometry.chunk_key(position)
     near[chunk] = near[chunk] or danger.assess(rec.entity.surface, position, rec.entity.force)
-    if near[chunk].level ~= "deadly" then return nil end
-    return near[chunk].base and "stays" or "roams"
+    local a = near[chunk]
+    if a.level == "deadly" and a.base then return "stays" end
+    if a.go == nil then a.go = how_near.may(rec.entity, position, "work").go end
+    return not a.go and "roams" or nil
   end
   return f
 end
