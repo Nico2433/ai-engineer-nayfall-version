@@ -7,6 +7,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
+local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local source = require("scripts.job.blueprint_source")
 local ground = require("scripts.job.ground")
 
@@ -24,7 +25,7 @@ for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1] = t end
 function M.bill(rec, cost)
   local e = rec.entity
   local short, cannot = {}, {}
-  local of = jobs.have(rec, "build", {by = not jobs.by_build_order(rec) and rec.owner or nil})
+  local of = jobs.have(rec, "build", {by = not by_build_order(rec) and rec.owner or nil})
   for _, c in ipairs(cost or {}) do
     local quality = c.quality or "normal"
     local have = e.get_item_count{name = c.name, quality = quality}
