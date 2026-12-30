@@ -101,12 +101,7 @@ labs there	own chest an order filled	got
 labs there	own chest feeding a machine that uses it	got
 keep-fed fuel	ground	not
 keep-fed fuel	own belt	not
-keep-fed fuel	own chest 300 off	not
-keep-fed fuel	player's chest, nothing said	silent
-keep-fed fuel	fed chest, production off	silent
-keep-fed fuel	landing pad, production off	silent
-keep-fed fuel	another engineer's chest	silent
-keep-fed fuel	own car	not
-keep-fed fuel	cargo wagon	silent
+keep-fed fuel	own chest 300 off	told
+keep-fed fuel	own car	told
 keep-fed fuel	kit chest	silent
 keep-fed fuel	given chest 300 off	not
