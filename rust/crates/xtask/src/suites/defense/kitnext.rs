@@ -287,6 +287,19 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
         done.contains("40 wood from the kit chest"),
         "the owner's craft takes from the kit chest and says so: {done}"
     );
+    // The 60 left are short of 40 chests: refused, nothing is taken, and nothing is said to have been.
+    let refused = tool(
+        &feed,
+        "craft",
+        json!({"recipe": "wooden-chest", "count": 40}),
+    )
+    .await?
+    .to_string();
+    check!(
+        case,
+        refused.contains("wood") && !refused.contains("from the kit chest"),
+        "a refused craft doesn't say it took from the kit chest: {refused}"
+    );
     // Two fed chests a hundred tiles off, neither holding enough alone.
     modl(
         server,
