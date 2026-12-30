@@ -24,6 +24,7 @@ local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local geometry = require("scripts.core.geometry")
 local gone = require("scripts.core.gone")
 local chain = require("scripts.core.job_chain")
@@ -469,7 +470,7 @@ function M.describe(rec)
   local job = rec.job
   if not job then return nil end
   local d = {kind = job.kind, doing = job.describe}
-  if job.kind == "steps" then
+  if job.steps then
     -- (A step not yet started that waits for its item is the one after `index`.)
     d.doing = "step " .. math.max(job.index + (job.waiting and 1 or 0), 1) .. " of " .. #job.steps ..
       (job.current and (": " .. job.current.describe) or job.waiting and (": " .. job.waiting) or "")
@@ -485,6 +486,15 @@ function M.describe(rec)
     d.done = job.item and (rec.entity.get_item_count(job.item) - job.start_count) or job.mined
   end
   return d
+end
+
+-- A vehicle it drove destroyed `entity` of its force's: gone with the blow, so on no repair list. Kept by name and place for a job's
+-- end to say.
+function M.note_broke(rec, entity)
+  local war = rec.defense or {}
+  rec.defense = war
+  war.broke = war.broke or {}
+  war.broke[#war.broke + 1] = {name = entity.name, x = entity.position.x, y = entity.position.y}
 end
 
 local function end_job(rec, job, ok, result)
@@ -516,6 +526,17 @@ local function end_job(rec, job, ok, result)
     if job.task and rec.job and not rec.job.auto then M.give_task(rec, job.task)
     elseif job.task and M.on_task_finished then M.on_task_finished(rec, job, ok, result) end
     return
+  end
+  -- What a vehicle it drove destroyed, said with the end of a job that is told, arrived or not (the ends above tell the model nothing).
+  local broke = rec.defense and rec.defense.broke
+  if broke then
+    rec.defense.broke = nil
+    local said = words.say({code = "vehicle_broke", things = broke})
+    if not ok then result = (type(result) == "table" and result.message or tostring(result)) .. ". " .. said
+    else
+      if type(result) ~= "table" then result = {done = result} end
+      result.destroyed = said
+    end
   end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.id, ok and "job_done" or "job_failed",

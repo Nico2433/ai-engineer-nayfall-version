@@ -533,3 +533,88 @@ pub(super) async fn ride_hit(server: &Server, feed: &mut Feed) -> R<()> {
     );
     Ok(())
 }
+
+/// What the vehicle it drives destroys of its force's is said when the drive ends, arrived or not, by name and place. `CASE=vehbreaks`.
+pub(super) async fn vehicle_breaks(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/vehicle-breaks";
+    server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.defense={kit_on=false} \
+             for _,x in pairs(s.find_entities_filtered{area={{-120,-120},{120,120}}}) do if x.valid and x~=e and x.type~='character' and (x.force.name=='enemy' or x.force==e.force) then x.destroy() end end \
+             local t={} for x=-90,90 do for y=-90,90 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) \
+             for _,x in pairs(s.find_entities_filtered{area={{-90,-90},{90,90}},type={'tree','simple-entity','cliff'}}) do x.destroy() end \
+             e.clear_items_inside() e.teleport({-40,-40}) e.health=e.max_health \
+             local k=s.create_entity{name='tank',position={-44,-40},force=e.force} k.insert{name='coal',count=30} storage.vb=k rcon.print(1)",
+        )
+        .await?;
+    // (A blow of the tank's, as a collision is one: damage of type impact with the vehicle as its cause.)
+    let under_way = async |past: f64| {
+        server
+            .until("the tank under way", 60.0, async || {
+                let moved = server
+                    .mod_lua(&format!(
+                        "local k=storage.vb rcon.print((k.get_driver()~=nil and k.position.x>{past}) and 1 or 0)"
+                    ))
+                    .await?;
+                Ok((moved.trim() == "1").then_some(()))
+            })
+            .await
+    };
+    let broken = async |things: &str| {
+        server
+            .mod_lua(&format!(
+                "local k=storage.vb local e=storage.engineers[0].entity for _,t in ipairs{{{things}}} do \
+                 local x=k.surface.create_entity{{name=t[1],position={{t[2],t[3]}},force=e.force}} x.damage(100000,e.force,'impact',k,k) end rcon.print(1)"
+            ))
+            .await
+    };
+
+    let done = feed.count("job_done");
+    tool(feed, "drive", json!({"x": 30, "y": -40, "vehicle": "tank"})).await?;
+    under_way(-30.0).await?;
+    broken("{'pipe',-20.5,-60.5},{'stone-wall',-18.5,-60.5}").await?;
+    feed.until(server, "the drive ending", 240.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > 0
+    })
+    .await?;
+    let ev = feed.events.last().cloned().unwrap_or_default();
+    let said = ev["data"]["result"]["destroyed"]
+        .as_str()
+        .unwrap_or_default();
+    check!(
+        case,
+        said.contains("pipe at (-20.5,-60.5)") && said.contains("stone-wall at (-18.5,-60.5)"),
+        "arrived, it says what it destroyed: {ev}"
+    );
+
+    // Failed on the way: the reason says it, and only what this drive destroyed.
+    let failed = feed.count("job_failed");
+    tool(
+        feed,
+        "drive",
+        json!({"x": -40, "y": -40, "vehicle": "tank", "leave": false}),
+    )
+    .await?;
+    server
+        .until("the tank under way again", 60.0, async || {
+            let moved = server
+                .mod_lua("local k=storage.vb rcon.print((k.get_driver()~=nil and k.speed~=0) and 1 or 0)")
+                .await?;
+            Ok((moved.trim() == "1").then_some(()))
+        })
+        .await?;
+    broken("{'pipe',-10.5,-60.5}").await?;
+    server.mod_lua("storage.vb.destroy()").await?;
+    feed.until(server, "the drive failing", 60.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed.events.last().cloned().unwrap_or_default();
+    let said = why["data"]["reason"].as_str().unwrap_or_default();
+    check!(
+        case,
+        said.contains("pipe at (-10.5,-60.5)") && !said.contains("stone-wall"),
+        "failed, it says what it destroyed this time: {why}"
+    );
+    Ok(())
+}

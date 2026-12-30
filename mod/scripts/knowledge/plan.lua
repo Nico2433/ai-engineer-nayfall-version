@@ -6,6 +6,7 @@ local rates = require("scripts.core.rates")
 local ways = require("scripts.knowledge.ways")
 local sources = require("scripts.knowledge.sources")
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local core_proto = require("scripts.core.proto")
 local labs = require("scripts.core.labs")
 local facts = require("scripts.knowledge.plan_machines")
@@ -546,7 +547,7 @@ function M.run(rec, args, here)
       local lab, why = util.lab_to_make(force, e.surface, first)
       next_text = (labs.count(e.surface, e.force) > 0 and "No lab here takes the packs " .. first.name .. " needs. " or "") ..
         (lab and ("Build a " .. lab .. ", power or fuel it, put science packs in it, then research " .. first.name)
-          or ("Research " .. first.name .. " can't be run yet: " .. why))
+          or ("Research " .. first.name .. " can't be run yet: " .. words.say(why)))
     else
       next_text = "Research " .. first.name .. " (research tool with technology " .. first.name .. "), and keep the labs stocked" ..
         (current and (" (the labs are on " .. current.name .. ", which isn't on the way)") or "")

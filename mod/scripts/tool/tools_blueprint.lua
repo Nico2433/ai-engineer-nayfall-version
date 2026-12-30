@@ -1,5 +1,6 @@
 -- Part of tools: `blueprint` (list what the engineer can build from, build one: its ghosts are placed like a player pastes it, then the
 -- `ghosts` job builds exactly those). The sources, the picking and the placing are job/blueprint_source.lua and job/blueprint_place.lua.
+local words = require("scripts.words.init")
 local common = require("scripts.tool.tools_common")
 local util = require("scripts.core.util")
 local marks = require("scripts.crew.marks")
@@ -16,7 +17,7 @@ tools.blueprint = function(rec, args)
   if action == "ghost" then
     if type(args.name) ~= "string" or args.x == nil or args.y == nil then util.fail("ghost needs name (the building), x and y") end
     local ghost, why = place.ghost(rec, args.name, {x = tonumber(args.x), y = tonumber(args.y)}, args.direction)
-    if not ghost then util.fail("The " .. args.name .. " " .. why .. ". Nothing was placed") end
+    if not ghost then util.fail("The " .. args.name .. " " .. words.say(why) .. ". Nothing was placed") end
     return {ghost = args.name, at = {x = ghost.position.x, y = ghost.position.y}, direction = args.direction,
       robots = place.robots_cover(rec, {ghost}) or nil,
       note = "Only the ghost is placed: construction robots build it, or call build_ghosts at the spot to build it by hand."}

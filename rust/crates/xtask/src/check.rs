@@ -681,11 +681,11 @@ pub fn mod_rules() -> R<()> {
     })?;
     let mut suites = source("rust/crates/xtask/src", "rs", &|p| p)?;
     suites.retain(|(p, _)| !p.ends_with("lua_fields.rs"));
-    bad.extend(crate::lua_fields::missing(&modules, &suites));
-    // (The recorded surface: a key that is meant to go leaves the record with `cargo xtask mod-api --write`.)
+    suites.extend(source("rust/crates/xtask/src", "lua", &|p| p)?);
     let recorded = crate::disk::text(&repo.join("rust/crates/xtask/fixtures/mod-api.json"))
         .map_err(|e| format!("mod-api.json: {e}"))?;
     let recorded = serde_json::from_str(&recorded).map_err(|e| format!("mod-api.json: {e}"))?;
+    bad.extend(crate::lua_fields::missing(&modules, &suites, &recorded));
     bad.extend(
         crate::lua_fields::api_gone(&modules, &recorded)
             .into_iter()

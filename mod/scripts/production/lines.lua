@@ -242,7 +242,7 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
   if fd then
     line.fuel_drills, line.fuel_drill, line.fuel_resource = fd.count, fd.drill, fd.resource
     line.fuel_mined = math.floor(fd.gross * 10 + 0.5) / 10
-    -- (Kept for when no patch is near enough the line's head: belt_line.place blocks the goal with it.)
+    -- (Kept for when no patch is near enough the line's head: belt_line.step blocks the goal with it.)
     line.over_budget = over
     line.fuel_by = "its own " .. fuel .. " drills (" .. fd.count .. " " .. fd.drill .. "s mining " .. util.per_s(line.fuel_mined) .. " " .. fuel ..
       "/s onto the fuel lane), " .. util.per_s(line.fuel_min) .. " " .. fuel .. "/s in all"

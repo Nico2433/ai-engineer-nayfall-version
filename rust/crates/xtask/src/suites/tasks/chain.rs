@@ -90,8 +90,7 @@ case("evade over", hit, over)
 -- A clear that arms first: the arming is what the tool starts, the clear waits behind it.
 local function arms_first(eid)
   local rec = storage.engineers[eid]
-  J.start(rec, "walk", {x = 50, y = 50})
-  rec.job.defense, rec.job.describe = "arm", "arming"
+  J.start(rec, "arm", {steps = {{action = "walk_to", x = 50, y = 50}}, tolerant = true, defense = "arm", describe = "arming"})
   rec.job.then_job = {kind = "clear", describe = "clearing the nests"}
 end
 local function clears(how)
@@ -107,10 +106,10 @@ local function fails() mod("core.util").fail("too many of them") end
 case("arm then fails", nil, clears(fails), arms_first)
 case("arm then done", nil, clears(function() return {} end), arms_first)
 case("arm fails", nil, function(rec)
-  local tick = J.kinds.walk.tick
-  J.kinds.walk.tick = fails
+  local tick = J.kinds.arm.tick
+  J.kinds.arm.tick = fails
   J.tick()
-  J.kinds.walk.tick = tick
+  J.kinds.arm.tick = tick
 end, arms_first)
 case("arm stop", nil, stop, arms_first)
 case("arm cancel", nil, cancel, arms_first)

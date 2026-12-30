@@ -1,4 +1,5 @@
 -- Job part, base supply errands: supply_done/supply_report and the supply job kind.
+local words = require("scripts.words.init")
 local access = require("scripts.core.access")
 local shared = require("scripts.job.jobs_shared")
 local M = shared.facade
@@ -108,7 +109,7 @@ local function supply_done(rec, job, ph)
     ph.receipts[#ph.receipts + 1] = got.receipt
     gui.note(rec.id, got.receipt)
   else
-    ph.changed = why
+    ph.changed = why and words.say(why)
   end
   return false
 end

@@ -64,7 +64,7 @@ local function promised(rec, chest, item)
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
     local job = other ~= rec and other.job
-    if job and job.kind == "steps" and other.entity and other.entity.valid and other.entity.surface == chest.surface then
+    if job and job.steps and other.entity and other.entity.valid and other.entity.surface == chest.surface then
       for i = math.max(job.current and job.index or job.index + 1, 1), #job.steps do
         local step = job.steps[i]
         if step.action == "take" and step.item == item and step.x == at.x and step.y == at.y then n = n + (step.count or 0) end

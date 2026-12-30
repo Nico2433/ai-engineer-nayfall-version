@@ -164,15 +164,15 @@ end
 function M.why_kept(old, proto, quality)
   if proto.type == "splitter" and old.type == "transport-belt" then return nil end
   if old.name == proto.name then
-    if old.quality.name ~= quality then return "is of " .. old.quality.name .. " quality" end
+    if old.quality.name ~= quality then return {code = "kept_quality", quality = old.quality.name} end
     return nil
   end
   if old.type == proto.type then
     local new, had = M.rank(proto, quality), M.rank(old.prototype, old.quality.name)
-    if new < had then return "is better than a " .. proto.name end
+    if new < had then return {code = "kept_better", name = proto.name} end
     if new > had then return nil end
   end
-  return "is another kind of thing than a " .. proto.name
+  return {code = "kept_other_kind", name = proto.name}
 end
 
 -- Another building of `name`'s fast-replace group on the ground: the game's check calls that free (it could be replaced), but a script
