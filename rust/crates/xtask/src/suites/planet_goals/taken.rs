@@ -13,7 +13,7 @@ const LOOK: &str = r#"local g = mod('goals').get(0, "@id@") local t = storage.t_
 
 /// Takes the entity `@pick@` of the goal (an expression over `g` and `s`) as a player would; the engineer is given its item, and the
 /// line's parts are due to be looked at again at once (every ten minutes otherwise).
-const TAKE: &str = r#"local g = mod('goals').get(0, "@id@") local s = game.surfaces[g.surface] local x = @pick@ local unit = x.unit_number local bound = storage.parts.units[unit] ~= nil g.parts_checked = nil storage.t_taken = {name = x.name, position = x.position, direction = x.direction} mod('parts').taken(unit) x.destroy() storage.engineers[0].entity.insert{name = storage.t_taken.name, count = 1} rcon.print(helpers.table_to_json({bound = bound, status = g.status}))"#;
+const TAKE: &str = r#"local g = mod('goals').get(0, "@id@") local s = game.surfaces[g.surface] local x = @pick@ local unit = x.unit_number local bound = storage.parts.units[unit] ~= nil g.parts_checked = nil storage.t_taken = {name = x.name, position = x.position, direction = x.direction} mod('parts').taken(unit) x.destroy() mod('goals').parts_watch() storage.engineers[0].entity.insert{name = storage.t_taken.name, count = 1} rcon.print(helpers.table_to_json({bound = bound, status = g.status}))"#;
 
 async fn look(world: &World<'_>, id: &str) -> R<Value> {
     lua_json(world, &(modlua("") + &tpl(LOOK, &[("id", &id)]))).await

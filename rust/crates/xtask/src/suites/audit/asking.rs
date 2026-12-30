@@ -93,7 +93,7 @@ const ASKED_ONLY: &str = r#"for x = 25, 44 do for y = -5, 14 do s.create_entity{
     G.take_up(rec.id, made)
     local chest = put('wooden-chest', 40.5, 20.5) rec.built[chest.unit_number] = chest
     made.block = {outputs = {{chest = {x = 40.5, y = 20.5}}}}
-    mod('parts').bind(rec.id, made, chest) mod('parts').taken(chest.unit_number, nil) chest.destroy()
+    mod('parts').bind(rec.id, made, chest) mod('parts').taken(chest.unit_number, nil) chest.destroy() G.parts_watch()
     assert(made.status == 'PAUSED_BY_OWNER', 'not paused for its chest: ' .. made.status)
     check('PAUSED_BY_OWNER', 'paused')
     assert(mod('parts').removed(made) == 1, 'the taken chest was put back')
