@@ -595,7 +595,7 @@ async fn alone(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
-/// The nine scenes, run with the other cases of `armlevels`.
+/// The ten scenes, run with the other cases of `armlevels`.
 pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     if wanted("armwaits") {
         waits(server, feed, bad).await?;
@@ -611,6 +611,9 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     }
     if wanted("armrole") {
         hand::said_roles(server, feed, bad).await?;
+    }
+    if wanted("armpays") {
+        hand::pays(server, feed, bad).await?;
     }
     if wanted("kitmade") {
         hand::made_once(server, feed, bad).await?;

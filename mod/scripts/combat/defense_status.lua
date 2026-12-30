@@ -80,7 +80,11 @@ end
 local function equip_all(rec, args)
   local result = M.arm(rec, args)
   local e = rec.entity
-  local _, by = M.kit.make_gun(rec, e)
+  local made, by = M.kit.make_gun(rec, e, not args.surplus and args or nil)
+  if made and not args.surplus then
+    result.crafting = result.crafting or {}
+    result.crafting[#result.crafting + 1] = made
+  end
   -- (`args.unread`: the caller takes nothing back, so none of the report is worked out.)
   if args.unread then return {} end
   local roles = {}

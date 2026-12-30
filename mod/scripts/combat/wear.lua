@@ -203,12 +203,12 @@ end
 
 -- A gun the plan over what it holds or could make wants and that it lacks: `make(gun)` orders one and says whether it did. Returns
 -- the gun ordered and, when none was, that plan.
-function M.make_gun(rec, e, foes, make)
+function M.make_gun(rec, e, foes, make, ordered)
   local main = e.get_main_inventory()
   local want, r = M.wanted(e, foes)
   for _, w in ipairs(want) do
     if e.get_inventory(defines.inventory.character_guns).get_item_count(w.name) == 0 and not main.find_item_stack(w.name)
-        and not crafts.busy(rec) and make(w.name) then
+        and (ordered and not crafts.pending(rec, w.name) or not ordered and not crafts.busy(rec)) and make(w.name) then
       return w.name
     end
   end

@@ -146,11 +146,13 @@ function M.total(rec, name, n)
   if spare >= n then return have end
   return have + n - spare + math.max(keep - (held or keep), 0)
 end
--- A gun it lacks for a role is made from spare materials (the arming itself puts guns into slots: defense.arm).
-local function make_gun(rec, e)
+-- A gun it lacks for a role is made (the arming itself puts guns into slots: defense.arm). `order`: the arguments of an order, which
+-- pays as arm does for its main gun (what a goal saves too, behind a craft under way); nil: its own pass, from spare materials only.
+local function make_gun(rec, e, order)
   return wear.make_gun(rec, e, defense.foes(rec), function(name)
+    if order then return H.can_craft(e, name) and H.craft(rec, name, 1, order.quiet) > 0 end
     return H.can_craft(e, name) and H.surplus_ok(rec, name) and H.craft(rec, name, 1, true, "kit") > 0
-  end)
+  end, order ~= nil)
 end
 M.make_gun = make_gun
 -- The prototype memos a pass reads, built ahead a slice a call after a load (knowledge/warm.lua): the first pass would otherwise build

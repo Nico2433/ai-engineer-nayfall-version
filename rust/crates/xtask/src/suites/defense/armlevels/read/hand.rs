@@ -144,3 +144,25 @@ pub(super) async fn said_roles(server: &Server, feed: &mut Feed, bad: &mut Vec<S
     }
     Ok(())
 }
+
+/// A goal saving the plates: an order makes both guns it lacks out of them, its own pass neither.
+pub(super) async fn pays(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local D,C=mod('defense'),mod('crafts') \
+         for _,n in ipairs({'submachine-gun','rocket-launcher'}) do e.force.recipes[n].enabled=true end \
+         for _,n in ipairs({'iron-plate','copper-plate','iron-gear-wheel','electronic-circuit'}) do e.insert{name=n,count=100} end \
+         e.insert{name='firearm-magazine',count=100} e.insert{name='rocket',count=40} \
+         r.auto=r.auto or {} r.auto.saving_plates={goal=1,till=game.tick+36000} \
+         local function said() return tostring(C.pending(r,'submachine-gun') and true or false)..' '..tostring(C.pending(r,'rocket-launcher') and true or false) end \
+         D.arm(r,{surplus=true,quiet=true,unread=true}) D.kit.make_gun(r,e) local own=said() \
+         D.arm_up(r,{held_only=true,quiet=true}) rcon.print(own..' / '..said()) r.auto.saving_plates=nil",
+    )
+    .await?;
+    println!("read\tarmpays\t{}", got.trim());
+    if got.trim() != "false false / true true" {
+        bad.push(format!("armpays: {}", got.trim()));
+    }
+    Ok(())
+}
