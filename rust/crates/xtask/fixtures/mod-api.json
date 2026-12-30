@@ -1121,6 +1121,7 @@
     "would_help": "function"
   },
   "calm_round": {
+    "about": "function",
     "way_round": "function"
   },
   "calm_walk": {
@@ -2435,6 +2436,7 @@
     "chest_at": "function",
     "chosen_recipes": "function",
     "claims_near": "function",
+    "clear_it": "function",
     "column_power": "function",
     "come_back": "function",
     "counted_chests": "function",
@@ -2470,6 +2472,7 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
+    "ground_free": "function",
     "ground_taken": "function",
     "had_here": "function",
     "hands_off": "function",

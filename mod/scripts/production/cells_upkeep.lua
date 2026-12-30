@@ -183,6 +183,7 @@ function P.init(M, shared)
     if #lost == 0 then goal.lost_why, goal.lost_says = nil, nil end
     if game.tick - (goal.parts_checked or -36000) >= (#lost > 0 and 3600 or 36000) then
       local fill, waiting = build(rec, w, goal, h)
+      goal.bill = nil
       if fill then
         fill.info = fill.info or {label = "feeding"}
         fill.info.goal_id, fill.info.origin = goal.id, goal.origin
@@ -242,6 +243,7 @@ function P.init(M, shared)
       if building and not stood then
         local stuck, code
         action, why, stuck, code = build(rec, w, goal, h)
+        goal.bill = nil
         if stuck then
           -- (A block of which something stands is never forgotten: the goal goes on with the same one.)
           if not parts.stands(goal) then

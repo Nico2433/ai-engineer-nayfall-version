@@ -1,4 +1,5 @@
-//! A chest of the player's on the last machine's spot of a column beside the bus: the others go up, then the goal says what stands where.
+//! A chest of the player's on the last machine's spot of a column beside the bus: the others go up, then the goal says what stands where;
+//! the chest gone, it finishes.
 use super::{lay_out, tool};
 use crate::server::Server;
 use crate::suites::util::modl;
@@ -23,7 +24,7 @@ pub(super) async fn run(server: &Server) -> R<()> {
         .until("the column's plan", 60.0, async || {
             let out = modl(server, &format!("{GOAL}{}", concat!(
                 "if not (b and b.machines) then return end local p = G.machine_pos(b, #b.machines) ",
-                "assert(s.create_entity{name = 'wooden-chest', position = p, force = 'player'}, 'no chest') rcon.print(#b.machines)",
+                "storage.t_chest = assert(s.create_entity{name = 'wooden-chest', position = p, force = 'player'}, 'no chest') rcon.print(#b.machines)",
             )))
             .await?;
             Ok(out.trim().parse::<usize>().ok())
@@ -55,5 +56,14 @@ pub(super) async fn run(server: &Server) -> R<()> {
             && said.contains("stands where"),
         "the other machines are up and the goal names the chest ({said})"
     );
+    // The chest taken away, the goal goes on by itself and the last machine goes up (looked at every five minutes).
+    modl(server, "storage.t_chest.destroy() game.speed = 20").await?;
+    server
+        .until("the column finished", 600.0, async || {
+            let out = modl(server, &format!("{GOAL}{}", "if g.status ~= 'BLOCKED' and s.count_entities_filtered{type = 'assembling-machine'} == #b.machines then rcon.print('up') end")).await?;
+            Ok((out.trim() == "up").then_some(()))
+        })
+        .await?;
+    println!("taken: the chest gone, the column is finished");
     Ok(())
 }
