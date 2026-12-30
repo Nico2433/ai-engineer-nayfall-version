@@ -233,11 +233,9 @@ function P.lacking(b, rec, left)
   b.lacks, b.lacks_stock = lack and bill or nil, nil
   -- (Should the bill say nothing and the getting still can't: what the getting says, and then that item held or takeable.)
   for _, item in ipairs(not lack and sorted.keys(bill) or {}) do
-    rec.needed = nil -- (set by whatever finds itself short of something it can't get: autopilot_acquire, autopilot_hand)
-    local ok, action = pcall(jobs.get_items, rec, {{item, bill[item]}}, "block")
+    local ok, action, why = pcall(jobs.get_items, rec, {{item, bill[item]}}, "block")
     if ok and action then return table.concat(parts, ", "), nil, true end -- it is being got
-    local need = ok and rec.needed
-    rec.needed = nil
+    local need = ok and why and why:match("needs ([%w%-_]+)")
     if need then
       b.lacks, b.lacks_stock = {[need] = 1}, true
       lack = need
