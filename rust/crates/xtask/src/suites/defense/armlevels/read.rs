@@ -547,6 +547,15 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armtwice") {
         making::twice(server, feed, bad).await?;
     }
+    if wanted("armagain") {
+        making::again(server, feed, bad).await?;
+    }
+    if wanted("armsome") {
+        making::some(server, feed, bad).await?;
+    }
+    if wanted("armslow") {
+        making::slow(server, feed, bad).await?;
+    }
     if wanted("armbrings") {
         making::brings(server, feed, bad).await?;
     }

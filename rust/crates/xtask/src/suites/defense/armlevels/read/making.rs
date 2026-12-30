@@ -182,3 +182,180 @@ pub(super) async fn twice(server: &Server, feed: &mut Feed, bad: &mut Vec<String
     modl(server, CLEAR).await?;
     Ok(())
 }
+
+/// `arm` asked again while what the first asked for is still being made orders it once. `CASE=armagain`.
+pub(super) async fn again(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    const HELD: &str = "local r=storage.engineers[0] rcon.print(mod('crafts').queued(r,'heavy-armor')..' '..r.entity.get_item_count('heavy-armor'))";
+    reset(server, feed).await?;
+    modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*3}==i.amount*3) end \
+        e.character_crafting_speed_modifier=-0.9 rcon.print(1)").await?;
+    tool(feed, "defense", json!({"action": "arm"})).await?;
+    wait_ticks(server, 60).await?;
+    let first = modl(server, HELD).await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    wait_ticks(server, 60).await?;
+    let second = modl(server, HELD).await?;
+    modl(
+        server,
+        "storage.engineers[0].entity.character_crafting_speed_modifier=0 rcon.print(1)",
+    )
+    .await?;
+    crafted(server, feed, "armagain").await?;
+    let got = modl(server, HELD).await?;
+    println!(
+        "read\tarmagain\t(armor queued, held) after one arm {}, after two {}, in the end {} | {answer}",
+        first.trim(),
+        second.trim(),
+        got.trim()
+    );
+    if !first.starts_with('1') || !second.starts_with('1') || got.trim() != "0 1" {
+        bad.push(format!(
+            "armagain: {} then {} then {} | {answer}",
+            first.trim(),
+            second.trim(),
+            got.trim()
+        ));
+    }
+    modl(server, CLEAR).await?;
+    Ok(())
+}
+
+/// An assembler between crafts with some ready: those are taken and the next one is waited for. `CASE=armsome`.
+pub(super) async fn some(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    modl(
+        server,
+        &PLANT
+            .replace("RECIPE", "firearm-magazine")
+            .replace("POWER", "5000"),
+    )
+    .await?;
+    modl(server, "local s=game.surfaces[1] local i=assert(s.create_entity{name='inserter',position={6.5,0.5},direction=defines.direction.west,force='player'}) \
+        i.disabled_by_script=true assert(i.held_stack.set_stack{name='iron-plate',count=1}) storage.brings_arm=i \
+        assert(storage.brings_at.get_output_inventory().insert{name='firearm-magazine',count=3}==3) \
+        storage.engineers[0].entity.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+    wait_ticks(server, 300).await?;
+    let waiting = modl(server, "local r=storage.engineers[0] rcon.print(tostring(mod('jobs').arming(r)~=nil)..' '..(r.job and r.job.current and r.job.current.describe or '-')..' '..r.entity.get_item_count('firearm-magazine'))").await?;
+    modl(server, "storage.brings_arm.held_stack.clear() assert(storage.brings_at.insert{name='iron-plate',count=4}==4) rcon.print(1)").await?;
+    settled(server).await?;
+    let got = modl(
+        server,
+        "rcon.print(storage.engineers[0].entity.get_item_count('firearm-magazine'))",
+    )
+    .await?;
+    println!(
+        "read\tarmsome\twaiting {}, magazines {} | {}",
+        waiting.trim(),
+        got.trim(),
+        answer["fetching"]
+    );
+    if got.trim() != "4" {
+        bad.push(format!(
+            "armsome: {} then {} | {answer}",
+            waiting.trim(),
+            got.trim()
+        ));
+    }
+    modl(server, CLEAR).await?;
+    Ok(())
+}
+
+/// A craft that takes over 30 s only for a brownout is waited for; with the power gone the wait ends, said once. `CASE=armslow`.
+pub(super) async fn slow(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    for lost in [false, true] {
+        reset(server, feed).await?;
+        // (60 J a tick for an assembler that draws some 1300: one magazine takes some 45 s.)
+        modl(
+            server,
+            &PLANT
+                .replace("RECIPE", "firearm-magazine")
+                .replace("POWER", "60"),
+        )
+        .await?;
+        modl(server, "assert(storage.brings_at.insert{name='iron-plate',count=40}==40) \
+            storage.engineers[0].entity.get_inventory(defines.inventory.character_guns)[1].set_stack{name='submachine-gun'} rcon.print(1)").await?;
+        wait_ticks(server, 120).await?;
+        // (The craft begins with the order: none of it done yet.)
+        modl(
+            server,
+            "storage.brings_at.crafting_progress=0 rcon.print(1)",
+        )
+        .await?;
+        let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
+        let from = modl(server, "rcon.print(game.tick)").await?;
+        wait_ticks(server, 600).await?;
+        if lost {
+            modl(server, "for _,p in ipairs(game.surfaces[1].find_entities_filtered{name='electric-energy-interface'}) do p.power_production=0 p.energy=0 end rcon.print(1)").await?;
+        }
+        idle(server, feed, "armslow").await?;
+        let got = modl(server, &format!(
+            "local r=storage.engineers[0] rcon.print((game.tick-{})..' '..r.entity.get_item_count('firearm-magazine'))",
+            from.trim()
+        ))
+        .await?;
+        let said = ends(feed);
+        let times = said.matches("no power").count();
+        println!(
+            "read\tarmslow\tpower lost {lost}: (ticks, magazines) {}, no power said {times} | {} | {said}",
+            got.trim(),
+            answer["fetching"]
+        );
+        let magazines = got.split_whitespace().nth(1).unwrap_or("-");
+        let ticks: u64 = got
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        // (It ends there and then, not at the end of the minute.)
+        let fine = if lost {
+            magazines == "0" && times == 1 && ticks < 1200
+        } else {
+            magazines != "0"
+        };
+        if !fine {
+            bad.push(format!("armslow lost {lost}: {} | {said}", got.trim()));
+        }
+        modl(server, CLEAR).await?;
+    }
+    // A `take` with a count stays at it once: nothing sends it back.
+    reset(server, feed).await?;
+    modl(
+        server,
+        &PLANT
+            .replace("RECIPE", "firearm-magazine")
+            .replace("POWER", "60"),
+    )
+    .await?;
+    modl(
+        server,
+        "assert(storage.brings_at.insert{name='iron-plate',count=40}==40) rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 120).await?;
+    modl(
+        server,
+        "storage.brings_at.crafting_progress=0 rcon.print(1)",
+    )
+    .await?;
+    tool(
+        feed,
+        "take",
+        json!({"x": 8.5, "y": 0.5, "item": "firearm-magazine", "count": 1}),
+    )
+    .await?;
+    idle(server, feed, "armslow take").await?;
+    let got = modl(
+        server,
+        "rcon.print(storage.engineers[0].entity.get_item_count('firearm-magazine'))",
+    )
+    .await?;
+    let said = ends(feed);
+    println!("read\tarmslow\ttake: magazines {} | {said}", got.trim());
+    if got.trim() != "1" {
+        bad.push(format!("armslow take: {} | {said}", got.trim()));
+    }
+    modl(server, CLEAR).await?;
+    Ok(())
+}
