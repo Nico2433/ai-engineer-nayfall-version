@@ -1,11 +1,9 @@
 -- The places of a goal's plan: whether their ground is still free, and what of them still has to go up.
 local goals = require("scripts.production.goals")
-local lines = require("scripts.production.lines")
-local belt_line = require("scripts.production.belt_line")
-local fluid_line = require("scripts.production.fluid_line")
 local geometry = require("scripts.core.geometry")
 local parts = require("scripts.knowledge.parts")
 local ground = require("scripts.job.ground")
+local goal_kinds = require("scripts.knowledge.goal_kinds")
 
 local P = {}
 
@@ -24,15 +22,11 @@ function P.init(_, shared)
   end
   shared.in_the_way = in_the_way
 
-  -- The places of `goal`'s plan (a column, a line, a fluid line, an outpost), or nil.
+  -- The places of `goal`'s plan, as its kind says (goal_kinds), or nil.
   local function plan_places(rec, goal)
-    local b, e = goal.block, rec.entity
-    if goal.outpost then return goal.outpost.places end
-    if not b then return nil end
-    if b.belt then return belt_line.places(goal) end
-    if b.direct then return lines.places(b) end
-    if b.fluid then return fluid_line.places(b, e.surface, e.force, goal, rec) end
-    return block_places(b, cell_tasks(goal))
+    local own = goal_kinds.answer(goal, "places")
+    if own then return own(rec, goal) end
+    return goal.block and block_places(goal.block, cell_tasks(goal)) or nil
   end
 
   -- Whether something still stands where a goal that stood said it does (goals_shared: ground_words).
