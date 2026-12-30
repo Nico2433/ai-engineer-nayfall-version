@@ -16,6 +16,7 @@ local by_type = require("scripts.core.built")
 local pollution = require("scripts.auto.pollution")
 local rebuild = require("scripts.auto.autopilot_rebuild")
 local words = require("scripts.words.init")
+local jobs = require("scripts.job.jobs")
 local places = require("scripts.knowledge.guard_places")
 local guards = require("scripts.combat.guards")
 local COLLECT_AT = ap_core.COLLECT_AT
@@ -129,7 +130,7 @@ local function by_row(rec, w, item, want)
   local _, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true})
   if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
   if looking then return nil end
-  w.short = words.made(no) or "no " .. item .. " left to take for the burners"
+  w.short = words.made(no) or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
   w.reason = item .. ":" .. (no and no.code or "none")
 end
 
