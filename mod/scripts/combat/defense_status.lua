@@ -285,7 +285,9 @@ jobs.kinds.equip = {
     -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
     local back = {}
     local origin = {}
-    for _, w in ipairs(step.wants) do origin[w.unit] = not w.step or nil end -- (what came from elsewhere ends in a gear chest)
+    for _, w in ipairs(step.wants) do
+      if w.unit then origin[w.unit] = not w.step or nil end -- (what came from elsewhere ends in a gear chest; a wait is at no chest)
+    end
     local items = {}
     for _, s in ipairs(M.kit.surplus(rec, step.wants.feeds)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
     -- (Where it came from, then the kit chests, then the rest: a full chest passes it on; with every one full it says so once.)
