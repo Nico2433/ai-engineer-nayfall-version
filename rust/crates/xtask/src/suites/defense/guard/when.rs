@@ -211,6 +211,21 @@ pub(super) async fn cases(server: &Server, wrong: &mut Vec<String>) -> R<()> {
         &got,
     );
 
+    // One figure for "this engineer's": what is noted is what somebody sets out for.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "eng(900, 0, 0) for _, x in ipairs({180.5, 220.5}) do put('stone-wall', x, 0.5).die('enemy', biter(x, 10)) end \
+         local P = mod('knowledge.guard_places') says({P.at(s.index, f.index, {x = 180.5, y = 0.5}) ~= nil, P.at(s.index, f.index, {x = 220.5, y = 0.5}) ~= nil})",
+    )
+    .await?;
+    row(
+        wrong,
+        "a loss is noted 180 from home, and not 220 from it, where nobody goes",
+        got == json!([true, false]),
+        &got,
+    );
+
     // Turrets taken out stay out past half an hour, until something there is attacked again.
     fresh(server).await?;
     ask(
