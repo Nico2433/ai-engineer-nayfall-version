@@ -58,6 +58,8 @@ end
 
 -- `code`: the goal's blocker code, if it has one of its own (b.why keeps both, as it is shown).
 local function blocked(b, text, code)
+  -- (What a refusal of keep-busy's is known by, however its figures change: block_goal.refused.)
+  local kind = code or type(text) == "table" and text.code or "other"
   text = words.say(text) -- (a reason or its sentence: kept and shown as words)
   local why = code and (code .. ": " .. text) or text
   b.phase, b.from, b.why = "blocked", b.phase, why
@@ -66,7 +68,7 @@ local function blocked(b, text, code)
   -- (Keep-busy's own with nothing placed: not kept as a blocked goal.)
   if b.auto and not b.todo and goal and rec and M.refused then
     b.phase = "cancelled"
-    M.refused(rec, goal, why, code)
+    M.refused(rec, goal, why, code, kind)
     return
   end
   if goal and rec then
@@ -421,16 +423,17 @@ end
 -- No block makes this: the goal's usual column instead (block_goal sets M.column), else it is said. `missing`: only for
 -- want of items the bus doesn't carry. A bus somebody pointed at isn't traded for machines fed by hand: the goal waits.
 function M.no_shape(b, rec, why, missing)
-  why = words.say(why) -- (from here on only said)
+  local reason = why
+  why = words.say(why) -- (from here on only said, but to `blocked`)
   if missing and not b.auto and not b.near then
     return blocked(b, {code = "bus_not_carried", because = why}, "NOT_ON_BUS")
   end
   if b.auto then
-    if not M.next_bus(b) then blocked(b, why) end
+    if not M.next_bus(b) then blocked(b, reason) end
     return
   end
   local goal = goal_of(b)
-  if not (goal and M.column) then return blocked(b, why) end
+  if not (goal and M.column) then return blocked(b, reason) end
   b.phase, b.why = "cancelled", why
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
   -- (A bus found near home doesn't say where the column goes.)

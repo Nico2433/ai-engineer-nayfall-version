@@ -2577,6 +2577,7 @@
     "field_bounded": "function",
     "field_no_room": "function",
     "field_row_short": "function",
+    "for_player": "function",
     "ghosts_unbuilt": "function",
     "goal_no_farm": "function",
     "gone_from_game": "function",

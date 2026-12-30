@@ -351,14 +351,15 @@ pub(super) async fn nest_ghost(server: &Server) -> R<String> {
     )
 }
 
-/// Unarmed, a faster biter ahead and a loaded turret behind, a row of ghosts: the order ends once, turned back, as one that failed.
+/// Unarmed, a faster biter ahead whose bites on the run home are more than the body can take, a loaded turret behind, a row of ghosts:
+/// the order ends once, turned back, as one that failed. (A medium one doesn't turn an order.)
 pub(super) async fn turned_back(server: &Server) -> R<String> {
     lua(
         server,
         "clean_scene() e.insert{name = 'wooden-chest', count = 50} e.get_inventory(defines.inventory.character_guns).clear() \
          e.get_inventory(defines.inventory.character_ammo).clear() put('gun-turret', -20, 0).insert{name = 'firearm-magazine', count = 20} \
          for i = 0, 39 do s.create_entity{name = 'entity-ghost', inner_name = 'wooden-chest', position = {4.5 + i * 2, 0.5}, force = f} end \
-         local biter = s.create_entity{name = 'medium-biter', position = {90, 0}, force = 'enemy'} biter.disabled_by_script = true \
+         local biter = s.create_entity{name = 'behemoth-biter', position = {90, 0}, force = 'enemy'} biter.disabled_by_script = true \
          storage.events = {} rcon.print(1)",
     )
     .await?;

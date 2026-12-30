@@ -605,7 +605,7 @@ local function get_items(rec, w, list, label, opts)
   -- crafted from, before crafting and gathering.
   -- (Its own before the base's: what the sweep has all of isn't looked for there.)
   local function own(name) return swept_ready(rec, w, spare, name, math.huge) end
-  local from, looking = looks(M.from_base, rec, list, raw, own)
+  local from, looking = looks(M.from_base, rec, list, raw, own, opts and opts.by)
   if from then
     from.describe = label .. ": " .. from.describe
     return from, nil, true
