@@ -11,6 +11,7 @@ local supply_goals = require("scripts.production.supply_goals")
 local parts = require("scripts.knowledge.parts")
 local piped = require("scripts.production.piped_column")
 local base_supply = require("scripts.job.base_supply")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -63,7 +64,7 @@ function P.init(M, shared)
     if keep_busy and gives and belted and #w.science > 0 and (s.fails["move:science"] or 0) < 3 then
       local set, entities = {}, {}
       local function add(ent)
-        if ent and ent.valid and ent.unit_number and not set[ent.unit_number] and (rec.built or {})[ent.unit_number] then
+        if ent and ent.valid and ent.unit_number and not set[ent.unit_number] and by_type.own(rec, ent.unit_number) then
           set[ent.unit_number] = true
           entities[#entities + 1] = ent
         end
@@ -92,7 +93,7 @@ function P.init(M, shared)
         for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
           if prototypes.item[pl[1]].place_result.type ~= "electric-pole" then
             local ent = parts.stands_at(surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
-            if ent and (rec.built or {})[ent.unit_number] then entities[#entities + 1] = ent end
+            if ent and by_type.own(rec, ent.unit_number) then entities[#entities + 1] = ent end
           end
         end
         if #entities > 0 then
@@ -166,7 +167,7 @@ function P.init(M, shared)
     local takes = {}
     for _, p in ipairs(spots) do
       local chest = goals.chest_at(rec.entity.surface, rec.entity.force, p)
-      if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest and not base_supply.barred(rec, chest) then
+      if chest and chest.unit_number and by_type.own(rec, chest.unit_number) and not base_supply.barred(rec, chest) then
         for _, it in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
           if not allowed[it.name] then takes[#takes + 1] = h.take(chest, it.name, it.count) end
         end
@@ -183,6 +184,7 @@ function P.init(M, shared)
     if #lost == 0 then goal.lost_why, goal.lost_says = nil, nil end
     if game.tick - (goal.parts_checked or -36000) >= (#lost > 0 and 3600 or 36000) then
       local fill, waiting = build(rec, w, goal, h)
+      goal.bill = nil
       if fill then
         fill.info = fill.info or {label = "feeding"}
         fill.info.goal_id, fill.info.origin = goal.id, goal.origin
@@ -242,6 +244,7 @@ function P.init(M, shared)
       if building and not stood then
         local stuck, code
         action, why, stuck, code = build(rec, w, goal, h)
+        goal.bill = nil
         if stuck then
           -- (A block of which something stands is never forgotten: the goal goes on with the same one.)
           if not parts.stands(goal) then

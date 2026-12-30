@@ -19,7 +19,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 51] = [
+pub(super) const CASES: [(&str, &str, bool); 53] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("stagerows", "ok", false),
@@ -32,6 +32,8 @@ pub(super) const CASES: [(&str, &str, bool); 51] = [
     ),
     ("lastone", "others up", false),
     ("linetaken", "NO_PLACEMENT at once", false),
+    ("lineback", "built", false),
+    ("harvestgone", "held, then let go", false),
     ("takennest", "taken: ground; no room: nest", false),
     ("lostblock", "forgotten", false),
     ("quality", "uncommon", true),
@@ -214,7 +216,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
                     line = Some(goal::taken_line(server).await);
                 }
                 match line.as_ref() {
-                    Some(Ok((last, trips))) => {
+                    Some(Ok((last, trips, _))) => {
                         Ok(if case == "lastone" { last } else { trips }.clone())
                     }
                     Some(Err(e)) => Err(e.clone()),
@@ -222,6 +224,8 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
                 }
             }
             "takennest" => lua(server, include_str!("building/takennest.lua")).await,
+            "lineback" => goal::line_back(server).await,
+            "harvestgone" => lua(server, include_str!("building/harvestgone.lua")).await,
             "longpair" => mine::long_pair(server).await,
             "groundrows" => lua(server, include_str!("building/ground.lua")).await,
             "givenback" => lua(server, include_str!("building/back.lua")).await,

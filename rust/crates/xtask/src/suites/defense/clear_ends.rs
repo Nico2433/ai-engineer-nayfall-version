@@ -4,6 +4,8 @@
 use super::siege_guns::gear;
 use super::*;
 
+mod leaves;
+
 /// The cases of this file that were asked for.
 pub(super) async fn cases(session: &Session) -> R<()> {
     let options = || {
@@ -32,7 +34,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("clearfleet") {
         session.server(options(), fleet_home).await?;
     }
-    Ok(())
+    leaves::cases(session, options).await
 }
 
 /// `gear` with the gun alone: no second gun, no rocket.

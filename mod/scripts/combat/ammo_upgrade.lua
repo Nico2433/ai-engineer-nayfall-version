@@ -299,7 +299,7 @@ local function make(rec, e, d, choice)
   if #plan.walk > 0 then
     d.next_better = game.tick + LOOK
     if plan.smelting > 0 then d.smelting_till = game.tick + plan.smelting end
-    jobs.start(rec, "steps", {steps = and_back(e, plan.walk), tolerant = true, defense = "upkeep",
+    jobs.start(rec, "upkeep", {steps = and_back(e, plan.walk), tolerant = true, defense = "upkeep",
       describe = (plan.smelting > 0 and "setting the plates smelting for " or "fetching what it takes to make ") .. plan.name .. " for the turrets"})
   else
     local n = foe and plan.times or crafts.spare(rec, plan.recipe, plan.times)
@@ -395,7 +395,7 @@ function M.upgrade(rec, e, all)
   end
   if d.better_at then d.next_better = game.tick + SOON end
   if #steps > 0 then
-    jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "putting better ammo into the turrets"})
+    jobs.start(rec, "upkeep", {steps = steps, tolerant = true, defense = "upkeep", describe = "putting better ammo into the turrets"})
     return
   end
   if not weakest or d.better_at then return end
@@ -405,7 +405,7 @@ function M.upgrade(rec, e, all)
   if taken then
     d.next_better, d.told_rounds = game.tick + LOOK, nil
     local short = got < want and " (" .. got .. " of " .. want .. ": no more is to be had)" or ""
-    jobs.start(rec, "steps", {steps = and_back(e, taken), tolerant = true, defense = "upkeep", describe = "fetching " .. made .. " for the turrets" .. short})
+    jobs.start(rec, "upkeep", {steps = and_back(e, taken), tolerant = true, defense = "upkeep", describe = "fetching " .. made .. " for the turrets" .. short})
     return
   end
   -- (Its plates are still in the furnace: collected when they are out. The next batch is planned once this one is in, whatever

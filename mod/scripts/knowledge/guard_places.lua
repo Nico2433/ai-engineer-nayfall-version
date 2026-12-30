@@ -194,7 +194,7 @@ end
 -- The engineer whose own `entity` is (it built it, or was given it), by id; nil: nobody's.
 function M.owner_of(entity)
   for _, id in ipairs(util.engineer_order()) do
-    if (storage.engineers[id].built or {})[entity.unit_number] then return id end
+    if built.own(storage.engineers[id], entity.unit_number) then return id end
   end
 end
 

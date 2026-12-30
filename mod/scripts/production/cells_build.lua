@@ -23,6 +23,7 @@ local site = require("scripts.knowledge.site")
 local fluid_line = require("scripts.production.fluid_line")
 local piped = require("scripts.production.piped_column")
 local kits = require("scripts.production.goal_kit")
+local by_type = require("scripts.core.built")
 
 local P = {}
 
@@ -30,7 +31,7 @@ function P.init(M, shared)
   -- A goal's part has something on its spot that stays there: the answer `build` gives up with. (Marked, so that goals.block blames no nest.)
   local function ground_taken(goal, why)
     goal.ground_taken = game.tick
-    return nil, why .. ": clear it, then resume goal " .. goal.id, true
+    return nil, why .. goals.clear_it(goal), true
   end
 
   local CHEST = shared.CHEST
@@ -552,7 +553,7 @@ function P.init(M, shared)
     local parts = {}
     for _, pl in ipairs(places) do
       local part = prototypes.item[pl[1]].place_result.type ~= "electric-pole" and ledger.stands_at(e.surface, e.force, prototypes.item[pl[1]].place_result.name, pl[2].position)
-      if part and part.unit_number and rec.built and rec.built[part.unit_number] then parts[#parts + 1] = part end
+      if part and part.unit_number and by_type.own(rec, part.unit_number) then parts[#parts + 1] = part end
     end
     local steps = take_down(parts)
     if #steps > 0 then

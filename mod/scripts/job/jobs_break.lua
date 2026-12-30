@@ -57,7 +57,12 @@ local SPARED = {
 local function idle(rec) return not (rec.job or rec.starter or rec.held_order) end
 -- Whether it may walk off for something of its own in front of what is asked of it: not over an order that waits (for its drills, or
 -- for a refuelling trip). Whether something is on it is calm's to say.
-function M.may_leave(rec) return not (rec.starter or rec.held_order) end
+-- Second result of a no: the reason, naming what waits.
+function M.may_leave(rec)
+  if rec.starter then return false, {code = "order_waits"} end
+  if rec.held_order then return false, {code = "order_waits", refuelling = true} end
+  return true
+end
 -- And free to walk off and work: on foot, nothing being crafted.
 local function hands(rec) return idle(rec) and not rec.entity.vehicle and not crafts.busy(rec) end
 local function talking(rec)
@@ -160,7 +165,9 @@ function M.may_break(rec, why, other)
   local spared = SPARED[KINDS[job.kind] or TAGS[job.defense]]
   -- (Between its fights a bite gets through; over, and only waiting to fetch its turrets, an enemy in reach does too.)
   local through = (says == "between" and why == "hit") or (says == "over" and (why == "hit" or why == "near"))
-  if spared and spared[why] and not through then return nil end
+  -- (Arming that stands at a machine has on what it fetched: a turret under attack doesn't wait for the rest.)
+  local stands = job.current and job.current.says
+  if spared and spared[why] and not (through or stands) then return nil end
   return "keep"
 end
 
