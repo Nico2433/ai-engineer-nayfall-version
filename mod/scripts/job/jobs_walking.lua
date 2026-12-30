@@ -10,6 +10,7 @@ local shut_in = require("scripts.job.shut_in")
 local gui = require("scripts.ui.gui")
 local locate = require("scripts.core.where")
 local how_near = require("scripts.knowledge.calm")
+local words = require("scripts.words.init")
 local flight = require("scripts.knowledge.refuge")
 local calm_round = require("scripts.knowledge.calm_round")
 local arms = require("scripts.knowledge.arms")
@@ -390,7 +391,8 @@ local function approach(rec, job, position, radius, strict)
   end
   local result = step_walk(rec, walk, job)
   if result == "arrived" then
-    if job.turned then util.fail(job.turned.why) end
+    -- (Said here: a reason handed to `fail` is kept as the job's `no`, which is for why it couldn't walk.)
+    if job.turned then util.fail(words.say(job.turned.why)) end
     return true
   end
   if result then refuse(no("way", result, position)) end

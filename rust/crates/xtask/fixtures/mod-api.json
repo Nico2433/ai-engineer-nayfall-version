@@ -3064,6 +3064,9 @@
     "source_changed_hands": "function",
     "source_gone": "function",
     "stands_there": "function",
+    "turned_death": "function",
+    "turned_hostiles": "function",
+    "turned_reaches": "function",
     "vehicle_broke": "function"
   },
   "jobs": {

@@ -388,7 +388,7 @@ function M.turns(e, set_out, to, back, own, path)
   if game.tick % LOOK ~= 0 then return nil end
   if own then
     if M.foe(e.surface, e.force, e.position, "turn_back", enemies.ROAMING_TYPES, true) then
-      return nil, "Turned back: hostile units came near"
+      return nil, {code = "turned_hostiles"}
     end
   else
     local turret, why = outrun_back(e, to)
@@ -402,10 +402,10 @@ function M.turns(e, set_out, to, back, own, path)
   -- (Its own trip was begun with nothing that reaches the way: a worm or turret that reaches the path ends that.)
   local gun = own and points and level ~= "safe" and v.guns > 0 and v.gun or nil
   if level == "death" then
-    return nil, "Turned back: going on is sure death (" .. M.seen(v) .. ")", gun
+    return nil, {code = "turned_death", seen = M.seen(v)}, gun
   end
   if not gun then return nil end
-  return nil, "Turned back: a worm or turret reaches the way there (" .. M.seen(v) .. ")", gun
+  return nil, {code = "turned_reaches", seen = M.seen(v)}, gun
 end
 
 -- Whether a worm or turret that would attack `e` and can fire stands at `place`.

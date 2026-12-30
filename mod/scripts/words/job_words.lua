@@ -81,4 +81,8 @@ return {
   death = function(r) return lies(r) .. "the way there is sure death" end,
   put_away = function(r) return lies(r) .. "an order had it put there, so I leave it: take it from there first" end,
   kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it from there first" end,
+  -- Why a walk judged on the way turns back (knowledge/calm.turns): `seen`, what it saw (calm.seen).
+  turned_hostiles = function() return "Turned back: hostile units came near" end,
+  turned_death = function(r) return "Turned back: going on is sure death (" .. r.seen .. ")" end,
+  turned_reaches = function(r) return "Turned back: a worm or turret reaches the way there (" .. r.seen .. ")" end,
 }
