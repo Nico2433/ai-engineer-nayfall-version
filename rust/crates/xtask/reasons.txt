@@ -24,17 +24,6 @@
 7 said combat/clear_stages: held by another lane
 18 said combat/clear_vehicle: held by another lane
 2 said combat/clear_walk: held by another lane
-1 said combat/defense_arm: held by another lane
-1 said combat/defense_artillery: sentences returned, to words/ with its folder (why-codes 2c)
-7 said combat/defense_fortify: a reason still in words (why-codes 2c)
-4 said combat/defense_layout: a reason still in words (why-codes 2c)
-1 said combat/defense_status: a reason still in words (why-codes 2c)
-1 said combat/defense_upkeep: a reason still in words (why-codes 2c)
-3 said combat/defense_vehicle: a reason still in words (why-codes 2c)
-1 said combat/defense_walls: a reason still in words (why-codes 2c)
-1 said combat/gear_decide: a reason still in words (why-codes 2c)
-5 said combat/kit_stock: a reason still in words (why-codes 2c)
-4 said combat/vehicle_remote: a reason still in words (why-codes 2c)
 2 said job/base_supply_hand: held: may_take's sentences and their code map (M.code) are converted as one set
 1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody
 2 said job/jobs_ghost_rules: held by getting: kind_ghosts joins it into a key

@@ -234,7 +234,7 @@ async fn mend_held(server: &Server) -> R<()> {
         // (10 s of game at speed 5 is 2 s: many looks of the upkeep and of the mending.)
         tokio::time::sleep(Duration::from_secs(12)).await;
         let got = ask("local w = storage.t_wall rcon.print(helpers.table_to_json({health = w.health, max = w.max_health, \
-            low = d.low, short = d.short and d.short.why, waits = d.reload_waits, job = rec.job and rec.job.describe}))").await?;
+            low = d.low, short = d.short and mod('words.init').say(d.short.why), waits = d.reload_waits, job = rec.job and rec.job.describe}))").await?;
         println!("mendheld, {what}: {got}");
         seen.push((what, got));
     }
