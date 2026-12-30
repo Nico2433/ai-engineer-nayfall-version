@@ -21,6 +21,7 @@ local enemies = require("scripts.core.enemies")
 local block_facts = require("scripts.production.block_facts")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local kits = require("scripts.production.goal_kit")
+local belt_line = require("scripts.production.belt_line")
 
 local M = {}
 
@@ -409,6 +410,12 @@ function M.places(b)
   return out
 end
 
-goal_kinds.add("line", {stays = true, unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end})
+goal_kinds.add("line", {stays = true, unsupplied = true, tells_fed = true, resource = function(goal) return goal.line.resource end,
+  places = function(rec, goal)
+    local b = goal.block
+    if not b then return nil end
+    if b.belt then return belt_line.places(goal) end
+    return M.places(b)
+  end})
 
 return M

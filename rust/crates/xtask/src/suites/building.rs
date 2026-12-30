@@ -3,6 +3,7 @@
 //! that comes out right must not, so a mend shows as "right now: take its line out". A scene that can't be made says so and fails.
 //! `ONLY=a,b` runs some; `quality`, `coldpaste` and `coldmany` need TEST_SPACE_AGE=1.
 mod big;
+mod farm;
 mod goal;
 mod hand;
 mod mine;
@@ -19,7 +20,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 55] = [
+pub(super) const CASES: [(&str, &str, bool); 57] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("stagerows", "ok", false),
@@ -37,6 +38,8 @@ pub(super) const CASES: [(&str, &str, bool); 55] = [
     ("harvestgone", "held, then let go", false),
     ("takennest", "taken: ground; no room: nest", false),
     ("minetaken", "beside it", false),
+    ("farmspot", "refused, goal named", true),
+    ("farmtaken", "names it, goes on", true),
     ("lostblock", "forgotten", false),
     ("quality", "uncommon", true),
     ("settings", "filter", false),
@@ -243,6 +246,8 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "turned" => goal::turned(server).await,
             "carinway" => site::car_in_way(server).await,
             "goalspot" => site::goal_spot(server).await,
+            "farmspot" => farm::farm_spot(server).await,
+            "farmtaken" => farm::farm_taken(server).await,
             "ownsmelt" => site::own_smelt(server).await,
             "drillchest" => site::drill_chest(server).await,
             "ownspot" => site::own_spot(server).await,

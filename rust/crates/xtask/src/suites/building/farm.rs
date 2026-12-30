@@ -1,0 +1,57 @@
+//! A farm's own ground (Space Age): nobody's order takes its tower's spot, and a thing that stands there is named at once.
+use super::{lua, order_over};
+use crate::R;
+use crate::server::Server;
+use serde_json::json as js;
+
+/// A wood farm made by script, its tower not up yet, all its parts in the pack: `goal`, its tower's spot `t`.
+const FARM: &str = "clean_scene() storage.goals, rec.auto, storage.parts = {}, nil, nil local t = {x = 10.5, y = 0.5} \
+  local F = {tower = 'agricultural-tower', entity = 'agricultural-tower', chest = 'wooden-chest', inserter = 'inserter', seed = 'tree-seed', plant = 'tree-plant', \
+    product = 'wood', electric = true, force = f.name, harvested = 0, home = {x = 0, y = 0}, area = {left_top = {x = -1, y = -11}, right_bottom = {x = 22, y = 12}}, \
+    site = {tower = t, chest = {x = 7.5, y = 0.5}, inserter = {x = 8.5, y = 0.5}, dir = 3, cells = 8, total = 8}} \
+  local goal = {id = 'g90', kind = 'farm', item = 'wood', status = 'ACTIVE', surface = s.name, force = f.name, origin = 'PLAYER', farm = F, trace = {}, \
+    made = 0, units = {}, samples = {}, tasks = {{id = 'g90/build', kind = 'BUILD', target = 'wood'}, {id = 'g90/verify', kind = 'VERIFY', target = 'wood'}}} \
+  storage.goals = {[rec.id] = {next = 91, replan_at = 1e12, list = {goal}}} \
+  for _, n in ipairs({'agricultural-tower', 'wooden-chest', 'inserter', 'tree-seed'}) do e.insert{name = n, count = 5} end ";
+
+/// `place` of a chest on the tower's spot.
+pub(super) async fn farm_spot(server: &Server) -> R<String> {
+    lua(
+        server,
+        &format!("{FARM} J.stop(rec) storage.events = {{}} e.teleport({{4.5, 4.5}}) rcon.print(1)"),
+    )
+    .await?;
+    let sent = server
+        .game("test-app")
+        .tool("place", js!({"item": "wooden-chest", "x": 10.5, "y": 0.5}))
+        .await?;
+    let ended = if sent.ok {
+        order_over(server).await?
+    } else {
+        sent.error.clone()
+    };
+    let there = lua(server, "rcon.print(s.count_entities_filtered{name = 'wooden-chest', position = {10.5, 0.5}, radius = 0.4}) storage.goals = {}").await?;
+    println!("  farmspot: chests there: {there}; {ended}");
+    Ok(if there != "0" {
+        "placed".to_string()
+    } else if ended.contains("goal g90") {
+        "refused, goal named".to_string()
+    } else {
+        format!("refused: {ended}")
+    })
+}
+
+/// A wall on the tower's spot before the tower goes up: the farm stops and names it, and goes on by itself once it is gone.
+pub(super) async fn farm_taken(server: &Server) -> R<String> {
+    lua(
+        server,
+        &format!(
+            "{FARM} local wall = put('stone-wall', t.x - 0.5, t.y - 0.5) decide(goal) \
+             if goal.status ~= 'BLOCKED' then rcon.print(goal.status) storage.goals = {{}} return end \
+             local why = goal.reason wall.destroy() local again = G.take_again(rec, goal) if again then decide(goal) end \
+             local up = s.count_entities_filtered{{name = 'agricultural-tower'}} storage.goals = {{}} \
+             rcon.print((why:find('stone-wall', 1, true) and 'names it' or why) .. ', ' .. (up == 1 and 'goes on' or ('stuck: ' .. tostring(again))))"
+        ),
+    )
+    .await
+}
