@@ -1,6 +1,7 @@
 -- The sentences of production/'s reasons (words/init.lua).
 local rates = require("scripts.words.rate_text")
 local pos_text = require("scripts.words.pos_text")
+local bounded = require("scripts.words.bounded").bounded
 
 -- (`drill`: the item to put down, where one is known.)
 local function by_hand(drill)
@@ -445,6 +446,68 @@ return {
   end,
   outpost_fuel = function(r)
     return "gathering " .. r.fuel .. " for the " .. r.item .. " outpost's fuel chests"
+  end,
+  -- A line of drills and furnaces (lines.lua), and a belt line (belt_line.lua).
+  line_lane_short = function(r)
+    return string.format("%.2f items/s don't fit one lane of the fastest belt here (%.2f/s): a belt of its own for the ore " ..
+      "and the fuel isn't built yet; ask for less", r.need, r.best)
+  end,
+  line_no_belt = function(r)
+    return "a belt line needs a transport belt, and none can be made here yet" ..
+      (r.research and ("; research " .. r.research .. ", then ask again") or "")
+  end,
+  line_too_long = function(r)
+    return rates.rate_text(r.rate) .. " of " .. r.product .. " takes " .. r.drills .. " " .. r.drill .. "s and a belt line's one row holds " ..
+      r.holds .. ": ask for at most " .. rates.rate_text_down(r.most) .. " (split fields aren't built yet)"
+  end,
+  line_fuel_unmined = function(r)
+    return "a belt line burns " .. rates.per_s(r.burns) .. " " .. r.fuel .. "/s, and " .. r.fuel ..
+      " isn't mined from a patch here, so neither the engineer by hand nor fuel drills can keep it in"
+  end,
+  line_fuel_over = function(r)
+    return string.format("%s of %s burns %s %s/s in its drills, furnaces and inserters, more than the %s/s " ..
+      "the engineer can keep in by hand: ask for at most %s", rates.rate_text(r.rate), r.product, rates.per_s(r.burns), r.fuel,
+      rates.per_s(r.budget), rates.rate_text_down(r.most))
+  end,
+  line_no_fuel_patch = function(r, to, say)
+    return say(r.because, to) .. " (and there's no " .. r.fuel .. " patch near home for fuel drills)"
+  end,
+  line_no_patch = function(r)
+    return "a line that runs by itself needs a " .. r.resource .. " patch near home, and there's none" ..
+      (r.seed and ("; " .. r.plant_item .. " comes from a plant here: a goal for " .. r.seed .. " farms it, and a farm ends at its harvest chest (not connected to furnaces)") or "")
+  end,
+  line_no_burner_drill = function(r)
+    return "a line that runs by itself needs a burner drill for " .. r.resource .. ", and none can be made here yet"
+  end,
+  line_drill_unfit = function(r)
+    return "no available burner drill can mine the " .. r.resource .. " patch here (a drill that fits one needs its own kind of deposit)"
+  end,
+  line_no_resource = function(r)
+    return "there's no " .. r.resource .. " within " .. r.reach .. " tiles"
+  end,
+  line_no_room = function(r)
+    return "there's no room for " .. r.units .. " " .. r.drill .. "s in a row on the " .. r.resource .. " near home" ..
+      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+  end,
+  -- (`feedless`: rows with room and a patch near, none a feeder could be built to; else all were `far` from any.)
+  line_no_fuel_site = function(r, to, say)
+    local where = r.feedless
+      and (" a " .. r.resource .. " patch is within " .. r.window .. " tiles of the head of " .. r.feedless ..
+        " rows with room, but no feeder for its " .. r.drills .. " fuel drills could be built there (room, other resources, or areas kept clear)")
+      or (" there's no " .. r.resource .. " patch within " .. r.window .. " tiles of a belt line's head for its " ..
+        r.drills .. " fuel drills (" .. r.far .. " rows too far from any)")
+    return say(r.because, to) .. ", and" .. where
+  end,
+  line_frozen = function(r)
+    return "the only room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt on the " .. r.resource .. " near home freezes (no heat there)"
+  end,
+  belt_line_no_room = function(r)
+    return "there's no room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt with " .. r.furnaces .. " " .. r.furnace .. "s beside it on the " ..
+      r.resource .. " near home (" .. r.tries .. " layouts tried)" ..
+      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+  end,
+  line_recipe_changed = function()
+    return "planning the line's parts changed its recipe, so it's built as cells fed by hand"
   end,
   arms_too_slow = function()
     return "one machine of it takes or gives more a second than an inserter you can make moves: faster inserters or " ..

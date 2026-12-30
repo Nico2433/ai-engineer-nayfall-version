@@ -304,36 +304,30 @@ local function block_of(line, kit, L)
 end
 
 local function verdict(line, S)
-  local row = line.drills .. " " .. line.drill .. "s in a row facing a belt"
   if S.feedless > 0 or (S.far > 0 and S.tries == 0) then
     -- (No fuel patch near a row's head, or none a feeder could be built to: the chest can't keep it in either.)
-    local where = S.feedless > 0
-      and (" a " .. line.fuel_resource .. " patch is within " .. FEED_WINDOW .. " tiles of the head of " .. S.feedless ..
-        " rows with room, but no feeder for its " .. line.fuel_drills .. " fuel drills could be built there (room, other resources, or areas kept clear)")
-      or (" there's no " .. line.fuel_resource .. " patch within " .. FEED_WINDOW .. " tiles of a belt line's head for its " ..
-        line.fuel_drills .. " fuel drills (" .. S.far .. " rows too far from any)")
-    return nil, "NO_FUEL_SITE", tostring(line.over_budget) .. ", and" .. where
+    return nil, "NO_FUEL_SITE", {code = "line_no_fuel_site", because = line.over_budget or "nil", resource = line.fuel_resource,
+      window = FEED_WINDOW, feedless = S.feedless > 0 and S.feedless or nil, far = S.far, drills = line.fuel_drills}
   end
   if S.cold > 0 then
-    return nil, "NO_WARM_SITE", "the only room for " .. row .. " on the " .. line.resource .. " near home freezes (no heat there)"
+    return nil, "NO_WARM_SITE", {code = "line_frozen", drills = line.drills, drill = line.drill, resource = line.resource}
   end
-  return nil, "NO_SITE", "there's no room for " .. row .. " with " .. line.furnaces .. " " .. line.furnace .. "s beside it on the " ..
-    line.resource .. " near home (" .. S.tries .. " layouts tried)" ..
-    layout.bounded(CORNERS, S.total or 0, line.resource, "goal resume with x, y on a free part of the patch")
+  return nil, "NO_SITE", {code = "belt_line_no_room", drills = line.drills, drill = line.drill, furnaces = line.furnaces, furnace = line.furnace,
+    resource = line.resource, tries = S.tries, tried = CORNERS, total = S.total or 0}
 end
 
 -- One share of the search for a goal with a belt line (goal.line.mode "belt"), nearest home on its resource: the
 -- block once found, or nil, a code (NO_SITE, NO_WARM_SITE, NO_FUEL_SITE) and why once it's over, or nil while it
 -- goes on. The block is shaped like a column's (cells, machines, recipes, outputs), so the goal's output measure and
 -- refueling see its furnaces; the rest is in `belt`. With `all` (the test's worst case): every layout checked in
--- full, FEED_TRIES feeders in full for FEED_LAYOUTS rows, none taken; over, it returns nil, "TRIED" and the count.
+-- full, FEED_TRIES feeders in full for FEED_LAYOUTS rows, none taken; over, it returns nil, "tried" and the count.
 function M.step(rec, goal, home, avoid, all)
   local e, line, kit = rec.entity, goal.line, kits.of(goal)
   local surface, force = e.surface, e.force
   local S = goal.belt_search
   if not S then
     local found = sources.tiles(surface, line.resource, {position = home, radius = SEARCH})
-    if #found == 0 then return nil, "NO_SITE", "there's no " .. line.resource .. " within " .. SEARCH .. " tiles" end
+    if #found == 0 then return nil, "NO_SITE", {code = "line_no_resource", resource = line.resource, reach = SEARCH} end
     local ore, list = {}, {}
     for _, t in ipairs(found) do
       local x, y = math.floor(t.x), math.floor(t.y)
@@ -543,7 +537,7 @@ function M.step(rec, goal, home, avoid, all)
     end
   end
   goal.belt_search = nil
-  if all then return nil, "TRIED", S.tries end
+  if all then return nil, "tried", S.tries end
   return verdict(line, S)
 end
 
