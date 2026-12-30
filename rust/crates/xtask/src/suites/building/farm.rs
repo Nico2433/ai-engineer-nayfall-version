@@ -56,3 +56,25 @@ pub(super) async fn farm_taken(server: &Server) -> R<String> {
     )
     .await
 }
+
+/// The FARM's tower, chest and arm standing, the tower the engineer's own.
+const STANDING: &str = "local tower = put('agricultural-tower', t.x, t.y) put('wooden-chest', 7.5, 0.5) \
+  mod('core.built').add(rec, tower) rec.built = rec.built or {} rec.built[tower.unit_number] = tower ";
+
+/// The tower short of seeds inside a big worm's reach: left, said once, and seeded once the worm is gone.
+pub(super) async fn farm_worm(server: &Server) -> R<String> {
+    lua(
+        server,
+        &format!(
+            "{FARM} {STANDING} put('inserter', 8.5, 0.5) e.teleport({{-40, 0}}) local calm_was = s.peaceful_mode s.peaceful_mode = false \
+             local worms = {{}} for i = -3, 3 do worms[#worms + 1] = s.create_entity{{name = 'behemoth-worm-turret', position = {{42, i * 6}}, force = 'enemy'}} end storage.kept_about = nil \
+             local function inserts() local a = decide(goal) local n = 0 for _, st in ipairs(a and a.args and a.args.steps or {{}}) do \
+               if st.action == 'insert' and st.x == t.x then n = n + 1 end end return n end \
+             local first = inserts() inserts() local said = 0 for _, l in ipairs(storage.chat_log[rec.id] or {{}}) do \
+               if l.text:find('leave the machines near', 1, true) then said = said + 1 end end \
+             for _, w in ipairs(worms) do w.destroy() end s.peaceful_mode = calm_was storage.kept_about = nil local after = inserts() storage.goals = {{}} \
+             rcon.print('inserts ' .. first .. ', said ' .. said .. ', after ' .. after)"
+        ),
+    )
+    .await
+}

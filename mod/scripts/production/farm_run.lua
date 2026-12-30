@@ -132,7 +132,6 @@ function P.init(M, shared)
   local function supply(rec, w, goal, h, tower)
     local F, e = goal.farm, rec.entity
     local takes, inserts, gather = {}, {}, {}
-    local tp = tower.position
     if F.fuel then
       local inv = tower.get_fuel_inventory()
       local have = inv and inv.get_item_count() or 0
@@ -146,7 +145,7 @@ function P.init(M, shared)
         local steps, got = goals.starter_takes(e, F.home or e.position, held < want and {{F.fuel, want - held}} or {})
         for _, s in ipairs(steps) do takes[#takes + 1] = s end
         local n = math.min(want, held + (got[F.fuel] or 0))
-        if n > 0 then inserts[#inserts + 1] = {action = "insert", item = F.fuel, count = n, x = tp.x, y = tp.y}
+        if n > 0 then inserts[#inserts + 1] = h.insert(tower, F.fuel, n)
         else gather[#gather + 1] = {F.fuel, want} end
       end
     end
@@ -183,7 +182,7 @@ function P.init(M, shared)
         end
       end
       if n > 0 then
-        inserts[#inserts + 1] = {action = "insert", item = F.seed, count = n, x = tp.x, y = tp.y}
+        inserts[#inserts + 1] = h.insert(tower, F.seed, n)
         seeded(goal, F)
       elseif M.farm_dead(rec, goal) then
         goals.block(rec, goal, "NO_SEED", no_seed(F))
@@ -202,12 +201,15 @@ function P.init(M, shared)
     local ins = find(e.surface, F.inserter, F.site.inserter, e.force)
     local fi = ins and ins.get_fuel_inventory()
     if fi and fi.is_empty() and F.inserter_fuel and e.get_item_count(F.inserter_fuel) > 0 then
-      local p = ins.position
-      inserts[#inserts + 1] = {action = "insert", item = F.inserter_fuel, count = math.min(INSERTER_FUEL, e.get_item_count(F.inserter_fuel)), x = p.x, y = p.y}
+      inserts[#inserts + 1] = h.insert(ins, F.inserter_fuel, math.min(INSERTER_FUEL, e.get_item_count(F.inserter_fuel)))
     end
     if #takes + #inserts > 0 then
-      for _, s in ipairs(inserts) do takes[#takes + 1] = s end
-      return job(goal, takes, "keeping the " .. goal.item .. " farm fuelled and seeded")
+      -- (The round carries it: a tower or arm whose way is sure death is left and said, the rest goes on.)
+      local visits = {}
+      for _, s in ipairs(takes) do visits[#visits + 1] = {pos = {x = s.x, y = s.y}, step = s} end
+      local action, why = h.round(rec, inserts, "keeping the " .. goal.item .. " farm fuelled and seeded", {takes = visits})
+      if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "farm for " .. goal.item} end
+      return action, why
     end
     if #gather > 0 then
       local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " farm")

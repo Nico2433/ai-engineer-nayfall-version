@@ -163,9 +163,9 @@
 3 feed-trip combat/defense_upkeep: the turrets' rounds, the upkeep's, stays
 3 feed-trip combat/kit_stock: what arming puts into chests, arming's
 2 feed-trip job/jobs_making: smelting for a give or an insert, obtain's
-6 feed-trip production/cells_build: a fluid line's own lists: its fuel and input, feeding's step 3 and obtain's 8
+4 feed-trip production/cells_build: a fluid line's own lists: its fuel and input, feeding's step 3 and obtain's 8
 1 feed-trip production/cells_labs: a burner lab's first fuel, building's
-7 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
+4 feed-trip production/farm_run: a farm's own trip, goes to the round with obtain's step 8
 1 feed-trip production/outpost_run: an outpost's fuel, in its own trip, goes to the round with obtain's step 8
 1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
 3 fuel-choice production/goals_capabilities: the fuel a plan counts on for a burner not yet built, building's
