@@ -67,7 +67,7 @@ local function spots(e, list)
     to[#to + 1] = at
     if walks then to.walkers[#to.walkers + 1] = at end
   end
-  for i, en in ipairs(list) do
+  for _, en in ipairs(list) do
     local name = en.name
     if catches[name] == nil then catches[name] = outruns(e, en) end
     local at, walks = {position = en.position}, not enemies.is_gun(en.type)
