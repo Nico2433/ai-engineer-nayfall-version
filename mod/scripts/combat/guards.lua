@@ -17,6 +17,7 @@
 -- put turrets first, not to stop what they are made of. Turrets nobody has loaded for ten minutes, whatever the reason, hold nothing
 -- and no other side's pairs wait on them. A side is waited for only by one who has it on their list.
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local locate = require("scripts.core.where")
 local containers = require("scripts.core.containers")
 local route = require("scripts.crew.vehicle_route")
@@ -76,23 +77,23 @@ function M.decide(f)
   -- (What stands gets rounds before more go up: the upkeep loads them.)
   if empty > 0 and (lacks <= 0 or here_empty > 0) then
     return {wait = "no_rounds", what = "magazines", till = f.now + NO_GO,
-      why = empty .. " turrets at " .. f.at .. " are out of magazines: they get theirs before more go up."}
+      why = {code = "guards_unloaded", empty = empty, at = f.at}}
   end
   local short = math.max(want - f.stand, lacks)
   if f.resists then
-    return {no = "resists", why = "Raids at " .. f.at .. " are " .. f.wave .. " " .. f.resists .. ": no turret ammo I have or can make harms them.",
+    return {no = "resists", why = {code = "guards_resisted", at = f.at, wave = f.wave, resists = f.resists},
       needs = "Better turret ammo would hold them."}
   end
   if f.barred then
-    return {no = "barred", why = "No turret can stand at " .. f.at .. ": " .. f.barred .. ".", needs = f.needs}
+    return {no = "barred", why = {code = "guards_barred", at = f.at, because = f.barred}, needs = f.needs}
   end
   if f.slain then
-    return {no = "lost_again", why = "Turrets at " .. f.at .. " were put back and lost again to the same enemy, " .. f.slain .. ".",
+    return {no = "lost_again", why = {code = "guards_lost_again", at = f.at, slain = f.slain},
       needs = "None more go up while it lives; a clear of it would do."}
   end
   if f.off_till and f.now < f.off_till then return {wait = "no_room", what = "open ground for turrets", till = f.off_till} end
   if f.ring then
-    return {no = "fortified", why = "The ring at " .. f.at .. " was built by order with " .. f.ring .. " turrets; raids there now ask for " .. f.asks .. ".",
+    return {no = "fortified", why = {code = "guards_fortified", at = f.at, ring = f.ring, asks = f.asks},
       needs = "A bigger fortify there would hold them."}
   end
   local n = math.min(2, short)
@@ -101,14 +102,14 @@ function M.decide(f)
     if f.rounds >= f.start then n = math.floor(f.rounds / f.start)
     elseif not f.makes then
       return {wait = "no_rounds", what = "magazines", till = f.now + NO_GO, short = true,
-        why = "No turret goes up at " .. f.at .. ": the magazines I carry are for my gun, and I can't make more yet."}
+        why = {code = "guards_carried", at = f.at}}
     end
   end
   -- (A pair into a raid it can't hold is lost, and whoever puts it up with it.)
   local fires = f.here_fire or f.fire or f.stand
   if f.raid_now and fires + n < f.need_now then
     return {wait = "raided", what = "the enemies gone from there", till = f.now + NO_GO,
-      why = f.raid_now .. " enemies at " .. f.at .. ": " .. (fires + n) .. " turrets won't hold them, I go when they leave."}
+      why = {code = "guards_raided", enemies = f.raid_now, at = f.at, turrets = fires + n}}
   end
   -- (What stood there, and the first pair, go up whatever the share says.)
   local free = lacks > 0
@@ -120,7 +121,7 @@ function M.decide(f)
     -- (The most half an hour of the share makes, and what it holds.)
     local most = f.made and math.floor(SHARE * f.made * 3 / PLATES) + f.held or math.huge
     if f.stand >= most and most > 2 then
-      return {no = "too_big", why = "Raids at " .. f.at .. " reach about " .. f.wave .. "; that takes " .. f.asks .. " turrets and I pay for " .. most .. ".",
+      return {no = "too_big", why = {code = "guards_too_big", at = f.at, wave = f.wave, asks = f.asks, most = most},
         needs = "Better ammo or a fortify there would hold more."}
     end
     local pays = f.paid
@@ -133,7 +134,7 @@ function M.decide(f)
     end
     if f.stand >= most or not pays then
       return {wait = "cant_pay", what = "iron plates", till = f.now + WINDOW,
-        why = f.stand .. " of " .. want .. " turrets stand at " .. f.at .. "; the next pair waits for plates."}
+        why = {code = "guards_plates", stand = f.stand, want = want, at = f.at}}
     end
   end
   if f.hunt then return {under_way = {hunt = true}} end
@@ -194,7 +195,8 @@ local function tell(rec, p, answer)
   if answer.done then p.answer = nil end
   if not (code and answer.why) or p.answer == code then return end
   p.answer = code
-  news.tell(rec, answer.needs and (answer.why .. " " .. answer.needs) or answer.why)
+  local why = words.say(answer.why)
+  news.tell(rec, answer.needs and (why .. " " .. answer.needs) or why)
 end
 
 -- How many of the turrets that died at `p` the base's robots see to: not back yet and left to them, or put back by them and not loaded
@@ -453,7 +455,7 @@ function M.next(rec, ask)
     for _, p in ipairs(places.list(surface, force)) do
       if near(rec, p) then p.urgent_until = nil end -- (nothing is held back for what can't be done)
     end
-    return {no = "no_turret", why = "I can't make a turret yet.", needs = ask.needs or "Research for gun turrets would."}
+    return {no = "no_turret", why = {code = "guards_no_turret"}, needs = ask.needs or "Research for gun turrets would."}
   end
   local reading = rec.pollution
   local leave = {} -- (what the looks of this call found down: the asker leaves it to the robots)
@@ -535,8 +537,8 @@ end
 -- No spot for turrets at `p` (`why`, `needs`: they were barred, M.barring): said, and left a while.
 function M.no_room(rec, p, why, needs)
   p.off_till, p.urgent_until = game.tick + NO_GO, nil
-  if why then return tell(rec, p, {no = "barred", why = "No turret can stand at " .. at(p) .. ": " .. why .. ".", needs = needs}) end
-  tell(rec, p, {wait = "no_room", why = "There's no room for turrets near " .. at(p) .. ": the ground there is taken or built on."})
+  if why then return tell(rec, p, {no = "barred", why = {code = "guards_barred", at = at(p), because = why}, needs = needs}) end
+  tell(rec, p, {wait = "no_room", why = {code = "guards_no_room", at = at(p)}})
 end
 
 -- The pair for `p` waits for materials (`what`: in the words of who fetches them): nothing is held for it till they are to hand, said

@@ -178,6 +178,7 @@ pub(super) async fn starved_maker(server: &Server) -> R<()> {
         local function ask()
           while true do
             local a, why = cells.feed(rec, mod('autopilot_survey').survey(rec), goal, h)
+            why = why and mod('words.init').say(why)
             if a or not (why and why:find("seeing what can be had here", 1, true)) or looks >= 200 then return a, why end
             looks = looks + 1
             storage.had_budget = nil
@@ -294,6 +295,7 @@ pub(super) async fn spare_maker(server: &Server) -> R<()> {
         local spare = s.find_entities_filtered{name = "stone-furnace", position = {1, 1}, radius = 0.5}[1]
         local function ask()
           local a, why = mod('cells').feed(rec, mod('autopilot_survey').survey(rec), goal, mod('autopilot_helpers').H)
+          why = why and mod('words.init').say(why)
           local taken, put_in = 0, 0
           for _, st in ipairs(a and a.args.steps or {}) do
             if st.item == "stone-brick" and st.action == "take" then taken = taken + st.count end

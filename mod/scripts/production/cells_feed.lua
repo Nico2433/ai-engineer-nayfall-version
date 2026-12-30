@@ -82,7 +82,7 @@ function P.init(M, shared)
     -- A line's drills feed its furnaces (by belt too), a fluid line's pump its machine: nothing to carry.
     if not b or b.direct or b.fluid or b.belt then return nil end
     if M.stocked(rec, goal) then
-      return nil, "enough " .. goal.item .. " in stock for research"
+      return nil, {code = "feed_stocked", item = goal.item}
     end
     local mall = goal.item == "mall"
     -- (What is still to go up of a half-built goal isn't its machines': fed to them, the build would wait for parts it already had.)
@@ -386,10 +386,10 @@ function P.init(M, shared)
       end
     end
     if #inserts == 0 then
-      if crafting then return nil, "waiting for crafting for the " .. goal.item .. " machines" end
+      if crafting then return nil, {code = "feed_crafting", item = goal.item} end
       -- (Only inputs from stock, and none to hand: the inserters bring them.)
       if next(gatherable) == nil and next(stalled) == nil then
-        return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
+        return nil, {code = "feed_waiting", items = order, item = goal.item}
       end
       -- Nothing on hand to bring: gather the base's materials, or wait for the cells upstream.
       if #gather > 0 then
@@ -406,7 +406,7 @@ function P.init(M, shared)
         if action and action.kind == "supply" and action.args.all then action.args.count, action.args.trips = action.args.all, nil end
         if busy then return action, waiting end
       end
-      return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
+      return nil, {code = "feed_waiting", items = order, item = goal.item}
     end
     for _, x in ipairs(inserts) do crafts_queue.feeds(rec, goal.item .. " machines", x.step.item, x.step.count) end
     return h.round(rec, inserts, "feeding the " .. goal.item .. " machines", {takes = takes})

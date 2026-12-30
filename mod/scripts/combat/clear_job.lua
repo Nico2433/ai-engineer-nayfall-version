@@ -4,6 +4,7 @@ local util = require("scripts.core.util")
 local locate = require("scripts.core.where")
 local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
+local words = require("scripts.words.init")
 local marks = require("scripts.crew.marks")
 local enemies = require("scripts.core.enemies")
 local turret_filter = require("scripts.core.turret_filter")
@@ -395,7 +396,7 @@ local function roamer_alarm(rec, job)
   if why and job.forced and risk <= 1 then why = nil end
   -- (Hunting from among the turrets: they aren't walked away from toward more than it can meet on foot.)
   if covered then job.holding = why and true or nil return nil end
-  if why then return describe_units(crowd) .. " coming at " .. serpent.line(util.pos(crowd[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
+  if why then return describe_units(crowd) .. " coming at " .. serpent.line(util.pos(crowd[1].position)) .. ", which I can't meet on foot (" .. words.say(why) .. ")" end
 end
 -- A job in which nothing has fallen for this long is over, whatever it is doing (a fight that makes no progress, a walk that never
 -- arrives, a wait nobody ends): it says where it stood, and a vehicle is left first.
@@ -685,7 +686,7 @@ function M.tool(rec, args)
     local _, why, crowd, risk = match.meets(rec, units, "apart")
     -- (`force`: the owner, told what it expects to lose, insists. Never into a sure death.)
     if why and not (args.force == true and risk <= 1) then
-      util.fail("Not started: " .. describe_units(crowd) .. " together near " .. geometry.short_text(crowd[1].position) .. ", which I can't meet on foot (" .. why .. ")" ..
+      util.fail("Not started: " .. describe_units(crowd) .. " together near " .. geometry.short_text(crowd[1].position) .. ", which I can't meet on foot (" .. words.say(why) .. ")" ..
         (risk <= 1 and ". If your owner, told this, still insists: clear again with force true." or ""))
     end
     local job = clear_walk.hunt_job(center, #units)

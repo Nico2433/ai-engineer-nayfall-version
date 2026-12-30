@@ -5,6 +5,7 @@ local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
+local words = require("scripts.words.init")
 local jobs = require("scripts.job.jobs")
 local supply_given = require("scripts.job.supply_given")
 local supply = require("scripts.job.supply")
@@ -370,7 +371,7 @@ local function route_threat(rec, to, ignore)
     end
     local _, why = match.meets(rec, near, "together")
     if why then
-      return "on foot, " .. describe_units(near) .. " roam near the way (about " .. serpent.line(util.pos(near[1].position)) .. "): " .. why
+      return "on foot, " .. describe_units(near) .. " roam near the way (about " .. serpent.line(util.pos(near[1].position)) .. "): " .. words.say(why)
     end
   end
   return nil

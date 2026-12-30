@@ -5,6 +5,7 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local spider_aim = require("scripts.core.spider_aim")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
@@ -228,7 +229,7 @@ local function fleet_plan(rec, group, members, from)
   local cost = worst(rec, group, plan, from)
   plan.damage = cost.damage
   if plan.damage > plan.health * TUNE.wreck_limit then
-    return nil, string.format("the group would wreck them one by one: about %d damage could land on one with %d health", math.floor(plan.damage), math.floor(plan.health)), plan
+    return nil, {code = "fleet_would_wreck", damage = math.floor(plan.damage), health = math.floor(plan.health)}, plan
   end
   return plan
 end
@@ -247,8 +248,8 @@ local function summary(job)
   for _, m in ipairs(job.fleet) do
     local v = m.vehicle
     out[#out + 1] = v.valid and {vehicle = m.name, health = math.floor(v.health), health_lost = math.floor(m.health - v.health),
-        ammo_used = math.max(m.rounds - rounds(v), 0), sent_home = m.why, position = util.pos(v.position)}
-      or {vehicle = m.name, destroyed = true, sent_home = m.why}
+        ammo_used = math.max(m.rounds - rounds(v), 0), sent_home = m.why and words.say(m.why), position = util.pos(v.position)}
+      or {vehicle = m.name, destroyed = true, sent_home = m.why and words.say(m.why)}
   end
   return out
 end
@@ -284,7 +285,7 @@ local function watch(rec, job)
     if who and who ~= e then
       restore(m)
       motion.stop(v)
-      m.gone, m.ended, m.why = true, true, route.who(who) .. " got into it"
+      m.gone, m.ended, m.why = true, true, {code = "fleet_taken", who = route.who(who)}
     end
   end
   if game.tick % EVERY ~= 0 then return end
@@ -338,7 +339,7 @@ function stages.fleet(rec, job)
     for _, group in ipairs(job.groups) do
       if #alive(group) > 0 then
         local plan, no = fleet_plan(rec, alive(group), fighting, middle_of(fighting, function(m) return m.vehicle.position end))
-        if not plan then return head_home(job, "the next nest can't be taken with them: " .. no) end
+        if not plan then return head_home(job, "the next nest can't be taken with them: " .. words.say(no)) end
         job.group, job.plan, job.engaged, job.linger, job.since = group, plan, nil, nil, game.tick
         for _, out in ipairs(plan.dropped) do
           for _, m in ipairs(fighting) do
@@ -420,7 +421,7 @@ function M.start(rec, args, job)
     local why = {}
     for _, l in ipairs(left) do why[#why + 1] = l.vehicle .. ": " .. l.why end
     util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(job.groups[1][1].position)) .. ") can't be beaten with them: " ..
-      no .. (#why > 0 and (". Left out - " .. table.concat(why, "; ")) or ""))
+      words.say(no) .. (#why > 0 and (". Left out - " .. table.concat(why, "; ")) or ""))
   end
   job.fleet_from = middle_of(plan.members, function(m) return m.start end)
   job.fleet, job.group, job.plan, job.stage, job.since = plan.members, job.groups[1], plan, "fleet", game.tick

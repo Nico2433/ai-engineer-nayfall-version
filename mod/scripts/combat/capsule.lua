@@ -2,7 +2,6 @@
 -- (threat.capsule): what it does where it lands, to whom (each area's `force` and `entity_flags` say whether it can reach buildings
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
-local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local faster = require("scripts.knowledge.faster")
@@ -230,7 +229,7 @@ function M.choose(rec, units, resist)
     if not nd or d < nd then nearest, nd = u, d end
   end
   local better_area = kit.better_area(e)
-  local why = "nothing worth throwing"
+  local why = {code = "capsule_nothing"}
   -- Robots: the damage ones by what they do to these enemies under the force's research; the ones that soak when a faster group is on the
   -- engineer's heels and it has to break contact (the most health between them and it).
   local rctx, fast = threat.robot_context(e), 0
@@ -321,7 +320,7 @@ function M.choose(rec, units, resist)
       end
     end
     if rank and (not best_rank or rank > best_rank) then best, best_rank = {cap = cap, point = point}, rank end
-    if no then why = cap.name .. ": " .. words.say(no) end
+    if no then why = {code = "capsule_no", name = cap.name, because = no} end
   end
   if best then return best end
   return nil, why
