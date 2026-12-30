@@ -4,10 +4,12 @@
 //! codes whose sentence still stands beside them are named in `BESIDE`.
 //!
 //! Not seen: a sentence kept or read under another name than a reason's, one built in a variable and then returned,
-//! and a bare code string.
+//! and a bare code string. That no reason table is used as a text is `reasons/flow.rs`'s.
 use crate::counted::{Of, Rule};
 use crate::{R, server::root};
 use std::collections::BTreeSet;
+
+mod flow;
 
 /// Codes whose sentence is still made beside them: whoever takes the sentence away writes the template and takes the
 /// code out. May only shrink, but for a code given by a branch that was under way (obtain's `no` and `wait`).
@@ -263,7 +265,11 @@ fn codes(files: &[(String, String)], beside: &[&str]) -> Vec<String> {
 
 pub fn check() -> R<()> {
     RULE.check()?;
-    let bad = codes(&crate::size::scripts(&root())?, BESIDE);
+    let scripts = crate::size::scripts(&root())?;
+    let mut bad = codes(&scripts, BESIDE);
+    let list =
+        crate::disk::text(&root().join(flow::LIST)).map_err(|e| format!("{}: {e}", flow::LIST))?;
+    bad.extend(flow::problems(&flow::check(&scripts), &list));
     if bad.is_empty() {
         return Ok(());
     }
