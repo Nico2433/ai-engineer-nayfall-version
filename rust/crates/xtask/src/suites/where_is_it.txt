@@ -112,3 +112,6 @@ labs there	landing pad, production on	not
 labs there	own car	not
 labs there	own chest an order filled	got
 labs there	own chest feeding a machine that uses it	got
+keep-fed fuel	ground	dug
+keep-fed fuel	own belt	dug
+keep-fed fuel	own car	dug
