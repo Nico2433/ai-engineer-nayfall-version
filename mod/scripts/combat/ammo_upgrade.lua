@@ -44,7 +44,7 @@ end
 -- What `times` crafts of `recipe` take, asked of the one place that says it (nothing is reserved: the steps run as one job): the steps
 -- that fetch and craft it, or nil and what is short; nil alone when the pack holds enough.
 local function takes(rec, recipe, times)
-  return gather.plan(rec, recipe, times, true, nil, nil, true) -- (better_ammo asks what is still looked for)
+  return gather.plan(rec, recipe, times, true, nil, nil, true, "rounds") -- (its own accord: what its rounds are made of follows the row the rounds are had by)
 end
 -- The best ammo of `ctx.cats` that beats `than` and can be had: held (`held(name)`: enough of it for what it is wanted for; any at all
 -- by default), or `count` of it crafted by hand from the pack and what may be

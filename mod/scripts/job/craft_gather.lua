@@ -128,15 +128,16 @@ local function enough(rec, recipe, count, short)
   return n > 0 and handcraft.count(rec.entity, recipe.name) == 0 and "There is enough to be had for " .. n .. ": ask for " .. n .. "." or nil
 end
 
+-- (`row`: the one row all of it is asked by, where the asker's own holds rather than the craft's.)
 -- The steps that fetch what `count` hand-crafts of `recipe` lack and then craft it, or nil and {item = short} when something can't
 -- be had from any source (nothing is reserved then), plus a set of the items whose production view is still being made (not a shortage yet).
 -- Nil with no shortage: the craft needs no fetching. `hold`: reserve nothing (the caller will refuse the steps). `ordered`: the
 -- owner asked for this craft, so what is still lacking is also taken from the kit chest (which supply
 -- leaves for arming otherwise). Fourth, what to tell of it: with the steps, what comes from where that
 -- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
-function P.plan(rec, recipe, count, hold, ordered, anyway, part)
+function P.plan(rec, recipe, count, hold, ordered, anyway, part, row)
   local steps = {}
-  local fetched, _, short, scanning, told = bring(rec, ingredients(recipe, count), steps, anyway, ordered and rec.owner or ordered == false and "ai" or nil)
+  local fetched, _, short, scanning, told = bring(rec, ingredients(recipe, count), steps, anyway, ordered and rec.owner or ordered == false and "ai" or nil, row)
   if not fetched then return nil end
   if short then
     -- ("Still being looked for" is an answer only for who says so.)

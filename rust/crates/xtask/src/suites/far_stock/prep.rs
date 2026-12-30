@@ -68,6 +68,13 @@ fn scenes() -> Vec<Scene> {
             &["T.steps==0 or T.steps", "T.no=='death' or T.no"],
         ),
         scene(
+            "better rounds it makes by itself aren't made of what an order put away",
+            true,
+            "local t=own(rec,put('gun-turret',4,-4)) f.recipes['piercing-rounds-magazine'].enabled=true local c=own(rec,chest(-10,0,'firearm-magazine',100)) for _,i in ipairs({'iron-plate','copper-plate','steel-plate'}) do c.insert{name=i,count=100} end for _,i in ipairs({'firearm-magazine','iron-plate','copper-plate','steel-plate'}) do mod('put_away').mark(rec,c,i) end",
+            "local steps,name=mod('ammo_upgrade').fetch_rounds(rec,s.find_entity('gun-turret',{4,-4}),10) T.got=steps and (name..' in '..#steps..' steps') or 'nothing'",
+            &["T.got=='nothing' or T.got"],
+        ),
+        scene(
             "what a clear can't make names the chest it leaves",
             true,
             "e.insert{name='copper-plate',count=100} e.insert{name='iron-gear-wheel',count=100} f.recipes['gun-turret'].enabled=true mod('put_away').mark(rec,own(rec,chest(-10,0,'iron-plate',300)),'iron-plate')",
