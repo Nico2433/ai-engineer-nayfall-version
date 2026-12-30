@@ -115,8 +115,18 @@ pub(super) async fn cases(server: &Server) -> R<()> {
 
     for (name, set) in [("arm", ARM_FUEL), ("wood", WOOD)] {
         case(server, &format!("{START}{set}")).await?;
-        wait_ticks(server, 1800).await?;
-        let v = modj(server, &format!("{PRELUDE}{HELP}{FUELLED}")).await?;
+        // (Chopping what it burns takes most of a minute: waited for, not timed.)
+        let from = tick(server).await?;
+        let v = loop {
+            wait_ticks(server, 300).await?;
+            let v = modj(server, &format!("{PRELUDE}{HELP}{FUELLED}")).await?;
+            let fed = v["fuel"]
+                .as_array()
+                .is_some_and(|a| a.iter().all(|f| f != "none"));
+            if fed || tick(server).await? >= from + 7200 {
+                break v;
+            }
+        };
         println!("  fuel order, {name}: {v}");
         // (The arm takes a few itself: what the engineer fetched is far more.)
         let fetched = int(&v["chest"]) != if name == "arm" { 1000 } else { 30 };
