@@ -298,7 +298,7 @@ async fn siege_filters_released(server: &Server, feed: &Feed) -> R<()> {
     let case = "defense/audit-siege-release";
     const HELD: &str = r###"e.teleport({0, 0}) storage.audit_turrets = storage.audit_turrets or {s.create_entity{name = "gun-turret", position = {4, 4}, force = e.force}, s.create_entity{name = "gun-turret", position = {8, 4}, force = e.force}}
 rec.job = nil mod("jobs").start(rec, "walk", {x = 60, y = 0}) mod("core.turret_filter").set(storage.audit_turrets, {"small-biter", "medium-biter"})
-rec.job.siege = {filtered = {storage.audit_turrets[1], storage.audit_turrets[2]}} rcon.print(helpers.table_to_json({ok = true}))"###;
+rec.job.aside = {kind = "clear", describe = "a siege", siege = {filtered = {storage.audit_turrets[1], storage.audit_turrets[2]}}} rcon.print(helpers.table_to_json({ok = true}))"###;
     const TURRETS: &str = r###"local out = {} for i, t in ipairs(storage.audit_turrets) do out[i] = {#t.priority_targets, t.ignore_unprioritised_targets} end
 rcon.print(helpers.table_to_json({turrets = out, job = rec.job and rec.job.kind or "none"}))"###;
     let free = json!([[0, false], [0, false]]);
