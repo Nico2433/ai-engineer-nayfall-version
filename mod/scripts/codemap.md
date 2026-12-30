@@ -23,6 +23,7 @@ Data decides, words only tell (docs/architecture.md).
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
 | `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
+| `words/line_words.lua` | The templates of a fluid line's codes: its diagnosis and layout search |
 
 ## core: shared helpers, reached through `util`
 

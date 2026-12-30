@@ -30,6 +30,7 @@ mod state;
 mod tiers;
 mod waits;
 mod walks;
+mod words_said;
 
 // (Borrowed by the suite `building`: the same clean ground and the same robot network.)
 pub(super) use columns::RUN;

@@ -6,7 +6,8 @@
 -- the model's.
 local templates = {}
 for _, of in ipairs({require("scripts.words.auto_words"), require("scripts.words.combat_words"), require("scripts.words.core_words"),
-  require("scripts.words.crew_words"), require("scripts.words.job_words"), require("scripts.words.production_words")}) do
+  require("scripts.words.crew_words"), require("scripts.words.job_words"), require("scripts.words.line_words"),
+  require("scripts.words.production_words")}) do
   for code, template in pairs(of) do
     assert(not templates[code], code)
     templates[code] = template

@@ -21,8 +21,8 @@ function P.init(M, shared)
   -- For the AI
 
   local function task_line(goal, t)
-    local words = goal_kinds.of(goal).task
-    local what = words and words(t)
+    local task_words = goal_kinds.of(goal).task
+    local what = task_words and task_words(t)
     if what then -- (its kind's own)
     elseif t.kind == "RESEARCH" then what = "research " .. t.target
     elseif t.kind == "POWER" then what = "power: an electric network"
@@ -32,7 +32,7 @@ function P.init(M, shared)
         (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
           or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
     else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " over " .. shared.window(goal, t) .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
-    return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
+    return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. words.say(t.detail)) or "") .. ")") or "")
   end
 
   -- `rec`: the engineer it is told of. A goal of a planet it isn't on says so (`on`): only what stands there goes on by itself.
@@ -73,7 +73,7 @@ function P.init(M, shared)
       d.fed = (d.fed or "by hand") .. "; " .. note
     end
     -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
-    d.problem = goal.fluid and goal.fluid_problem or goal.belt_problem or (goal.status == "ACTIVE" and goal.short) or d.problem
+    d.problem = goal.fluid and goal.fluid_problem and words.say(goal.fluid_problem) or goal.belt_problem or (goal.status == "ACTIVE" and goal.short) or d.problem
     local held = machine_off.held(goal)
     if held then d.problem = held .. (d.problem and ("; " .. d.problem) or "") end
     -- A fluid line: the fluid's rate in units a second, as the goal asks for it and as its machine at full speed could
