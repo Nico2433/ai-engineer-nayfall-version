@@ -48,8 +48,8 @@ async fn past_water(server: &Server) -> R<()> {
     worm_flight(
         server,
         "defense/fleewater",
-        "r.auto.home={x=0,y=0} local wet={} for x=34,74 do for y=-53,-27 do wet[#wet+1]={name='water',position={x,y}} end end s.set_tiles(wet) \\
-         for i=0,1 do local t=s.create_entity{name='gun-turret',position={110,5*i},force=e.force} t.insert{name='firearm-magazine',count=20} end \\
+        "r.auto.home={x=0,y=0} local wet={} for x=34,74 do for y=-53,-27 do wet[#wet+1]={name='water',position={x,y}} end end s.set_tiles(wet) \
+         for i=0,1 do local t=s.create_entity{name='gun-turret',position={110,5*i},force=e.force} t.insert{name='firearm-magazine',count=20} end \
          s.create_entity{name='small-worm-turret',position={45,4},force='enemy'} ",
         3,
         110,
