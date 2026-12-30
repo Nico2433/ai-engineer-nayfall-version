@@ -564,6 +564,21 @@ pub(super) async fn guard_cases(server: &Server) -> R<()> {
         format!("set out {set_out}, back {}, said {told}", back.len()),
     );
 
+    // One figure for "this engineer's": what is noted is what somebody sets out for.
+    fresh(server).await?;
+    let got = ask(
+        server,
+        "eng(900, 0, 0) for _, x in ipairs({180.5, 220.5}) do put('stone-wall', x, 0.5).die('enemy', biter(x, 10)) end \
+         local P = mod('knowledge.guard_places') says({P.at(s.index, f.index, {x = 180.5, y = 0.5}) ~= nil, P.at(s.index, f.index, {x = 220.5, y = 0.5}) ~= nil})",
+    )
+    .await?;
+    row(
+        &mut wrong,
+        "a loss is noted 180 from home, and not 220 from it, where nobody goes",
+        got == json!([true, false]),
+        &got,
+    );
+
     // A clear's turrets are the clear's: one of a siege or an assault lost near home was written down, and guards put turrets up
     // beside the nest. Nor is it counted among what stood when one of the guard's own is lost beside it.
     const CLEARS: &str = "eng(900, -20, 0) plates(20000) local rec = storage.engineers[900] rec.job = {kind = 'clear'} \

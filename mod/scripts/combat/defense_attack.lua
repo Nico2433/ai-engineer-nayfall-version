@@ -40,7 +40,7 @@ function M.attack_refusal(rec, args, tool)
     serpent.line({x = math.floor(last.position.x), y = math.floor(last.position.y)}), math.floor((game.tick - last.tick) / 60), tool,
     math.floor(util.distance(dest, last.position)))
 end
-local HOME_NEAR = places.NEAR_HOME
+local HOME_NEAR = 250 -- an attack this near home turns the kit on
 -- How many enemy units are around an attacked place, counted again at most every COUNT_EVERY ticks per COUNT_CELL-tile square (every
 -- hit of a base attack comes here), one count for all engineers.
 local COUNT_EVERY, COUNT_CELL, COUNT_KEPT = 30, 32, 32

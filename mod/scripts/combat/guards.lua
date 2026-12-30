@@ -36,7 +36,6 @@ local danger = require("scripts.knowledge.danger")
 local how_near = require("scripts.knowledge.calm")
 local M = {}
 
-local WORK = 200                  -- places this far from home are its turrets' to see to (the cloud's spots: wherever)
 local AGAIN = 10 * 3600           -- a place nothing happened at is looked at again this often
 local LOOKS = 4                   -- places never looked at that one pass looks at, at most
 local NO_GO = 10 * 3600           -- a place with no room, or given up, is left this long
@@ -347,7 +346,7 @@ local function look(rec, p, kit, threats, leave)
   end
 end
 
-local function near(rec, p) return p.cloud ~= nil or util.distance(p.position, locate.home(rec)) < WORK end
+local function near(rec, p) return p.cloud ~= nil or util.distance(p.position, locate.home(rec)) < places.HOME end -- (the cloud's spots: wherever)
 local function on(p) return function(job) return job.auto ~= nil and job.auto.guard == p.key end end
 
 -- The engineers free to go to `p`, as `M.picked` takes them.
