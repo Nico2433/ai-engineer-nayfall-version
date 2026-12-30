@@ -27,7 +27,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "an empty turret: nothing is made or told of before the base is read",
             "fed(20.5,0.5,'firearm-magazine',150) e.insert{name='iron-plate',count=100}",
-            "while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end rec.crafts=nil storage.base_supply=nil rec.own_view=nil T.turret=own(rec,put('gun-turret',6,-6)) mod('defense').upkeep_turn(rec) T.crafts=e.crafting_queue_size",
+            "while e.crafting_queue_size>0 do e.cancel_crafting{index=1,count=1000} end rec.crafts=nil storage.base_supply=nil rec.own_view=nil T.turret=own(rec,put('gun-turret',6,-6)) mod('jobs').upkeep_turn(rec,mod('defense').try_upkeep) T.crafts=e.crafting_queue_size",
             &[
                 "T.crafts==0",
                 "T.turret.get_item_count('firearm-magazine')>0",
@@ -157,7 +157,7 @@ fn scenes() -> Vec<Scene> {
         scene(
             "a dry turret is told of once the look has had its time, read or not",
             "",
-            "T.turret=own(rec,put('gun-turret',6,-6)) rec.defense={kit_on=false} storage.base_supply=nil rec.own_view=nil B.ready(rec) for _,v in pairs(storage.base_supply.views) do v.began=v.began-B.LOOK_TICKS-1 end mod('defense').upkeep_turn(rec) T.told=rec.defense.short~=nil",
+            "T.turret=own(rec,put('gun-turret',6,-6)) rec.defense={kit_on=false} storage.base_supply=nil rec.own_view=nil B.ready(rec) for _,v in pairs(storage.base_supply.views) do v.began=v.began-B.LOOK_TICKS-1 end mod('jobs').upkeep_turn(rec,mod('defense').try_upkeep) T.told=rec.defense.short~=nil",
             &["T.told"],
         ),
         scene(
