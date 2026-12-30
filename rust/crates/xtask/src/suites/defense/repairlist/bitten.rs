@@ -147,5 +147,34 @@ pub(super) async fn stop_rounds(server: &Server) -> R<()> {
         ordered["left"] == 200 && ordered["x"].as_i64().is_some_and(|x| x >= 17),
         "an order on the way wins: {ordered}"
     );
+
+    // Nothing to go for: twenty bites in a second ask for one plan, and rounds put there afterwards are found.
+    ask(server, "say('carry on') rcon.print('{}')").await?;
+    let dry = format!(
+        "{bare} storage.t_chest.clear_items_inside() say('stop') local K=mod('kit') local n,was=0,K.fetch_plan K.fetch_plan=function(...) n=n+1 return was(...) end for i=1,20 do {BITE} end K.fetch_plan=was rcon.print(helpers.table_to_json({{plans=n}}))"
+    );
+    let asked = ask(server, &dry).await?;
+    read(case, "twenty bites with no rounds near", &asked);
+    check!(
+        "defense/stoprounds",
+        asked["plans"] == 1,
+        "one look for twenty bites: {asked}"
+    );
+    let before = ask(server, now).await?;
+    ask(
+        server,
+        "storage.t_chest.insert{name='firearm-magazine',count=200} rcon.print('{}')",
+    )
+    .await?;
+    wait_ticks(server, 600).await?;
+    ask(server, &format!("{BITE}rcon.print('{{}}')")).await?;
+    wait_ticks(server, 1800).await?;
+    let later = ask(server, now).await?;
+    read(case, "rounds put there afterwards", &later);
+    check!(
+        "defense/stoprounds",
+        later["loaded"] == true && later["once"].as_i64() == before["once"].as_i64().map(|n| n + 1),
+        "what is put there afterwards is found: {before} {later}"
+    );
     Ok(())
 }
