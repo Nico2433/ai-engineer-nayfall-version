@@ -417,7 +417,7 @@ function M.start(rec, args, job)
   end
   local from = middle_of(members, function(m) return m.start end)
   local plan, no = fleet_plan(rec, job.groups[1], members, from)
-  for _, out in ipairs(plan and plan.dropped or {}) do left[#left + 1] = out end
+  for _, out in ipairs(plan and plan.dropped or {}) do left[#left + 1] = {vehicle = out.vehicle, why = words.say(out.why)} end
   if not plan then
     local why = {}
     for _, l in ipairs(left) do why[#why + 1] = l.vehicle .. ": " .. l.why end
