@@ -418,7 +418,7 @@ function P.nested(rec, fn, key)
   if key and s.nest_stack[key] then
     local c = rec.fuel_cycle
     -- (Said as a cycle only when it is the fuel's: the text of a real cycle carries "(cycle)" and may block the goal; this one only stops the nesting.)
-    return nil, (c and c.tick == game.tick and c.text) or {code = "needs_itself", key = key}, true
+    return nil, (c and c.tick == game.tick and c.text) or {code = "needs_itself", key = key, needs = key}, true
   end
   if s.nest >= 4 then return nil, {code = "too_deep"}, true end
   s.nest = s.nest + 1

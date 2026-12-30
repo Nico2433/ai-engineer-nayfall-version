@@ -2,7 +2,6 @@
 
 local classes = require("scripts.words.classes")
 local util = require("scripts.core.util")
-local words = require("scripts.words.init")
 local facade = require("scripts.job.jobs_shared").facade
 local smelter = require("scripts.core.smelter")
 local feed = require("scripts.job.feed")
@@ -127,7 +126,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     if action or crafts_queue.busy(rec) then return action, "putting back the " .. back.label end
   end
   local goal = {kind = "pair", ore = ORE_OF[plate]}
-  if not prototypes.item[FURNACE] then return nil, "no stone furnace in this game to smelt " .. plate .. " by hand" end
+  if not prototypes.item[FURNACE] then return nil, {code = "no_hand_furnace", plate = plate} end
   if e.get_item_count(FURNACE) == 0 and not crafts_queue.busy(rec) then
     if util.held(e, "stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
@@ -141,7 +140,7 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   if e.get_item_count(fuel_item) < lit then
     if fuel_item == "coal" then return get_coal(rec, w, 15) end
     local action, why = M.obtain(rec, w, fuel_item, 15)
-    return action, why or ("needs " .. fuel_item .. " to smelt " .. plate)
+    return action, why or {code = "needs_to_smelt", needs = fuel_item, plate = plate}
   end
   -- A hand-fed furnace of an earlier batch, done and emptied, gets the next one (no drill feeds it).
   for _, f in ipairs(w.orphans) do
@@ -229,7 +228,7 @@ function P.supplied(rec, plate, wanted)
   end
   if ready > 0 then return round(rec, todo, "collecting " .. plate, {collects = true}) end
   local goal = rec.deciding_goal
-  if coming and goal and goals.takes_supply(goal) then return nil, "waiting for " .. plate .. " from its supply goal" end
+  if coming and goal and goals.takes_supply(goal) then return nil, {code = "waiting_supply_goal", plate = plate} end
 end
 
 -- THE answer to whether `rec`'s getting has a way to the raw thing `item` besides what its chests and the base hold
@@ -321,7 +320,7 @@ local function acquire(rec, w, raw)
     -- the rest is mined on the next decision.)
     if got > 0 then return round(rec, todo, "collecting stone", {collects = true}) end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
-    if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
+    if M.outlet_productive(rec, "stone") then return nil, {code = "waiting_stone_drill"} end
     local outlet, looking = M.recurring_outlet(rec, w, "stone")
     if outlet or looking then return outlet, looking end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
@@ -410,7 +409,7 @@ local function acquire(rec, w, raw)
           if action or why then return action, why end
           -- (A plant's product the wild plants no longer give: the goal adds a farm for it, goals' wrapper in cells.decide.)
           rec.starved = {item = ingredient, tick = game.tick, rate = wanted}
-          return nil, "needs " .. ingredient .. " to smelt " .. plate .. ", and there's none within " .. M.sources.REACH .. " tiles"
+          return nil, {code = "needs_none_near", needs = ingredient, plate = plate, reach = M.sources.REACH}
         end
       elseif not s.base_done then
         -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
@@ -422,7 +421,7 @@ local function acquire(rec, w, raw)
         end
         if prototypes.item.stone and e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
       end
-      return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt", {code = "smelting", item = plate, n = wanted - ready}
+      return nil, {code = "waiting_smelted", item = plate, n = wanted - ready}, {code = "smelting", item = plate, n = wanted - ready}
     end
   end
   local other = rest[1] or next(raw)
@@ -433,7 +432,7 @@ local function acquire(rec, w, raw)
   local c = rec.fuel_cycle
   if c and game.tick - c.tick < 600 and raw[c.item] then return nil, c.text end
   if other then
-    local text = "needs " .. other .. ", which can't be made yet"
+    local text = {code = "cant_be_made_yet", needs = other}
     -- (What a goal that waits on this is asked about, with the parts get_items was after: autopilot_decide's goal_work.)
     rec.unmade = {text = text, tick = game.tick}
     return nil, text
@@ -486,13 +485,13 @@ local function left_there(rec, list)
     local lacks = want[2] - rec.entity.get_item_count(want[1])
     if not item and lacks > 0 then item, need = want[1], lacks end
   end
-  if not item then return "" end
+  if not item then return nil end
   local kept = s.left_there
   if not (kept and kept.item == item and game.tick - kept.tick < LEFT_TICKS) then
     kept = {item = item, tick = game.tick, text = facade.not_taken(rec, item, need)}
     s.left_there = kept
   end
-  return kept.text and (". Not taken: " .. kept.text) or ""
+  return kept.text
 end
 
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
@@ -614,18 +613,18 @@ local function get_items(rec, w, list, label, opts)
   end
   if #todo > 0 then
     local job, left = round(rec, todo, "taking what's needed from its chests and buildings", {collects = true})
-    if not job then return nil, left and (label .. ": " .. left), true end
+    if not job then return nil, left and {code = "for_label", label = label, because = left}, true end
     job.describe = label .. ": " .. job.describe
     return job, nil, true
   end
   if wait then
     local have = 0
     for _, item in ipairs(list) do have = have + e.get_item_count(item[1]) end
-    if still_coming(rec, "counted:" .. label, have) then return nil, label .. ": " .. wait, true end
+    if still_coming(rec, "counted:" .. label, have) then return nil, {code = "for_label", label = label, because = wait}, true end
   end
   local raw, crafts, unknown = looks(plan_crafts, rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
-  if unknown then return nil, label .. ": seeing what can be had here", true end
+  if unknown then return nil, {code = "for_label", label = label, because = {code = "seeing_what_is_had"}}, true end
   -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
   -- crafted from, before crafting and gathering.
   -- (Its own before the base's: what the sweep has all of isn't looked for there.)
@@ -637,11 +636,10 @@ local function get_items(rec, w, list, label, opts)
   elseif looking then
     -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
     state(rec).base_look_at = game.tick
-    return nil, label .. ": " .. looking, true
+    return nil, {code = "for_label", label = label, because = looking}, true
   end
   if next(raw) then
     local action, why, wait_code = acquire(rec, w, raw)
-    why = why and words.say(why) -- (joined to words below, until this file's reasons are codes)
     if action then action.describe = label .. ": " .. action.describe end
     local unmade = rec.unmade
     if why and unmade and unmade.tick == game.tick and classes.mentions(why, unmade.text) then
@@ -650,20 +648,20 @@ local function get_items(rec, w, list, label, opts)
     end
     -- (No way to it, not a wait.)
     local starved = rec.starved
-    why = why and words.say(why) -- (joined to words below, until this file's reasons are codes)
-    if why and (unmade and unmade.tick == game.tick or starved and starved.tick == game.tick) then why = why .. left_there(rec, list) end
-    return action, why and (label .. ": " .. why) or nil, true, wait_code
+    local left = why and (unmade and unmade.tick == game.tick or starved and starved.tick == game.tick) and left_there(rec, list)
+    if left then why = {code = "and_not_taken", because = why, also = left} end
+    return action, why and {code = "for_label", label = label, because = why} or nil, true, wait_code
   end
   if #crafts > 0 then
     -- (Held, the orders would be refused without a word, and what needs them would start without them.)
-    if crafts_queue.held(rec) then return nil, label .. ": hand crafting is stopped until you ask me for something again", true end
+    if crafts_queue.held(rec) then return nil, {code = "for_label", label = label, because = {code = "crafting_held"}}, true end
     -- (`opts.urgent`: this can't wait behind growth's crafts - it goes ahead of them, as upkeep's do.)
     local urgent = opts and opts.urgent and "upkeep" or nil
-    if crafts_queue.busy(rec) and not (urgent and crafts_queue.preempts(rec, urgent)) then return nil, label .. ": waiting for crafting", true end
+    if crafts_queue.busy(rec) and not (urgent and crafts_queue.preempts(rec, urgent)) then return nil, {code = "for_label", label = label, because = {code = "waiting_for_crafting"}}, true end
     queue(rec, crafts, urgent)
     -- (Refused, or the game can't start it: said, not waited for in silence.)
     if not crafts_queue.busy(rec) then
-      return nil, label .. ": crafting " .. crafts[1][1] .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)", true
+      return nil, {code = "for_label", label = label, because = {code = "craft_wont_start", item = crafts[1][1]}}, true
     end
   end
   return nil, nil, false

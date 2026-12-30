@@ -459,7 +459,7 @@ local kind_ghosts = {
     -- Why a kind found wanting isn't had, with what was left of it for the order that put it away.
     local function wanting(key)
       local why, aside = job.cant[key], job.left_aside and job.left_aside[key]
-      return why and aside and (why .. ". " .. aside) or why
+      return why and aside and (words.say(why) .. ". " .. aside) or why
     end
     -- The next ghost to work on, checking (and skipping) a few a tick.
     local g
