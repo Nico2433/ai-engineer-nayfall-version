@@ -640,6 +640,7 @@
     "find": "function",
     "forget": "function",
     "going": "function",
+    "have": "function",
     "holders": "function",
     "its_own": "function",
     "kit": "function",
@@ -1087,6 +1088,7 @@
     "decide": "function",
     "doubled_plan": "function",
     "feed": "function",
+    "fetch": "function",
     "find_column": "function",
     "fluid_claims": "function",
     "fluid_lanes": "function",
@@ -1114,6 +1116,7 @@
     "relink": "function",
     "resume_conflict": "function",
     "science_rate": "function",
+    "stock": "function",
     "stocked": "function",
     "watch_piped": "function",
     "wire_reach": "function"
@@ -2071,9 +2074,11 @@
   },
   "feed": {
     "OTHER_FILL": "number",
+    "asked": "function",
     "choose": "function",
     "level": "function",
     "levels": "function",
+    "loop": "function",
     "may": "function",
     "put": "function",
     "room": "function",
@@ -3641,7 +3646,6 @@
   },
   "outside": {
     "CHECK_TICKS": "number",
-    "STOCK_TICKS": "number",
     "WINDOW": "number",
     "ask_take": "function",
     "brought_fuel": "function",

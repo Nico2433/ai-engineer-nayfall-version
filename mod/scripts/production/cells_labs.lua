@@ -459,8 +459,7 @@ function P.init(M, shared)
     if s.labs_placed ~= placed then s.labs_placed, s.lab_grown = placed, game.tick end
     if n == 0 or placed >= LAB_MAX or game.tick - (s.lab_grown or -GROW_WAIT) < GROW_WAIT then return nil end
     for _, i in ipairs(tech.research_unit_ingredients) do
-      local stock = rec.entity.get_item_count(i.name)
-      for _, chest in ipairs(M.holding(rec, i.name)) do stock = stock + chest.get_item_count(i.name) end
+      local stock = M.stock(rec, i.name)
       if stock < GROW_STOCK * n then return nil end
     end
     -- (Labs standing one gap apart without an inserter are linked before another lab is built.)
@@ -518,8 +517,7 @@ function P.init(M, shared)
     for _, i in ipairs(#labs > 0 and tech.research_unit_ingredients or {}) do
       for _, lab in ipairs(labs) do
         if lab.get_inventory(defines.inventory.lab_input).get_item_count(i.name) < LAB_LOW then
-          local n = rec.entity.get_item_count(i.name)
-          for _, chest in ipairs(M.holding(rec, i.name)) do n = n + chest.get_item_count(i.name) end
+          local n = M.stock(rec, i.name)
           if n >= PACK_BATCH then return true end
           break
         end
@@ -593,18 +591,13 @@ function P.init(M, shared)
       if other ~= lab then labs[#labs + 1] = other end
     end
     local takes, todo, list, listed, have = {}, {}, {}, {}, {}
+    local unread -- (a pack of which nothing shows while the base is still being read)
     local awaited -- (a pack a lab has none of, that the base is to bring)
     local function stock(name)
       if have[name] == nil then
-        local n = e.get_item_count(name)
-        if n < PACK_BATCH then
-          for _, chest in ipairs(M.holding(rec, name)) do
-            local m = math.min(chest.get_item_count(name), 50)
-            takes[#takes + 1] = h.take(chest, name, m)
-            n = n + m
-          end
-        end
-        have[name] = n
+        local none_yet
+        have[name], none_yet = M.fetch(rec, name, PACK_BATCH, takes)
+        unread = unread or none_yet and name or nil
       end
       return have[name]
     end
@@ -628,9 +621,11 @@ function P.init(M, shared)
       end
     end
     if #todo > 0 then
-      return h.round(rec, todo, "filling the lab with science", {takes = takes})
+      return h.round(rec, todo, "filling the lab with science", {first = takes})
     end
     if carry then return nil end
+    -- (Asked again at once, not after a rest that outlasts the look: the autopilot's words for that.)
+    if unread then return nil, "looking through the base for " .. unread end
     if w.count.science then
       local action, waiting = h.feed_science(rec, w)
       if action then return action, waiting end
@@ -709,7 +704,7 @@ function P.init(M, shared)
     local tech = force.current_research or M.pick_research(rec, w, h)
     if not tech then return nil end
     -- (Every lab of the group, but those an inserter feeds from the next.)
-    local takes, inserts, have = {}, {}, {}
+    local takes, inserts, have, unread = {}, {}, {}, nil
     local labs, tails = {lab}, not belted and M.lab_chain(w, tech, lab).tails or {}
     for _, other in ipairs(M.lab_group(w, tech)) do
       if other ~= lab and not tails[other.unit_number] then labs[#labs + 1] = other end
@@ -721,14 +716,9 @@ function P.init(M, shared)
         if count < LAB_LOW and (not by_itself(w, belted, i.name, each) or run_dry(rec, h, belted, i, count)) then
           local n = have[i.name]
           if not n then
-            n = e.get_item_count(i.name)
-            if n < PACK_BATCH then
-              for _, chest in ipairs(M.holding(rec, i.name)) do
-                local m = math.min(chest.get_item_count(i.name), 50)
-                takes[#takes + 1] = h.take(chest, i.name, m)
-                n = n + m
-              end
-            end
+            local none_yet
+            n, none_yet = M.fetch(rec, i.name, PACK_BATCH, takes)
+            unread = unread or none_yet and i.name or nil
           end
           if n > 0 then inserts[#inserts + 1] = h.insert(each, i.name, math.min(n, 50)) end
           have[i.name] = n - math.min(n, 50)
@@ -736,8 +726,9 @@ function P.init(M, shared)
       end
     end
     if #inserts > 0 then
-      return h.round(rec, inserts, "filling the lab with science for " .. tech.name, {takes = takes})
+      return h.round(rec, inserts, "filling the lab with science for " .. tech.name, {first = takes})
     end
+    if unread then return nil, "looking through the base for " .. unread end
     if w.count.science then
       local action, waiting = h.feed_science(rec, w)
       if action then return action, waiting end

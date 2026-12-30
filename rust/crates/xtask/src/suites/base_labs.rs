@@ -41,6 +41,20 @@ const LOOK: &str = concat!(
     "o.doing=tostring(rec.job and rec.job.describe) o.why=tostring(rec.auto and rec.auto.status) rcon.print(helpers.table_to_json(o))",
 );
 
+/// Packs in a chest of its own 150 tiles off, fetched for a lab: as they lie, and once an order had put them there.
+const FAR: &str = concat!(
+    "__ai-engineer-nayfall__ local rec=storage.engineers[0] local e=rec.entity local s,P=e.surface,'automation-science-pack' ",
+    "for _,g in ipairs(mod('goals').list(rec.id)) do g.status='CANCELLED' end mod('jobs').cancel(rec) rec.auto=nil e.remove_item{name=P,count=1000} e.teleport({0,0}) ",
+    "s.request_to_generate_chunks({0,150},1) s.force_generate_chunk_requests() ",
+    "local c=s.create_entity{name='steel-chest',position={0.5,150.5},force=e.force} c.insert{name=P,count=40} rec.built=rec.built or {} rec.built[c.unit_number]=c storage.far_chest=c rcon.print(1)",
+);
+const FETCH: &str = concat!(
+    "__ai-engineer-nayfall__ local rec=storage.engineers[0] local P,c='automation-science-pack',storage.far_chest rec.own_view=nil ",
+    "local takes,left={},{} local n,unread=mod('cells').fetch(rec,P,10,takes) ",
+    "if unread then rcon.print(helpers.table_to_json({unread=true})) return end ",
+    "mod('put_away').mark(rec,c,P) local m=mod('cells').fetch(rec,P,10,left) rcon.print(helpers.table_to_json({n,#takes,m,#left}))",
+);
+
 const ADD: &str = "__ai-engineer-nayfall__ local rec=storage.engineers[0] rec.adopted=true mod('goals').add(rec,'logistic-science-pack',10,'PLAYER') rcon.print(1)";
 
 async fn look(server: &Server) -> R<Value> {
@@ -140,6 +154,23 @@ async fn body(server: &Server) -> R<()> {
         "base-labs/goal",
         end["researched"] == json!(true) && end["status"] == json!("COMPLETE"),
         "green science is researched and automated ({end})"
+    );
+    server.lua(FAR).await?;
+    // (The search for what stands far off is kept 600 ticks.)
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    // (Asked as a lab round asks: again at once while the base isn't read.)
+    let mut far = server.lua_json(FETCH).await?;
+    for _ in 0..50 {
+        if far["unread"] != json!(true) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        far = server.lua_json(FETCH).await?;
+    }
+    check!(
+        "base-labs/far",
+        far == json!([10, 1, 0, 0]),
+        "packs 150 tiles off in its own chest are fetched, and left once an order had put them there ({far})"
     );
     println!("BASE LABS TEST PASSED");
     Ok(())

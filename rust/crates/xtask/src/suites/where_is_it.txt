@@ -109,18 +109,7 @@ ghosts counted	own chest an order filled	not
 ghosts counted	kit chest	got
 planning	ground	not
 planning	own belt	not
-planning	own chest 300 off	not
 planning	own car	not
-planning	own chest an order filled	got
-planning	own chest feeding a machine that uses it	got
-planning	kit chest	got
 labs there	ground	not
 labs there	own belt	not
-labs there	own machine, output ready	not
-labs there	own machine, stopped with 2	not
-labs there	fed chest, production on	not
-labs there	player's machine, production on	not
-labs there	landing pad, production on	not
 labs there	own car	not
-labs there	own chest an order filled	got
-labs there	own chest feeding a machine that uses it	got

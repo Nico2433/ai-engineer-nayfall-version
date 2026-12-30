@@ -141,12 +141,11 @@
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
 2 where-from production/block_parts: which quality a block is built in: not yet in a step
 3 where-from production/cells_build: a fluid line's fuel and input from supply chests: go in step 8
-3 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
+4 where-from production/cells_feed: what a goal's machines are fed from: goes in step 8
 4 where-from production/farm_run: a farm's seeds and fuel from starter chests: go in step 8
 1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
 2 where-from production/goals_farms: defines starter_takes over take_from: goes in step 8
-9 where-from production/outside: what planning counts and watches: goes in step 9
-1 where-from production/research_own: whether there is a pack for a research: goes in step 8
+4 where-from production/outside: what planning counts and watches: goes in step 9
 1 where-from tool/tools_observe: the ghosts observe says it can build: goes in step 7
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
@@ -183,7 +182,7 @@
 3 fuel-choice production/goals_capabilities: the fuel a plan counts on for a burner not yet built, building's
 2 fuel-choice auto/autopilot_steam: what a plan carries to a boiler it puts up, building's
 1 fuel-choice auto/autopilot_electric: what a plan carries to a furnace it puts up, building's
-7 fuel-choice combat/vehicle: a vehicle's fuel, the most energy on purpose, arming's step 6 and obtain's step 5
+6 fuel-choice combat/vehicle: a vehicle's fuel, the most energy on purpose, arming's step 6 and obtain's step 5
 1 fuel-choice combat/kit_fetch: the kit's fetch, arming's
 1 fuel-choice core/grid: what an equipment grid burns, arming's
 3 fuel-choice knowledge/fuel: what stands in where the world has nothing to burn: a fact of the world
@@ -198,7 +197,6 @@
 2 raw-count production/block_parts: whether a part is carried or to hand, for a next pass
 3 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count production/goals_capabilities: the coal count its caller gives (upkeep's, index added)
-1 raw-count production/outside: what planning counts: the index is added while unread
 1 raw-count tool/tools_action: hands to_hand to the job engine
 2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
 1 look-clock combat/door: asks whether it was all read, to say so
@@ -234,3 +232,5 @@
 1 fuel-choice production/goals_farms: what a farm's seed loop can burn, the farm's own
 2 fuel-choice production/goals_fixture: the fuel a plan counts on, building's
 1 fuel-choice production/outside: what may be brought from another planet: planning's
+1 count production/cells_feed: part: a lab is filled from what shows, the next trip brings the rest
+1 so-far production/cells_feed: a lab is filled from what shows, the next trip brings the rest

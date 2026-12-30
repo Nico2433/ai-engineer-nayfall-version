@@ -98,7 +98,7 @@ local function unmade(rec, w, tech)
   for _, i in ipairs(tech.research_unit_ingredients) do
     local pack = i.name
     local goal = M.goal_making(rec, pack)
-    local there = e.get_item_count(pack) > 0 or #cells.holding(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
+    local there = cells.stock(rec, pack) > 0 or (goal and goal.status ~= "BLOCKED")
       or (pack == "automation-science-pack" and next(w.red_labs or {}) ~= nil)
     if not (there or core_labs.holding(e.surface, e.force, pack)) then return pack end
   end
