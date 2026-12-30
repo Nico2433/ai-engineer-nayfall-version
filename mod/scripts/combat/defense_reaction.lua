@@ -53,9 +53,19 @@ local function loaded_turret(rec, within)
   local best, d = geometry.nearest(arms.defenders(e.surface, e.force, e.position, within), e.position)
   if best and d < within then return best, d end
 end
--- Where a flight from `list` would go from here (knowledge/refuge), asked without keeping anything: the answer.
+-- Where a flight from `list` would go from here (knowledge/refuge), kept WOULD ticks in `rec.defense` for the fight's askers:
+-- {tick, turret (when it would be turrets), at (the point it would make for first)}.
+local WOULD = 30
 local function would_flee(rec, list)
-  return flight.of(rec.entity, list, {home = locate.home_or_spawn(rec), look = true})
+  rec.defense = rec.defense or {}
+  local kept = rec.defense.refuge
+  if not (kept and game.tick - kept.tick < WOULD) then
+    local e = rec.entity
+    local to = flight.of(e, list, {home = locate.home_or_spawn(rec), look = true})
+    kept = {tick = game.tick, turret = to.turret, at = to.turret and flight.by(e, to.turret.position, to.seen) or to.at}
+    rec.defense.refuge = kept
+  end
+  return kept
 end
 local RANGED, range_of, ranged, outruns, standable = flight.RANGED, flight.range_of, flight.ranged, flight.outruns, flight.standable
 -- Where a flight goes is knowledge/refuge's to say: here it is kept while it is good. A place is given up for a reason - they
@@ -116,7 +126,7 @@ local function flee_to(rec, job, list, now)
     -- (Round the worms and guns on the way: looked at when the turrets are chosen, at the point gone by and every LOOK_AGAIN tiles.)
     local r = job.round
     if not r or r.turret ~= to.turret.unit_number or r.by and util.distance(e.position, r.by) <= 4 or util.distance(e.position, r.from) > LOOK_AGAIN then
-      r = {turret = to.turret.unit_number, from = {x = e.position.x, y = e.position.y}, by = flight.by(e, to.turret.position)}
+      r = {turret = to.turret.unit_number, from = {x = e.position.x, y = e.position.y}, by = flight.by(e, to.turret.position, to.seen)}
       job.round = r
     end
     if r.by then return toward(r.by, "its loaded turrets", 3.5) end
@@ -182,7 +192,7 @@ local function stance(rec, hostile)
       local _, proto = carried_turret(e)
       -- (A turret a mod would take away where it stands is none.)
       local turret = would_flee(rec, list).turret
-      if turret and util.distance(e.position, turret.position) <= 60 or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
+      if turret and turret.valid and util.distance(e.position, turret.position) <= 60 or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end
@@ -308,12 +318,7 @@ local function kite_vector(rec, hostile, fires)
   local dx, dy = -ay * side + ax * radial * out, ax * side + ay * radial * out
   if radial > 0 then
     -- (Backing off leans toward its loaded turrets or home.)
-    local d = rec.defense
-    if not (d.refuge and game.tick - d.refuge.tick < 30) then
-      local to = would_flee(rec, list)
-      d.refuge = {tick = game.tick, at = to.turret and flight.by(e, to.turret.position) or to.at}
-    end
-    local to = d.refuge.at
+    local to = would_flee(rec, list).at
     local rx, ry = to.x - e.position.x, to.y - e.position.y
     local rl = math.sqrt(rx * rx + ry * ry)
     if rl > 8 then dx, dy = dx + 0.4 * rx / rl, dy + 0.4 * ry / rl end
