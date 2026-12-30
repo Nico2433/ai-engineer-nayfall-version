@@ -3645,6 +3645,7 @@
     "order_death": "function",
     "trip_died": "function",
     "trip_units": "function",
+    "turned_bare": "function",
     "turned_death": "function",
     "turned_hostiles": "function",
     "turned_reaches": "function",

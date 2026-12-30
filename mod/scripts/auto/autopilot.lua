@@ -374,7 +374,12 @@ function M.finished(rec, job, ok, result)
   end
   if danger then
     s.status = job.describe .. ": left for now, " .. tostring(result)
-    if info.goal_id or info.goal then s.pause_until = game.tick + 600 end
+    -- (A goal's waits and says why, the others go on; a step of the build order's own holds all of it a while.)
+    local goal = info.goal_id and goals.get(rec.id, info.goal_id)
+    if goal then
+      goals.note_waiting(rec, goal, nil, tostring(result))
+      if goal.waiting then goal.waiting.till = game.tick + 600 end
+    elseif info.goal then s.pause_until = game.tick + 600 end
     return
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.

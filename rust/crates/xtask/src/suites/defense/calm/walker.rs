@@ -1,5 +1,6 @@
 //! Way 4: the walker judges every walk, along its path (`CASE=waytake,wayinsert,waylake,wayagain`).
 use super::*;
+use serde_json::json;
 
 const ME: &str = "local r for _,id in ipairs(mod('util').engineer_order()) do r=r or storage.engineers[id] end local e=r.entity local s=e.surface ";
 
@@ -140,6 +141,47 @@ pub(super) async fn again(server: &Server) -> R<()> {
         case,
         said.contains("Turned back") && with.trim() == "false" && gone.trim() == "true",
         "turned, left, and gone to again once they're gone: {said}; with them {with}, gone {gone}"
+    );
+    Ok(())
+}
+
+/// Left for a worm: barred while it stands, till the body can take more than it could then.
+pub(super) async fn armor(server: &Server) -> R<()> {
+    let _feed = set(server).await?;
+    let said = modl(server, &format!(
+        "{ME}s.create_entity{{name='big-worm-turret',position={{60,0}},force='enemy'}} e.get_inventory(defines.inventory.character_armor).clear() \
+         local c,p,out=mod('knowledge.calm'),{{x=60,y=0}},{{}} c.rest(r,p,p) out[1]=c.rested(r,p,{{go=true}}) \
+         e.get_inventory(defines.inventory.character_armor).insert('power-armor') out[2]=c.rested(r,p,{{go=true}}) \
+         c.rest(r,p,p) out[3]=c.rested(r,p,{{go=true}}) rcon.print(tostring(out[1])..' '..tostring(out[2])..' '..tostring(out[3]))"
+    ))
+    .await?;
+    check_eq!(
+        "defense/wayarmor",
+        said.trim(),
+        "false true false",
+        "barred, asked again in better armor, barred again"
+    );
+    Ok(())
+}
+
+/// A goal's job refused for danger: the goal waits and says why, and nothing else is paused.
+pub(super) async fn goal(server: &Server) -> R<()> {
+    let case = "defense/waygoal";
+    let feed = set(server).await?;
+    chest(server, 80, "{'iron-ore',100}").await?;
+    foes(server, "behemoth-worm-turret", 1, 80, 3).await?;
+    let r = feed
+        .game
+        .tool("goal", json!({"item": "iron-plate", "per_minute": 6}))
+        .await?;
+    check!(case, r.ok, "the goal is taken: {}", r.error);
+    modl(server, "local r=storage.engineers[0] local J=mod('jobs') J.cancel(r) local g=mod('goals').list(0) g=g[#g] J.start(r,'take',{x=80,y=0,item='iron-ore',count=5},{goal_id=g.id,what='feeding'}) rcon.print(1)").await?;
+    wait_ticks(server, 120).await?;
+    let said = modl(server, "local g=mod('goals').list(0) g=g[#g] rcon.print(tostring(g.waiting and g.waiting.text)..' | paused '..tostring(storage.engineers[0].auto.pause_until))").await?;
+    check!(
+        case,
+        said.contains("too dangerous") && said.contains("paused nil"),
+        "the goal says it, the rest goes on: {said}"
     );
     Ok(())
 }

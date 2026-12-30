@@ -408,7 +408,7 @@ local function outrun_back(e, to, deadly)
     end
   end
   if by and (not deadly or bites > e.health + threat.shield_of(e)) then
-    return turret.position, "Turned back: I'm unarmed, " .. by .. " are faster than me and my loaded turrets only get farther this way"
+    return turret.position, {code = "turned_bare", name = by}
   end
 end
 
@@ -530,7 +530,7 @@ end
 
 -- Where work was refused or turned on its way (turns), by 32-tile square. What roams: it rests, twice as long each time in a
 -- row, and goes again when that is over or nobody is there any more. What stays (`stays`, where it stands): left until that is
--- gone. What it may do elsewhere it does meanwhile.
+-- gone, or until it can take more than it could then (another armor, a tenth more). What it may do elsewhere it does meanwhile.
 local REST, REST_MOST = 30 * 60, 5 * 60 * 60 -- ticks
 local STANDS = {"turret", "ammo-turret", "electric-turret", "fluid-turret", "unit-spawner"}
 local function square(rec, p) return rec.entity.surface.name .. ":" .. math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) end
@@ -539,7 +539,8 @@ function M.rest(rec, to, stands)
   for k, x in pairs(rec.rests) do if not x.stays and game.tick - x.till > REST_MOST then rec.rests[k] = nil end end
   local k = square(rec, to)
   local n = (rec.rests[k] and rec.rests[k].n or 0) + 1
-  rec.rests[k] = {n = n, till = game.tick + math.min(REST * 2 ^ (n - 1), REST_MOST), stays = stands}
+  local had = stands and way.carries(rec.entity)
+  rec.rests[k] = {n = n, till = game.tick + math.min(REST * 2 ^ (n - 1), REST_MOST), stays = stands, armor = had and had.armor, takes = had and had.takes}
 end
 -- Whether work may go to `to` as far as that goes; second: what stays is why not. `may`: what `may` says of it now, or true:
 -- it got there (the rest is forgotten).
@@ -549,7 +550,10 @@ function M.rested(rec, to, may)
   if not x then return true end
   if may ~= true and x.stays then
     local e = rec.entity
-    if enemies.any_near(e.surface, e.force, x.stays, 1, STANDS) then return false, true end
+    local had = way.carries(e)
+    if had.armor == x.armor and had.takes <= x.takes * 1.1 and enemies.any_near(e.surface, e.force, x.stays, 1, STANDS) then
+      return false, true
+    end
     may = true
   end
   if may == true then rec.rests[k] = nil return true end

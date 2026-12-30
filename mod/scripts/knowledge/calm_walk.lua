@@ -107,13 +107,14 @@ local function reached(points, guns)
   return out
 end
 
--- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads them).
--- Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given (or a function that says the tiles of it one of them reaches). `had`: what
--- another body had on (carries), to say what this way would cost with that in place of its own. `stay`: seconds it works at
--- `to`, hurt by each worm and gun that reaches there. `after`: seconds what has caught it by the end of the way goes on biting it; `after.run`: it runs on for so long.
--- Returns {damage, pool, units, crowd (of the units, those that hurt it), guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}. Kind where the harm is known; one whose harm
--- can't be read is deadly alone where the way comes within its sight. What is on it already and is walked away from is met
--- (`units`, `guns`) and never refused.
+-- The walk of `e` from where it stands to `to`; `back`: and out again the way it came. `list`: the enemies about (calm reads
+-- them). Units are met on the straight way; worms and turrets on `path`, when the points of the path walked are given (or a
+-- function that says the tiles of it one of them reaches). `had`: what another body had on (carries), to say what this way would
+-- cost with that in place of its own. `stay`: seconds it works at `to`, hurt by each worm and gun that reaches there. `after`:
+-- seconds what has caught it by the end of the way goes on biting it; `after.run`: it runs on for so long. Returns {damage, pool,
+-- units, crowd (of the units, those that hurt it), guns, nests, unknown, deadly, nearest = {name, away}, nest = {name, sends}}.
+-- Kind where the harm is known; one whose harm can't be read is deadly alone where the way comes within its sight. What is on it
+-- already and is walked away from is met (`units`, `guns`) and never refused.
 local function estimate(e, to, back, list, path, had, stay, after)
   local from = e.position
   local speed = math.max(e.character_running_speed * 60, 1)

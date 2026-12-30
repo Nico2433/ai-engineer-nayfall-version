@@ -2,6 +2,9 @@
 return {
   -- Why a walk judged on the way turns back (calm.turns).
   turned_hostiles = function() return "Turned back: hostile units came near" end,
+  turned_bare = function(r)
+    return "Turned back: I'm unarmed, " .. r.name .. " are faster than me and my loaded turrets only get farther this way"
+  end,
   turned_death = function(r, to, say) return "Turned back: going on is sure death (" .. say(r.because, to) .. ")" end,
   -- (Not begun, at the first look along the path: work, then any.)
   not_gone = function(r, to, say) return "Not gone: it may well kill me (" .. say(r.because, to) .. ")" end,
