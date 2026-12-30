@@ -473,38 +473,6 @@ async fn urgent(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()
     Ok(())
 }
 
-/// No gun, the parts for one in the pack, the kit off: where the made gun ends up.
-async fn made(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
-    reset(server, feed).await?;
-    give(server, "{{'iron-plate',80},{'copper-plate',5}}").await?;
-    let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
-    server.lua("game.speed=5 rcon.print(1)").await?;
-    let empty = server
-        .until("armmade: the craft done", 60.0, async || {
-            let n = num(server, &format!("rcon.print({E}.crafting_queue_size)")).await?;
-            Ok((n == 0.0).then_some(()))
-        })
-        .await;
-    wait_ticks(server, 600).await?;
-    server.lua("game.speed=1 rcon.print(1)").await?;
-    let slots = modl(server, SLOTS).await?;
-    let packed = num(
-        server,
-        &format!("rcon.print({E}.get_main_inventory().get_item_count('submachine-gun'))"),
-    )
-    .await?;
-    println!(
-        "read\tarmmade\tnote {}\tqueue_empty {}\tslots {}\tgun_in_pack {packed}",
-        answer["note"],
-        empty.is_ok(),
-        slots.trim()
-    );
-    if !slots.contains("submachine-gun(firearm-magazine)") {
-        bad.push(format!("armmade: {} | {}", slots.trim(), answer["note"]));
-    }
-    Ok(())
-}
-
 /// Two tanks, one grid's worth of pieces, none named: what arming does with them, and then a clear.
 async fn two(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
     reset(server, feed).await?;
@@ -632,7 +600,7 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         hand::made_once(server, feed, bad).await?;
     }
     if wanted("armmade") {
-        made(server, feed, bad).await?;
+        hand::made(server, feed, bad).await?;
     }
     if wanted("armparts") {
         hand::parts(server, feed, bad).await?;
