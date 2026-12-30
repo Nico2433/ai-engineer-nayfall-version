@@ -131,9 +131,9 @@ function P.action(rec)
       action = ap_upkeep.maintenance(rec, w, true)
       if not why then why, reason = w.short, w.reason end
     end
-    memory.keep_note(rec, o, not action and why or nil, reason)
-    -- (One left a while after failing the same way gives the next order its turn.)
+    -- (One left a while after failing the same way gives the next order its turn, and this one says why.)
     action = ap_core.open(rec, action)
+    memory.keep_note(rec, o, not action and why or nil, reason)
     if action then return action end
   end
 end
