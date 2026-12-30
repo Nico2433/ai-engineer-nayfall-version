@@ -118,6 +118,7 @@
     "lab_unpowered": "function",
     "lines_no_ore": "function",
     "lines_no_spare_power": "function",
+    "looking_through": "function",
     "no_boiler_fuel": "function",
     "no_boiler_inserter_room": "function",
     "no_coal_poles": "function",
@@ -881,6 +882,11 @@
     "init": "function",
     "taps": "function"
   },
+  "block_wait_words": {
+    "block_doing_waits": "function",
+    "block_enemies": "function",
+    "block_waits_enemies": "function"
+  },
   "block_watch": {
     "EVERY": "number",
     "GOOD": "number",
@@ -1115,6 +1121,7 @@
     "seen": "function",
     "shelter": "number",
     "short_of": "function",
+    "sight": "function",
     "stand": "number",
     "stuck": "number",
     "take": "number",
@@ -1404,6 +1411,8 @@
     "walk": "function"
   },
   "combat_words": {
+    "artillery_not_placed": "function",
+    "artillery_unfortified": "function",
     "enemies_at_turret": "function",
     "errands_off": "function",
     "harm_unread": "function",
@@ -1418,6 +1427,7 @@
     "unread_ammo": "function",
     "unread_body": "function",
     "unread_feet": "function",
+    "way_seen": "function",
     "would_hit": "function",
     "would_hit_me": "function"
   },
@@ -1640,6 +1650,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_tried": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1838,6 +1849,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_tried": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -1923,6 +1935,7 @@
     "tune_vehicle_ammo": "function",
     "turret_ctx": "function",
     "turrets_to_hold": "function",
+    "upkeep_tried": "function",
     "vehicle_fuel": "function",
     "vehicle_hit": "function",
     "vehicle_kinds": "function",
@@ -2510,7 +2523,6 @@
     "chest_at": "function",
     "chosen_recipes": "function",
     "claims_near": "function",
-    "clear_it": "function",
     "column_power": "function",
     "come_back": "function",
     "counted_chests": "function",
@@ -2546,8 +2558,10 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
+    "ground_blocks": "function",
     "ground_free": "function",
     "ground_taken": "function",
+    "ground_words": "function",
     "had_here": "function",
     "hands_off": "function",
     "has_loops": "function",
@@ -2643,6 +2657,7 @@
     "stand_down": "function",
     "stand_in": "function",
     "starter_takes": "function",
+    "still_taken": "function",
     "stood": "function",
     "stood_long": "function",
     "stopped_by": "function",
@@ -3653,6 +3668,7 @@
   },
   "line_words": {
     "byproduct_stuck": "function",
+    "goal_ground": "function",
     "ground_taken_resume": "function",
     "line_cut": "function",
     "line_fluid_starved": "function",
@@ -3702,7 +3718,8 @@
     "line_wrong_fluid": "function",
     "line_wrong_port": "function",
     "machines_ground": "function",
-    "machines_stay": "function"
+    "machines_stay": "function",
+    "part_ground": "function"
   },
   "lines": {
     "DIRECT_MAX": "number",
@@ -4946,6 +4963,9 @@
     "died": "function",
     "off": "function",
     "set": "function"
+  },
+  "turret_lists": {
+    "<module>": "boolean"
   },
   "turret_need": {
     "SIEGE_FRONT": "number",

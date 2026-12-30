@@ -1,6 +1,8 @@
 //! Whether enemies are near enough to matter (knowledge/calm): each enemy counts by its own reach, a mod's too.
 use super::*;
 
+mod way;
+
 mod sum;
 
 /// The cases of this file that were asked for.
@@ -55,7 +57,25 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), unread).await?;
     }
     if wanted("calmghost") {
-        session.server(options(), ghost).await?;
+        session.server(options(), way::ghost).await?;
+    }
+    if wanted("wayedge") {
+        session.server(options(), way::edge).await?;
+    }
+    if wanted("waybehind") {
+        session.server(options(), way::behind_them).await?;
+    }
+    if wanted("waycrowd") {
+        session.server(options(), way::crowd).await?;
+    }
+    if wanted("waylost") {
+        session.server(options(), way::lost_behind).await?;
+    }
+    if wanted("wayorder") {
+        session.server(options(), way::order_past).await?;
+    }
+    if wanted("wayblock") {
+        session.server(options(), way::block_waits).await?;
     }
     if wanted("calmcloser") {
         session.server(options(), closer).await?;
@@ -436,36 +456,6 @@ async fn unread(server: &Server) -> R<()> {
         case,
         far["warning"].is_null(),
         "ones out of sight of the way are no matter: {far}"
-    );
-    Ok(())
-}
-
-/// A ghost within a worm's reach isn't built, though the middle of its chunk is out of it.
-async fn ghost(server: &Server) -> R<()> {
-    let case = "defense/calmghost";
-    let mut feed = stage(server, "big-worm-turret", 1, -22, -5).await?;
-    modl(server, &format!(
-        "local e={E} e.insert{{name='wooden-chest',count=1}} e.surface.create_entity{{name='entity-ghost',inner_name='wooden-chest',position={{1.5,1.5}},force=e.force}} rcon.print(1)"
-    ))
-    .await?;
-    let _ = feed
-        .game
-        .tool(
-            "build_ghosts",
-            json!({"x": 1, "y": 1, "radius": 4, "by_hand": true}),
-        )
-        .await?;
-    wait_ticks(server, 600).await?;
-    feed.poll().await?;
-    let built = num(
-        server,
-        "rcon.print(game.surfaces[1].count_entities_filtered{name='wooden-chest'})",
-    )
-    .await?;
-    check!(
-        case,
-        built == 0.0,
-        "nothing is built under the worm's reach: {built}"
     );
     Ok(())
 }
