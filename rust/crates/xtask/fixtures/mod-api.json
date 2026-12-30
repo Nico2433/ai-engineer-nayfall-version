@@ -1342,6 +1342,24 @@
     "turret_spot": "function",
     "walk": "function"
   },
+  "combat_words": {
+    "enemies_at_turret": "function",
+    "errands_off": "function",
+    "harm_unread": "function",
+    "no_safe_side": "function",
+    "sally_aboard": "function",
+    "sally_busy": "function",
+    "sally_elsewhere": "function",
+    "sally_far": "function",
+    "sally_following": "function",
+    "sally_hurt": "function",
+    "sally_stopped": "function",
+    "unread_ammo": "function",
+    "unread_body": "function",
+    "unread_feet": "function",
+    "would_hit": "function",
+    "would_hit_me": "function"
+  },
   "containers": {
     "CHEST_SET": "table",
     "CHEST_TYPES": "table",
@@ -1361,6 +1379,12 @@
   "copy": {
     "deep": "function",
     "shallow": "function"
+  },
+  "core_words": {
+    "kept_better": "function",
+    "kept_other_kind": "function",
+    "kept_quality": "function",
+    "no_lab": "function"
   },
   "corpse": {
     "died": "function",
@@ -1435,6 +1459,12 @@
     "trip": "function",
     "waiting_uses": "function",
     "within": "table"
+  },
+  "crew_words": {
+    "no_ground": "function",
+    "no_hatch": "function",
+    "no_room_by_hub": "function",
+    "not_created": "function"
   },
   "danger": {
     "assess": "function",
@@ -2940,10 +2970,35 @@
     "under": "function"
   },
   "job_words": {
+    "cant_place_here": "function",
     "death": "function",
+    "drawn_down": "function",
+    "drill_gone": "function",
+    "engineer_dead": "function",
+    "engineer_elsewhere": "function",
+    "engineer_gone": "function",
+    "few_ore_tiles": "function",
     "growing": "function",
+    "in_the_way_of": "function",
     "kept": "function",
+    "may_not_take": "function",
+    "no_hand_source": "function",
+    "no_rocket_ready": "function",
+    "no_room_for": "function",
+    "not_a_building": "function",
+    "not_at_drill": "function",
+    "not_ours": "function",
+    "not_output_now": "function",
+    "nothing_burns": "function",
+    "nothing_placed": "function",
+    "only_left": "function",
+    "players_own": "function",
+    "production_off": "function",
     "put_away": "function",
+    "rockets_loaded": "function",
+    "source_changed_hands": "function",
+    "source_gone": "function",
+    "stands_there": "function",
     "vehicle_broke": "function"
   },
   "jobs": {
