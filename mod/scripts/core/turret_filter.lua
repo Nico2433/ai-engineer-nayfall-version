@@ -1,4 +1,7 @@
 -- What a turret shoots first: a siege puts target filters on its support turrets and takes them off again. Both ways are here.
+local util = require("scripts.core.util")
+local chain = require("scripts.core.job_chain")
+
 local M = {}
 
 -- The turrets of `turrets` shoot only the prototypes named - the first name first - and ignore the rest (LuaEntity.priority_targets
@@ -34,6 +37,20 @@ end
 -- What a siege `job` has filtered, taken off: the turrets would shoot only worms and nests for good.
 function M.off(job)
   if job.siege and job.siege.filtered then M.clear(job.siege.filtered) job.siege.filtered = nil end
+end
+
+-- A turret is dying, before the game leaves its ghost: the ghost takes its settings along, so one a siege has filtered loses them first
+-- (what is built from the ghost would shoot only worms and nests for good).
+function M.died(turret)
+  -- (Looked up in the sieges' own lists, not asked of the turret: an artillery turret has no such setting to read.)
+  if not turret.type:find("turret", 1, true) then return end
+  for _, id in ipairs(util.engineer_order()) do
+    for _, job in ipairs(chain.jobs(storage.engineers[id])) do
+      for _, t in ipairs(job.siege and job.siege.filtered or {}) do
+        if t == turret then return M.clear({t}) end
+      end
+    end
+  end
 end
 
 return M

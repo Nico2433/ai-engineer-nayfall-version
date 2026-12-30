@@ -142,6 +142,19 @@ pub(super) async fn said_roles(server: &Server, feed: &mut Feed, bad: &mut Vec<S
     {
         bad.push(format!("armrole: {}", got.trim()));
     }
+    // (Loaded as the area gun, plain rockets put in since: it isn't that now.)
+    let plain = modl(
+        server,
+        "local e=storage.engineers[0].entity for _,w in pairs(storage.worn_roles[e.unit_number]) do if w.gun=='rocket-launcher' then w.role='area' end end \
+         for _,s in ipairs(mod('defense').kit.slot_roles(e)) do if s.gun=='rocket-launcher' then rcon.print(s.ammo..' '..s.role) end end",
+    )
+    .await?;
+    if plain.trim() != "rocket not weighed yet" {
+        bad.push(format!(
+            "armrole, plain rounds in the area gun: {}",
+            plain.trim()
+        ));
+    }
     Ok(())
 }
 
@@ -435,6 +448,109 @@ pub(super) async fn made(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
     );
     if !slots.contains("submachine-gun(firearm-magazine)") {
         bad.push(format!("armmade: {} | {}", slots.trim(), answer["note"]));
+    }
+    Ok(())
+}
+
+/// What an arming takes beside its main gun, and what it says it can't.
+pub(super) async fn beside(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    if wanted("armorder") {
+        order(server, feed, bad).await?;
+    }
+    if wanted("armsecond") {
+        second(server, feed, bad).await?;
+    }
+    if wanted("armfluid") {
+        fluid(server, feed, bad).await?;
+    }
+    Ok(())
+}
+
+/// Modular armor on, and `items` in the pack.
+async fn armored(server: &Server, items: &str) -> R<()> {
+    server
+        .lua(&format!(
+            "{E}.get_inventory(defines.inventory.character_armor).insert{{name='modular-armor'}} rcon.print(1)"
+        ))
+        .await?;
+    give(server, items).await
+}
+
+/// Until the arming's job and every craft, one that waits included, are done.
+async fn crafted(server: &Server, feed: &mut Feed, what: &str) -> R<()> {
+    idle(server, feed, what).await?;
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    server
+        .until(what, 90.0, async || {
+            let left = modl(
+                server,
+                "local r=storage.engineers[0] rcon.print(r.entity.crafting_queue_size+#(r.crafts and r.crafts.list or {}))",
+            )
+            .await?;
+            Ok((left.trim() == "0").then_some(()))
+        })
+        .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// Arming beside an order that waits its turn: the second gun it makes takes nothing of what that order needs.
+async fn order(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    armored(server, "{{'iron-plate',70},{'copper-plate',80},{'electronic-circuit',10},{'rocket',40},{'firearm-magazine',100}}").await?;
+    tool(
+        feed,
+        "craft",
+        json!({"recipe": "copper-cable", "count": 60}),
+    )
+    .await?;
+    tool(feed, "craft", json!({"recipe": "iron-chest", "count": 5})).await?;
+    tool(feed, "defense", json!({"action": "arm"})).await?;
+    crafted(server, feed, "armorder").await?;
+    let got = super::held(server, "iron-chest").await?;
+    println!("read\tarmorder\t{got} chests");
+    if got != 5.0 {
+        bad.push(format!("armorder: {got} chests of the 5 that waited"));
+    }
+    Ok(())
+}
+
+/// A second gun is made only when its rounds are held: an arming makes rounds for one gun. (The launcher it holds is the better one, so
+/// the submachine gun is that second gun.)
+async fn second(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    armored(server, "{{'rocket-launcher',1},{'rocket',40},{'iron-plate',100},{'iron-gear-wheel',100},{'electronic-circuit',100},{'copper-plate',100}}").await?;
+    for (rounds, want) in [(0, 0.0), (100, 1.0)] {
+        if rounds > 0 {
+            give(server, "{{'firearm-magazine',100}}").await?;
+        }
+        tool(feed, "defense", json!({"action": "arm"})).await?;
+        crafted(server, feed, "armsecond").await?;
+        let got = super::held(server, "submachine-gun").await?;
+        println!("read\tarmsecond\t{rounds} magazines held: {got} submachine guns");
+        if got != want {
+            bad.push(format!(
+                "armsecond, {rounds} magazines held: {got} submachine guns, not {want}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Told to arm with a flamethrower and nothing for it, whose ammo takes a fluid: the rest is put on, and the ammo told as what it is.
+async fn fluid(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<()> {
+    reset(server, feed).await?;
+    give(server, "{{'flamethrower',1},{'heavy-armor',1}}").await?;
+    let said = match tool(feed, "defense", json!({"action": "arm"})).await {
+        Ok(v) => v.to_string(),
+        Err(e) => e,
+    };
+    idle(server, feed, "armfluid").await?;
+    let said = format!("{said} {}", ends(feed));
+    let worn = num(server, &format!("rcon.print({E}.get_inventory(defines.inventory.character_armor).get_item_count('heavy-armor'))")).await?;
+    println!("read\tarmfluid\tarmor on {worn}");
+    if worn != 1.0 || !said.contains("crude-oil (a fluid") {
+        bad.push(format!("armfluid: armor on {worn}: {said}"));
     }
     Ok(())
 }

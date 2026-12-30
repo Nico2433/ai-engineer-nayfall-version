@@ -114,8 +114,8 @@ local function slot_roles(e)
   for _, s in ipairs(list) do
     local w = kept[s.slot]
     s.role = w and w.gun == s.gun and w.role or "not weighed yet"
-    -- (An empty slot of the area gun: its ammo stays in the pack beside our buildings.)
-    if not s.ammo then s.area = s.role == "area" end
+    -- (An empty slot of the area gun: its ammo stays in the pack beside our buildings. Plain rounds put in since: it isn't that now.)
+    if not s.ammo then s.area = s.role == "area" elseif s.role == "area" and not s.area then s.role = "not weighed yet" end
   end
   return list
 end
