@@ -137,7 +137,8 @@
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
 1 gear-choice combat/arm_better: which gun standing somewhere is worth more than the carried one, for the report; combat/gear says what is worn: stays
-6 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
+5 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
+1 gear-choice combat/clear_support: theirs: the support turrets' rounds, stays
 5 gear-choice combat/defense_arm: the gun and ammo it crafts and why none is loaded: gear first
 2 gear-choice combat/defense_artillery: theirs: a turret's and a vehicle's rounds, stays
 7 gear-choice combat/defense_fortify: theirs: a turret's rounds, stays

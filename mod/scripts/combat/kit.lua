@@ -24,6 +24,7 @@ local M = require("scripts.combat.kit_shared")
 require("scripts.combat.kit_roles")
 require("scripts.combat.kit_fetch")
 require("scripts.combat.kit_stock")
+require("scripts.combat.kit_lent")
 
 defense.kit = M
 return M

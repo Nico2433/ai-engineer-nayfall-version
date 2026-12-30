@@ -1415,7 +1415,6 @@
     "reach_of": "function",
     "shield_of": "function",
     "targets": "function",
-    "walk_seconds": "function",
     "worm_range": "function"
   },
   "clear_shared": {
@@ -1437,6 +1436,7 @@
     "tool": "function"
   },
   "clear_siege_spot": {
+    "gap": "function",
     "positions": "function",
     "safe_names": "function",
     "support_spot": "function"
@@ -1448,6 +1448,9 @@
     "judge": "function",
     "load_up": "function",
     "shoot": "function"
+  },
+  "clear_support": {
+    "support": "function"
   },
   "clear_vehicle": {
     "FUEL_RESERVE": "number",
@@ -3696,10 +3699,12 @@
     "hold_off": "function",
     "kit_chest": "function",
     "left_better": "function",
+    "lend": "function",
     "line": "function",
     "make_gun": "function",
     "refill": "function",
     "remember_kit_chest": "function",
+    "return_lent": "function",
     "slot_roles": "function",
     "spare": "function",
     "step_all": "function",
@@ -3718,6 +3723,9 @@
     "warm": "function"
   },
   "kit_fetch": {
+    "<module>": "boolean"
+  },
+  "kit_lent": {
     "<module>": "boolean"
   },
   "kit_roles": {
@@ -3754,10 +3762,12 @@
     "hold_off": "function",
     "kit_chest": "function",
     "left_better": "function",
+    "lend": "function",
     "line": "function",
     "make_gun": "function",
     "refill": "function",
     "remember_kit_chest": "function",
+    "return_lent": "function",
     "slot_roles": "function",
     "spare": "function",
     "step_all": "function",
@@ -3793,10 +3803,12 @@
     "hold_off": "function",
     "kit_chest": "function",
     "left_better": "function",
+    "lend": "function",
     "line": "function",
     "make_gun": "function",
     "refill": "function",
     "remember_kit_chest": "function",
+    "return_lent": "function",
     "slot_roles": "function",
     "spare": "function",
     "step_all": "function",
