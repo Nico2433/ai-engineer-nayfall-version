@@ -1,5 +1,6 @@
 -- Getting anything else, where it comes from: the search centre, what is minable or farmable near, drills/chests/outlets that make an item, and the fuel the engineer's own drills supply.
 
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local handcraft = require("scripts.core.handcraft")
@@ -141,7 +142,7 @@ function P.fuel_drill(rec, w, wanted)
   end
   if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES or s.skipped["chest:" .. res] then return nil end
   local action, why = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
-  if not action then s.fuel_drill_note = "build gave nothing: " .. tostring(why) end
+  if not action then s.fuel_drill_note = "build gave nothing: " .. tostring(why and words.say(why)) end
   if action then
     action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
     s.fuel_drill_note = "built an action for " .. res
@@ -188,7 +189,7 @@ function P.line_fuel_drill(rec, w)
   local action, why, stuck = build(rec, w, goal)
   if stuck then
     s.skipped[goal.kind .. ":" .. res] = true
-    if goal.kind ~= "ring" then rec.no_fuel_mine = why end
+    if goal.kind ~= "ring" then rec.no_fuel_mine = why and words.say(why) end
   end
   return action
 end

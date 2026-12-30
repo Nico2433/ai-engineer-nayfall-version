@@ -24,7 +24,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           assert(tostring(why):find('two parts on one spot'), tostring(why))
           st.ore_plan = {done = false, surface = s.name, places = places, parts = {}}
           local _, said = lines.ore_lines(rec, w)
-          assert(not st.ore_plan and said == 'ore lines: planning the layout', 'the plan is kept: ' .. tostring(said))
+          assert(not st.ore_plan and said and said.code == 'ore_lines_planning', 'the plan is kept: ' .. serpent.line(said))
           -- (The new one comes out the same: it is not taken, it is said why, and it is tried again later.)
           put('electric-energy-interface', 30, 30) put('small-electric-pole', 27.5, 30.5) st.home = {x = 28, y = 30}
           st.lines_work = {done = true, steps = 1, plan = {places = places, parts = {}}}
