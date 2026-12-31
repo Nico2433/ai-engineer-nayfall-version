@@ -374,13 +374,18 @@ end
 local LEAST = 16 -- tiles: a nest has no range, and a clear keeps this far off one
 function M.reach(f) return math.max(range_of(f.prototype), LEAST) + way.MARGIN end
 -- The first of `foes`, but those in `but`, whose reach a leg of the way through `points` comes within. `from`: walking away from one
--- isn't passing it (no nearer to it than 4 short of where it stood).
+-- isn't passing it: for one already within its reach the limit is 4 short of where it stands, and never inside its range for one
+-- that stands outside that. From outside the reach the limit stays whole.
 local function passed(points, foes, but, from)
   local within = {}
   for _, f in ipairs(foes) do
     if not (but and but[f.unit_number]) then
       local reach = M.reach(f)
-      if from then reach = math.min(reach, geometry.distance(from, f.position) - 4) end
+      local d = from and geometry.distance(from, f.position)
+      if d and d < reach then
+        local range = reach - way.MARGIN
+        reach = d < range and d - 4 or math.max(d - 4, range)
+      end
       within[#within + 1] = {thing = f, reach = reach}
     end
   end
