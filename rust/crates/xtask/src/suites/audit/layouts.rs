@@ -1,5 +1,5 @@
 //! The layouts' answers where two files had their own (a block's machines, a player's ghosts...).
-use super::columns::RUN;
+use super::columns::{RUN, SORT, SORT_END};
 use super::wanted;
 use crate::R;
 use crate::case::skip;
@@ -129,6 +129,83 @@ const LATE_BLOCK: &str = r#"fresh(58) e.teleport({-10, 0}) storage.blocks = nil
   assert(late.valid and over == 0 and b.resited, 'the block was laid over the ghost: ' .. b.phase .. ' ' .. over)
   B.cancel({hung = {block = id}}) fresh(58)"#;
 
+/// A block of one ingredient has both lanes of its belt: what one lane can't feed it is built for, as `block_check` counts
+/// it once it stands.
+const BOTH_LANES: &str = r#"local P, Sh = mod('block_plan'), mod('block_shape') local pole = prototypes.entity['small-electric-pole']
+    local found, why = P.spec{item = 'iron-gear-wheel', bus = {['iron-plate'] = 15}, rate = 6, force = f, surface = s, can = function() return true end,
+      center = {x = 0, y = 0}, belt = 'transport-belt', pole = {name = pole.name, w = 1, h = 1, supply = pole.get_supply_area_distance('normal'), wire = pole.get_max_wire_distance('normal')}}
+    assert(found, serpent.line(why))
+    local search = Sh.start(found) while not Sh.step(search) do end
+    assert(search.block, 'refused: ' .. serpent.line(search.why))
+    assert(search.rate == nil or search.rate >= 5.9, 'rate ' .. tostring(search.rate))"#;
+
+/// A sorting cell that found no room for its drill at the scrap patch looks there again: the ground may be free since.
+/// Needs Space Age.
+const SORT_AGAIN: &str = r#"for _, x in pairs(s.find_entities_filtered{name = 'scrap'}) do
+    local p = x.position if p.x < 40 or p.x > 51 or p.y < 40 or p.y > 51 then x.destroy() end end -- (the map's own patches)
+  drill.enabled = true e.insert{name = 'electric-mining-drill', count = 1}
+  local other = {id = 'g1', item = 'pipe', origin = 'PLAYER', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0,
+    block = {area = {left_top = {x = 20, y = 20}, right_bottom = {x = 70, y = 70}}, outputs = {}, cells = {}, inputs = {}}}
+  storage.goals[7] = {next = 2, list = {other}} G.touch(other)
+  rec.t_most = 0 go(60)
+  local o = h.state(rec).sort and h.state(rec).sort[s.name]
+  assert(o and not o.patch, 'no cell away from the patch: ' .. serpent.line(o and {o.x, o.y, o.patch}) .. ' ' .. tostring(goal.reason))
+  storage.goals[7] = nil G.touch(other)
+  h.state(rec).sort_patch_again = 0 -- (a while later)
+  go(60) rec.t_most = nil
+  o = h.state(rec).sort[s.name]
+  assert(o.patch, 'the patch was not looked at again: the cell stays at ' .. o.x .. ',' .. o.y)"#;
+
+/// Runs what follows with made-up prototypes beside the game's: no mod of the audit has a building of such a size.
+const FAKES: &str = r#"local real = prototypes
+  local fakes = {['fake-2x2'] = {tile_width = 2, tile_height = 2, type = 'assembling-machine', name = 'fake-2x2', crafting_categories = {}},
+    ['fake-pump'] = {tile_width = 7, tile_height = 7}}
+  prototypes = setmetatable({entity = setmetatable(fakes, {__index = function(_, k) return real.entity[k] end})}, {__index = function(_, k) return real[k] end})
+  local ok, err = pcall(function()
+"#;
+
+const FAKES_END: &str = r#"
+  end) prototypes = real assert(ok, err)"#;
+
+/// Every inserter of a column's parts belt meets its machine, also a 2x2's, which covers one row above its middle.
+const PARTS_ARMS: &str = r#"local sh, goals = {}, mod('goals') mod('cells_geometry').init({}, sh)
+  local c = {recipes = {'copper-cable', 'electronic-circuit'}, machines = {'fake-2x2', 'fake-2x2'}, cells = {{x = 0.5, y = 0.5}, {x = 0.5, y = 4.5}},
+    product = 'electronic-circuit', outputs = {}, kit = {inserter = 'inserter', long = 'long-handed-inserter', chest = 'iron-chest', pole = 'small-electric-pole'}}
+  sh.settle(c, false, true, true, true)
+  local places = sh.parts_places(c)
+  for _, pl in ipairs(places) do
+    if pl[1] == 'inserter' then
+      local p, met = pl[2].position, false
+      for i in ipairs(c.recipes) do
+        local at = goals.machine_pos(c, i)
+        met = met or (math.abs(p.x - 1 - at.x) < 1 and math.abs(p.y - at.y) < 1)
+      end
+      assert(met, 'an inserter off the parts belt meets no machine at ' .. p.x .. ',' .. p.y)
+    end
+  end"#;
+
+/// A lane another goal planned is seen as far as an underground pipe reaches, a mod's long one too.
+const LONG_UNDERGROUND: &str = r#"local sh = {cats_share = function() return true end, ug_proto = function() return {reach = 30, cats = {'default'}} end,
+    box_ids = function() return {} end, connections = function() return {} end, fluid_neighbourhood = function() return {}, {} end,
+    key = function(x, y) return math.floor(x) .. ',' .. math.floor(y) end}
+  mod('fluid_line_routes').init({}, sh)
+  local lane = {axis = 'x', line = 0, lo = 50, hi = 60, cats = {'default'}}
+  local ctx = {surface = s, lanes = function(a) return (lane.lo <= a.x1 and lane.hi >= a.x0) and {lane} or {} end}
+  local L = {pipes = {}, grounds = {{a = {x = 0.5, y = 0.5}, b = {x = 25.5, y = 0.5}, axis = 'x', line = 0, lo = 0, hi = 25, cats = {'default'}}},
+    machine = {position = {x = 0, y = 0}}, area = {left_top = {x = 0, y = 0}, right_bottom = {x = 26, y = 1}}}
+  assert(sh.publish_clash({o = {ground = 'pipe-to-ground', machine = 'chemical-plant'}}, ctx, L), "another goal's lane 25 tiles on, in reach of the pair, is not seen")"#;
+
+/// A big electric pump gets its pole outside its own footprint.
+const BIG_PUMP: &str = r#"local key = function(x, y) return math.floor(x) .. ',' .. math.floor(y) end
+  local sh = {ENGINE_LIMIT = 1000000, COST = {power = 0}, key = key, memo = function(S) S.m = S.m or {power = {}} return S.m end,
+    can_build = function() return true end, warm_at = function() return true end, find_out_parts = function() return {} end, find_inputs = function() return {} end,
+    footprint_tiles = function() local t = {} for x = -3, 3 do for y = -3, 3 do t[#t + 1] = {x, y} end end return t end}
+  mod('fluid_line_routes').init({}, sh)
+  local S = {o = {pump_pole = true, pump = 'fake-pump', pole = 'small-electric-pole'}, spots = {{position = {x = 0.5, y = 0.5}, direction = 0}}, pi = 1}
+  local parts = sh.find_parts(S, {power = function() return {} end}, {}, {free = function() return true end}, {})
+  assert(parts and parts.pump_pole, 'no pole for a 7x7 pump with all the ground free')
+  assert(math.max(math.abs(parts.pump_pole.x - 0.5), math.abs(parts.pump_pole.y - 0.5)) > 3, 'the pole stands on the pump')"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("block_sizes") {
         if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
@@ -138,11 +215,31 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         }
     }
     super::case(server, "ghost_ground", GHOSTS).await?;
+    if wanted("both_lanes") {
+        super::case(server, "both_lanes", BOTH_LANES).await?;
+    }
+    if wanted("sort_again") && super::columns::space_age(server, "sort_again").await? {
+        super::case(
+            server,
+            "sort_again",
+            &[RUN, SORT, SORT_AGAIN, SORT_END].concat(),
+        )
+        .await?;
+    }
     if wanted("late_cell") {
         super::case(server, "late_cell", &[RUN, LATE_CELL].concat()).await?;
     }
     if wanted("late_block") {
         super::case(server, "late_block", &[RUN, LATE_BLOCK].concat()).await?;
+    }
+    for (name, code) in [
+        ("parts_arms", PARTS_ARMS),
+        ("long_underground", LONG_UNDERGROUND),
+        ("big_pump", BIG_PUMP),
+    ] {
+        if wanted(name) {
+            super::case(server, name, &[FAKES, code, FAKES_END].concat()).await?;
+        }
     }
     Ok(())
 }

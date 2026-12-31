@@ -159,6 +159,39 @@ pub(super) async fn lacking(server: &Server) -> R<()> {
             && said.contains("small-electric-pole"),
         "the goal says which part can't be had there: {said}"
     );
+    // The same asked right after a load, the poles lying in a chest of the force's farther off than a first look goes (64):
+    // nobody is asked to bring what the base isn't read for yet, and the goal plans again once it is.
+    server
+        .lua(
+            "__ai-engineer-nayfall__ local r=storage.engineers[0] local e=r.entity local s,f=e.surface,e.force local G=mod('goals') \
+             for _,g in ipairs(G.list(r.id)) do G.cancel(r.id,g) end local x,y=math.floor(e.position.x)+100,math.floor(e.position.y)+0.5 \
+             s.request_to_generate_chunks({x,y},1) s.force_generate_chunk_requests() for _,m in pairs(s.find_entities_filtered{area={{x-3,y-1},{x+1,y+1}}}) do m.destroy() end \
+             local t={} for i=-3,1 do for j=-1,0 do t[#t+1]={name='volcanic-soil-dark',position={x+i,math.floor(y)+j}} end end s.set_tiles(t) \
+             local function put(n,px,dir) return assert(s.create_entity{name=n,position={px,y},direction=dir,force=f},n) end put('transport-belt',x-1.5) put('burner-inserter',x-0.5,defines.direction.west) \
+             put('steel-chest',x+0.5).insert{name='small-electric-pole',count=200} settings.global['ai-engineer-use-force-production']={value=true} storage.base_supply=nil r.own_view=nil \
+             local g=G.add(r,'iron-gear-wheel',30,'PLAYER') storage.asked=g.id storage.said=tostring(g.reason) rcon.print(1)",
+        )
+        .await?;
+    let asks = "__ai-engineer-nayfall__ local g=mod('goals').get(0,storage.asked) local k='' for _,b in ipairs(g.blockers or {}) do if b.code=='NEEDS_IMPORT' and b.item=='small-electric-pole' then k=b.text end end";
+    let first = server
+        .lua(&format!("{asks} rcon.print(storage.said)"))
+        .await?;
+    crate::suites::util::wait_ticks(server, 900).await?;
+    let later = server
+        .lua(&format!(
+            "{asks} rcon.print(g.status..' '..tostring(g.reason))"
+        ))
+        .await?;
+    check!(
+        case,
+        !first.contains("bring") && first.contains("looking through the base"),
+        "asked before the base is read, it says it is looking, not what to bring: {first}"
+    );
+    check!(
+        case,
+        !later.contains("looking through") && !later.contains("small-electric-pole"),
+        "read, the goal is planned again with the poles that lie there: {later}"
+    );
     Ok(())
 }
 

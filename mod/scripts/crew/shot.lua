@@ -81,13 +81,28 @@ function M.clear_to_fire(rec, ammo_name, position, by)
   end
   return true
 end
--- The same rule for a vehicle that aims by itself (`by.body`, `by.range`): every enemy in its reach is a possible target. `by.self`: one
--- so near that the blast reaches the vehicle counts too. `by.but`: a type that isn't counted as ours (the fleet's own spidertrons).
+local BLAST_WAIT = 5 * 60 -- refused this long for something of ours: given up (a clear called off, a spidertron sent home)
+-- Whether that wait is over: `on` (a job, one of a fleet) keeps since when (`blocked_since`); `refused`: whether it is refused now.
+function M.waited(on, refused)
+  if not refused then on.blocked_since = nil return false end
+  on.blocked_since = on.blocked_since or game.tick
+  if game.tick - on.blocked_since <= BLAST_WAIT then return false end
+  on.blocked_since = nil
+  return true
+end
+-- Its own aim is a switch left standing till the next look (or for good, after a weapons report), and enemies walk up to what is near: so
+-- round the vehicle this much past the blast and its margin, nothing of ours, whoever stands there now.
+local AIM_LEAD = 6
+-- The same rule for a vehicle that aims by itself (`by.body`, `by.range`): every enemy in its reach is a possible target, and nothing of
+-- ours may be near it (AIM_LEAD). `by.self`: an enemy so near that the blast reaches the vehicle counts too. `by.but`: a type that isn't
+-- counted as ours (the fleet's own spidertrons).
 function M.aim_may_fire(rec, ammo_name, by)
   local e, body = rec.entity, by.body
   local info = threat.ammo(ammo_name)
   if info.own <= 0 then return true end
   local radius = info.own + BLAST_MARGIN
+  local near = own_near(e, body.position, radius + AIM_LEAD, body, by.but)
+  if near then return false, near end
   -- (With nothing of ours anywhere in reach no enemy needs asking about.)
   local ours = own_near(e, body.position, by.range + radius, body, by.but)
   if not (ours or by.self) then return true end
@@ -199,26 +214,32 @@ local function worth(e, s, foe)
     at = util.distance(e.position, foe.position)}}, s.ammo)
   return value > arms.NOTHING * 1.01 and value or 0
 end
--- {slot, target} for the moment, or nil when no loaded gun is for anything in view. The gun may not reach its target yet: it is taken
--- in hand and waits.
-function M.engage(rec, without)
+-- The loaded guns that choose among themselves (not the area one, not rounds a siege counts on, not `without`), the widest reach
+-- of them, and `round`: the seconds the slowest of them takes a round, a second at most (what comes meanwhile can't be answered).
+local function ready(rec, without)
   local e = rec.entity
-  local list = M.slots(e)
-  local guns = {}
-  local widest = 0
+  local guns, widest, round = {}, 0, 0
   local held_back = F.reserved(rec)
-  for _, s in ipairs(list) do
+  for _, s in ipairs(M.slots(e)) do
     if s.ammo and not s.area and s.ammo ~= held_back and s.slot ~= without then
       local ap = gunproto.attack(prototypes.item[s.gun])
       s.stats = threat.shot_stats(e.force, ap, s.ammo)
       s.info = threat.ammo(s.ammo)
       guns[#guns + 1] = s
       widest = math.max(widest, s.range)
+      round = math.min(math.max(round, 1 / s.stats.rate), 1)
     end
   end
+  return guns, widest, round
+end
+-- {slot, target} for the moment, or nil when no loaded gun is for anything in view. The gun may not reach its target yet: it is taken
+-- in hand and waits.
+function M.engage(rec, without)
+  local e = rec.entity
+  local guns, widest, round = ready(rec, without)
   if #guns == 0 then return nil end
   local held = rec.engage
-  local target, best = threat.priority(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES), e.position, threat.worn(e), held)
+  local target, best = threat.priority(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES), e.position, threat.worn(e), held, nil, round)
   if not best then return nil end
   local hp = target.health
   local d = util.distance(e.position, target.position)
@@ -445,19 +466,20 @@ local function spare(rec, _, ask)
   return {}
 end
 local DEFENCE = {who = roaming, order = engaged, gun = best} -- on foot, by itself
-local CLOSE = 12 -- tiles: who is this near it, or who it follows, is dealt with before what they attack
 local FEW = 10   -- rounds left in the gun kept for them: under this they are for its own life
--- Whether somebody is close enough to `at` to be dealt with before what is being attacked.
-local function bites_now(rec, at) return moving(rec, at, CLOSE)[1] ~= nil end
+-- Whether somebody can bite whoever stands at `at` (it, who it follows): dealt with before what is being attacked.
+local function bites_now(rec, at, round)
+  for _, u in ipairs(moving(rec, at, threat.bite_range())) do
+    if threat.can_bite(u, at, round) then return true end
+  end
+  return false
+end
 -- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are). The loaded gun worth the most
 -- against the worm of the group (the nest, with none) is kept for the group: who comes near is shot with another. Else the group's
 -- target (line, worm, nearest), with the best of those that reach it from here; none reaches: its own defence, without the kept one.
 local function kept(rec, row, ask)
-  local e, held_back = rec.entity, F.reserved(rec)
-  local guns, widest = {}, 0
-  for _, s in ipairs(M.slots(e)) do
-    if s.ammo and not s.area and s.ammo ~= held_back then guns[#guns + 1], widest = s, math.max(widest, s.range) end
-  end
+  local e = rec.entity
+  local guns, widest, round = ready(rec)
   local foes = row.who(rec, ask.from, widest, ask)
   local first
   for _, t in ipairs(foes) do
@@ -476,7 +498,7 @@ local function kept(rec, row, ask)
     return got
   end
   local other = #guns > 1 and {without = own.slot} or nil
-  if bites_now(rec, e.position) or bites_now(rec, ask.with) then return best(rec, DEFENCE, other) end
+  if bites_now(rec, e.position, round) or bites_now(rec, ask.with, round) then return best(rec, DEFENCE, other) end
   local target = row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
   local pick, value = nil, 0
   if target then

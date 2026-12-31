@@ -315,7 +315,9 @@ local function draw(spec, arrangement, final, count, parts, apart)
   for _, s in pairs(spec.machines) do w, h = math.max(w, s.w), math.max(h, s.h) end
   local belts = two_belts(spec)
   if belts then return draw_two(spec, final, count, belts, w, h) end
-  local block = {goal = spec.goal, entities = {}, sources = {}, branches = {}}
+  -- (One ingredient, off the bus: it turns onto the belt and has both lanes, as `block_check` counts a standing block.)
+  local ins = spec.plan.steps[spec.goal].ins
+  local block = {goal = spec.goal, entities = {}, sources = {}, branches = {}, both_lanes = #ins == 1 and not spec.plan.steps[ins[1].name] or nil}
   local two = arrangement.third ~= nil or apart[1] ~= nil
   local width = 2 * w + (two and 8 or 7)
   local a, c = 3 + w, 4 + w
@@ -552,7 +554,7 @@ function M.step(search)
     local long = false
     for _, f in ipairs(spec.inserters) do long = long or f.reach == 2 end
     if not long then
-      return fewer(search, "its items come on two belts, which takes a long-handed inserter: none can be made yet")
+      return fewer(search, {code = "block_no_long_arm"})
     end
   end
   local apart = apart_of(parts, bus)
@@ -561,7 +563,7 @@ function M.step(search)
   local arrangement = all[search.index]
   local machines = count
   for _, col in ipairs(arrangement.cols) do machines = machines + #col end
-  if machines > rates.MAX_MACHINES then return next_one(search, machines .. " machines are more than a block takes", #all, shared) end
+  if machines > rates.MAX_MACHINES then return next_one(search, {code = "block_too_many", machines = machines}, #all, shared) end
   local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per_final(spec)}
   local block, height = draw(search.dear and unpriced(spec) or spec, arrangement, final, count, parts, apart)
   if not block then return next_one(search, height, #all, shared) end

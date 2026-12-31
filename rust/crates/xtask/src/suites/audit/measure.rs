@@ -259,6 +259,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         arm.pickup_target, arm.drop_target = chest, gears
         assert(arm.pickup_target == chest and arm.drop_target == gears, 'the scene: the arm does not take from the chest')
         local robots = counted('iron-gear-wheel')
+        chest.destroy()
+        arm.pickup_target = own{name = 'buffer-chest', position = {-27.5, -36.5}}
+        assert(counted('iron-gear-wheel') == 0, 'a buffer chest that asks for nothing counted as filled')
         local cable = own{name = 'assembling-machine-1', position = {-15.5, -39.5}, recipe = 'copper-cable'}
         own{name = 'transport-belt', position = {-19.5, -39.5}, direction = defines.direction.east}
         local loader = own{name = 'loader', position = {-18, -39.5}, direction = defines.direction.east, type = 'input'}
@@ -269,6 +272,96 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         for _, x in pairs(s.find_entities_filtered{area = {{-45, -52}, {-5, -30}}}) do if x ~= e then x.destroy() end end
         rec.built = {}
         assert(before == 0 and piped > 0 and robots > 0 and loaded > 0, serpent.line({before = before, piped = piped, robots = robots, loaded = loaded}))"#,
+    )
+    .await?;
+
+    // An outpost's burner inserters are primed with what the engineer works with: the coal held, where the world's wood isn't.
+    case(
+        server,
+        "outpost_fuel",
+        r#"local R, goals = mod('outpost'), mod('goals')
+        e.clear_items_inside() e.insert{name = 'coal', count = 200}
+        local was, running = goals.fuel_item, goals.running
+        goals.fuel_item = function() return 'wood' end
+        local goal = {id = 'm7', kind = 'automate', item = 'iron-ore', rate = 30, surface = s.name, origin = 'PLAYER', status = 'ACTIVE', made = 0,
+          tasks = {{kind = 'VERIFY', target = 'iron-ore', rate = 30, status = 'AVAILABLE'}}, trace = {}, samples = {}, units = {}, outpost = {resource = 'iron-ore', drills = {}, units = {}, drill = {entity = 'burner-mining-drill'}, chest = {x = 42.5, y = 40.5}, product = 'iron-ore', area = {{40, 40}, {41, 41}},
+          kit = {inserter = 'burner-inserter', chest = 'wooden-chest', pole = 'small-electric-pole', long = 'long-handed-inserter'}, places = {{'burner-inserter', {position = {x = 40.5, y = 40.5}}}}}}
+        local extra
+        local h = setmetatable({stage = function(_, _, o) extra = o.extra return 'wait' end}, {__index = mod('autopilot_helpers').H})
+        local ok, err = pcall(R.decide, rec, {}, goal, h, {})
+        goals.fuel_item, goals.running = was, running
+        e.clear_items_inside()
+        assert(ok, err)
+        assert(extra and extra[1][1] == 'coal', 'primed with ' .. serpent.line(extra))"#,
+    )
+    .await?;
+
+    // A block hung from the bus has its output chests where others look for them.
+    case(
+        server,
+        "hung_chests",
+        r#"local spot = {x = -30.5, y = -40.5}
+        storage.blocks = storage.blocks or {next = 1, list = {}}
+        storage.blocks.list[900] = {id = 900, names = {chest = 'wooden-chest'}, todo = {{name = 'wooden-chest', position = spot}, {name = 'inserter', position = {x = 1, y = 1}}}}
+        local spots = G.output_spots({hung = {block = 900, boxes = {}}})
+        storage.blocks.list[900] = nil
+        assert(#spots == 1 and spots[1].x == spot.x, 'its chests: ' .. serpent.line(spots))"#,
+    )
+    .await?;
+
+    // A goal that has made all a brought pile gave is counted on by nobody.
+    case(
+        server,
+        "spent_maker",
+        r#"local L = mod('goals_ledger')
+        local maker = {id = 'm9', kind = 'automate', item = 'iron-gear-wheel', recipe = 'iron-gear-wheel', rate = 60, surface = s.name, status = 'COMPLETE',
+          spent = true, tasks = {}}
+        table.insert(L.book(rec.id).list, maker)
+        local plan = {recipes = {{item = 'iron-gear-wheel', rate = 10}}, raw = {}}
+        local ok, _, _, counts = pcall(G.share_parts, rec, 'inserter', plan, {}, function() return {recipes = {}, raw = {{item = 'iron-gear-wheel', rate = 10}}} end)
+        table.remove(L.book(rec.id).list)
+        assert(ok, tostring(_))
+        assert(not counts, 'counted on: ' .. serpent.line(counts))"#,
+    )
+    .await?;
+
+    // A science column let go because a mod took something of it gives its lane to the labs back.
+    case(
+        server,
+        "lane_freed",
+        r#"local L = mod('goals_ledger')
+        local pack = 'automation-science-pack'
+        local was, at = rec.auto, rec.auto_at
+        rec.auto, rec.auto_at = {science_lanes = {[pack] = 'south'}, science_head = 26, bus_slots = {['0'] = 'm12'}}, s.name
+        local goal = {id = 'm12', kind = 'automate', item = pack, recipe = pack, rate = 30, surface = s.name, force = f.name, origin = 'PLAYER', status = 'ACTIVE',
+          trace = {}, made = 0, units = {}, samples = {}, tasks = {{kind = 'RESEARCH', target = 'aie-no-such-technology', status = 'AVAILABLE'}},
+          block = {bus = {slot = 0}, placed = true, science = {pack = pack, lane = 'south'}, cells = {}, recipes = {pack}, outputs = {}}}
+        table.insert(L.book(rec.id).list, goal)
+        local ok, err = pcall(G.forget_missing)
+        local lanes = serpent.line(rec.auto.science_lanes)
+        local freed = not rec.auto.science_lanes[pack]
+        for i, g in ipairs(L.book(rec.id).list) do if g == goal then table.remove(L.book(rec.id).list, i) break end end
+        rec.auto, rec.auto_at = was, at
+        assert(ok, err)
+        assert(freed, 'the lane stays taken: ' .. lanes)"#,
+    )
+    .await?;
+
+    // The recipes goals have chosen are read from what they keep, not out of their trace's words.
+    case(
+        server,
+        "chosen_kept",
+        r#"local L = mod('goals_ledger')
+        local goal = {id = 'm13', kind = 'automate', item = 'iron-gear-wheel', surface = s.name, status = 'ACTIVE', trace = {},
+          tasks = {{kind = 'BUILD', target = 'iron-gear-wheel', item = 'iron-gear-wheel'}, {kind = 'BUILD', target = 'assembling-machine-1', item = 'iron-plate', executor = 'sort'}, {kind = 'VERIFY', target = 'iron-gear-wheel'}}}
+        local hung = {id = 'm14', kind = 'automate', item = 'electronic-circuit', surface = s.name, status = 'ACTIVE', trace = {}, hung = {block = 0, boxes = {}},
+          tasks = {{kind = 'BUILD', target = 'electronic-circuit', item = 'electronic-circuit', executor = 'hung'}}}
+        local list = L.book(rec.id).list
+        table.insert(list, goal) table.insert(list, hung)
+        local ok, chosen = pcall(G.chosen_recipes, rec)
+        table.remove(list) table.remove(list)
+        assert(ok, tostring(chosen))
+        assert(chosen['iron-gear-wheel'] == 'iron-gear-wheel' and not chosen['iron-plate'] and not chosen['electronic-circuit'], serpent.line(chosen))"#,
     )
     .await?;
 

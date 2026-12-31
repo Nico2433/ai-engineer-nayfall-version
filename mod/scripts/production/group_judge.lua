@@ -1,6 +1,7 @@
 -- "What limits my red science?" (docs/plans/improve.md, pass 1): reads a standing group (group_read.lua), works out what
 -- it can do (block_check.lua), watches what it does, and says what holds it back and what would lift that. It changes
 -- nothing. A reading is stepped from M.tick and waits in storage.readings, one an engineer.
+local words = require("scripts.words.init")
 local status = require("scripts.core.status")
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
@@ -356,13 +357,19 @@ end
 -- The check's errors with map places for the block's own; a machine no inserter from a belt or chest brings to is fed the
 -- missing item by hand.
 local function unfollowed(r, errors)
-  local o = r.read.o
-  local text = errors[1]:gsub("%((%-?%d+),(%-?%d+)[,%d]*%)", function(x, y)
-    return "(" .. (tonumber(x) + o.x) .. "," .. (tonumber(y) + o.y) .. ")"
-  end)
-  local item, x, y = errors[1]:match("^nothing brings (%S+) to the .- machine at %((%-?%d+),(%-?%d+)%)")
+  local o, first = r.read.o, errors[1]
+  -- (The tile in the facts is the read block's: said as the map's. `at` is a tile's key, a lane's with the lane, which isn't said.)
+  local there = {}
+  for k, v in pairs(first) do there[k] = v end
+  if there.x then there.x, there.y = there.x + o.x, there.y + o.y end
+  if there.at then
+    local x, y = there.at:match("^(%-?%d+),(%-?%d+)")
+    there.at = (tonumber(x) + o.x) .. "," .. (tonumber(y) + o.y)
+  end
+  local text = words.say(there)
+  local item, x, y = first.code == "check_no_input" and first.item, first.x, first.y
   for n, e in ipairs(r.read.block.entities) do
-    if item and e.kind == "machine" and e.x == tonumber(x) and e.y == tonumber(y) then
+    if item and e.kind == "machine" and e.x == x and e.y == y then
       local m = r.read.real[n]
       -- (From another machine it would bring only that machine's product.)
       local line = false

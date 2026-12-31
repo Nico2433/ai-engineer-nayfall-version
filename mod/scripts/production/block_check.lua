@@ -24,7 +24,6 @@ local LAID = 40 -- entities' lanes linked a step
 local DX, DY = {[0] = 0, 1, 0, -1}, {[0] = -1, 0, 1, 0}
 
 local function key(x, y) return x .. "," .. y end
-local function at_text(e) return "(" .. e.x .. "," .. e.y .. ")" end
 
 -- The tiles an entity covers. A splitter is two tiles across its flow, x,y the first.
 local function tiles(e)
@@ -86,7 +85,7 @@ local function lanes(block, grid, errors, next_of, first, last)
           if e.type == "input" then
             local o = exit_of(grid, e)
             if o then out[1] = node(o.x, o.y, lane)
-            elseif lane == 1 then errors[#errors + 1] = "the underground at " .. at_text(e) .. " never comes up" end
+            elseif lane == 1 then errors[#errors + 1] = {code = "check_no_exit", x = e.x, y = e.y} end
           elseif e.kind == "splitter" then
             -- Either half's items go out of both.
             for _, half in ipairs(tiles(e)) do go(half[1], half[2], e.dir, lane, out) end
@@ -136,8 +135,8 @@ local function ends(block, grid, errors)
       local px, py = e.x + DX[e.dir] * r, e.y + DY[e.dir] * r
       local qx, qy = e.x - DX[e.dir] * r, e.y - DY[e.dir] * r
       local ins = {e = e, from = grid[key(px, py)], to = grid[key(qx, qy)], pick = {px, py}, drop = {qx, qy}}
-      if not ins.from then errors[#errors + 1] = "the inserter at " .. at_text(e) .. " takes from nothing"
-      elseif not ins.to then errors[#errors + 1] = "the inserter at " .. at_text(e) .. " drops onto nothing"
+      if not ins.from then errors[#errors + 1] = {code = "check_arm_takes", x = e.x, y = e.y}
+      elseif not ins.to then errors[#errors + 1] = {code = "check_arm_drops", x = e.x, y = e.y}
       else
         -- The lane away from the inserter; one in line with the belt drops on the right.
         if is_belt(ins.to) then ins.lane = (e.dir - ins.to.dir) % 4 == 1 and 1 or 2 end
@@ -168,7 +167,7 @@ local function power(block, errors)
           break
         end
       end
-      if not covered then errors[#errors + 1] = "no pole supplies the " .. e.kind .. " at " .. at_text(e) end
+      if not covered then errors[#errors + 1] = {code = "check_unpowered", kind = e.kind, x = e.x, y = e.y} end
     end
   end
   local wired, queue, head = {[poles[1]] = true}, {poles[1]}, 1
@@ -182,7 +181,7 @@ local function power(block, errors)
       if not wired[b] and (ax - bx) ^ 2 + (ay - by) ^ 2 <= reach * reach then wired[b] = true; queue[#queue + 1] = b end
     end
   end
-  if #queue < #poles then errors[#errors + 1] = "the poles aren't all wired together" end
+  if #queue < #poles then errors[#errors + 1] = {code = "check_poles_apart"} end
 end
 
 -- Whether what inserter `i` takes from holds `item`.
@@ -245,7 +244,7 @@ local function loads(c, errors)
           if carries(c, i, need.name) then feeds[#feeds + 1] = i; total = total + i.e.fact.rate end
         end
         if not feeds[1] then
-          errors[#errors + 1] = "nothing brings " .. need.name .. " to the " .. item .. " machine at " .. at_text(m)
+          errors[#errors + 1] = {code = "check_no_input", item = need.name, of = item, x = m.x, y = m.y}
         end
         for _, i in ipairs(feeds) do
           local share = r * i.e.fact.rate / total
@@ -281,7 +280,7 @@ local function loads(c, errors)
         if i.to.kind ~= "machine" then outs[#outs + 1] = i; total = total + i.e.fact.rate end
       end
       if item == c.block.goal then
-        if not outs[1] then errors[#errors + 1] = "the " .. item .. " machine at " .. at_text(m) .. " has no way out" end
+        if not outs[1] then errors[#errors + 1] = {code = "check_no_way_out", item = item, x = m.x, y = m.y} end
         for _, i in ipairs(outs) do
           local share = out * i.e.fact.rate / total
           taken[i] = (taken[i] or 0) + share
@@ -344,7 +343,7 @@ local function laid(c)
   for _, e in ipairs(block.entities) do
     for _, t in ipairs(tiles(e)) do
       local k = key(t[1], t[2])
-      if grid[k] then errors[#errors + 1] = "two things stand on (" .. k .. ")" end
+      if grid[k] then errors[#errors + 1] = {code = "check_overlap", at = k} end
       grid[k] = e
     end
   end
@@ -398,7 +397,7 @@ local function carried(c)
     for lane = s.lane or 1, s.lane or 2 do
       local n = s.x .. "," .. s.y .. "," .. lane
       if c.next_of[n] then c.sources[n] = s; begins(n, s.item)
-      else errors[#errors + 1] = "no belt takes the " .. s.item .. " line at (" .. s.x .. "," .. s.y .. ")" end
+      else errors[#errors + 1] = {code = "check_no_belt", item = s.item, x = s.x, y = s.y} end
     end
   end
   for _, i in ipairs(c.ends) do
@@ -415,7 +414,7 @@ local function carried(c)
   for _, n in ipairs(sorted.keys(on)) do
     local items = sorted.keys(on[n])
     if #items > 1 then
-      errors[#errors + 1] = "a lane carries " .. table.concat(items, " and ") .. " at (" .. n .. ")"
+      errors[#errors + 1] = {code = "check_lane_mixed", items = items, at = n}
       break
     end
   end
@@ -431,7 +430,7 @@ local function carried(c)
   end
   visit(block.goal)
   c.order = order
-  if not c.makers[block.goal] then errors[#errors + 1] = "nothing here makes " .. block.goal end
+  if not c.makers[block.goal] then errors[#errors + 1] = {code = "check_no_maker", item = block.goal} end
   -- The ways to find: to each belt an inserter feeds a machine from, for each item it brings there.
   c.wanted, c.droppers = {}, {}
   for _, i in ipairs(c.ends) do

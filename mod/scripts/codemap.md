@@ -257,6 +257,7 @@ To add a job kind:
 | `knowledge/refuge.lua` | Where to run from what is on the engineer: turrets, home or open ground |
 | `knowledge/faster.lua` | Whether a unit outruns the engineer |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
+| `knowledge/threat_first.lua` | Which enemy comes first: whoever can bite already, then what it deals and how soon it is on us (part of `threat`) |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
 | `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |
 | `knowledge/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |

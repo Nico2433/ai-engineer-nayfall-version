@@ -305,7 +305,6 @@ local function watch(rec, job)
   return fighting
 end
 
-local BLAST_WAIT = 5 * 60 -- its own aim kept off this long, something of ours by what it would shoot: sent home
 -- The blast rule (crew/shot) for one still fighting: ours by the target it is sent against (`at`, nil: none) sends it home; ours by
 -- something its own aim would shoot only keeps that aim off while it lasts.
 local function aim(rec, m, at)
@@ -319,11 +318,7 @@ local function aim(rec, m, at)
   -- (The fleet's own walk together, biters on all of them: not counted as ours round a biter, or none would ever fire.)
   if name then ok, hit = shot.aim_may_fire(rec, name, {body = m.vehicle, range = range, but = "spider-vehicle"}) end
   switch(m, ok)
-  if ok then m.held = nil
-  else
-    m.held = m.held or game.tick
-    if game.tick - m.held > BLAST_WAIT then home() end
-  end
+  if shot.waited(m, not ok) then home() end
 end
 
 -- While the clear only waits (the engineer gets away from a bite) they fight on by themselves, watched all the same.

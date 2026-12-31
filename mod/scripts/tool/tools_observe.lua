@@ -185,14 +185,15 @@ local function ghost_summary(rec, found)
     total = total + k.count
     if i <= 8 then out[#out + 1] = {name = k.name, count = k.count, nearest = k.nearest} end
   end
-  local now, missing = 0, {}
+  local now, missing, looking = 0, {}, nil
   local of -- (what the ghosts job would take, as a blueprint's bill counts it; asked only of what the pack is short of)
   for _, n in pairs(need) do
     local id = {name = n.item, quality = n.quality}
     local have = e.get_item_count(id)
     if have < n.ghosts * n.per then
       of = of or jobs.have(rec, "build", {by = rec.owner})
-      have = have + of(n.item, n.ghosts * n.per - have, n.quality)
+      local more, unread = of(n.item, n.ghosts * n.per - have, n.quality)
+      have, looking = have + more, looking or unread
     end
     local can = math.min(n.ghosts, math.floor(have / n.per))
     now = now + can
@@ -215,7 +216,7 @@ local function ghost_summary(rec, found)
     if i <= 5 then shown[i] = b end
   end
   return {count = total, kinds = #out > 0 and out or nil, more_kinds = #kinds > 8 and (#kinds - 8) or nil,
-    items_ready_for = now, missing_items = #missing > 0 and missing or nil,
+    items_ready_for = now, missing_items = #missing > 0 and missing or nil, still_looking = missing[1] and looking or nil,
     reserved_count = held_back > 0 and held_back or nil, reserved = #shown > 0 and shown or nil,
     not_yours = others > 0 and others or nil, hint = total > held_back and "build_ghosts builds them" or nil}
 end
