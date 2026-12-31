@@ -5,6 +5,7 @@ local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local handcraft = require("scripts.core.handcraft")
+local sorted = require("scripts.core.sorted")
 local sources = require("scripts.knowledge.sources")
 local remnants = require("scripts.knowledge.remnants")
 
@@ -36,6 +37,17 @@ local function can_have(e, recipe)
   end
   if #raw < #missing then return false, missing end
   return true, raw
+end
+
+-- What of `short` ({[item] = n}) has to be mined for it, after the takes bring `fetched`: {item, count to have}; nil when some of it
+-- can't be mined by hand near.
+local function to_dig(e, short, fetched)
+  local raw = {}
+  for _, item in ipairs(sorted.keys(short)) do
+    if not sources.hand_near(e.surface, item, e.position) then return nil end
+    raw[#raw + 1] = {item = item, count = e.get_item_count(item) + (fetched[item] or 0) + short[item]}
+  end
+  return raw
 end
 
 -- What a player would call it: "trees" gives wood, "rocks" gives stone. Without these the AI is told
@@ -259,5 +271,6 @@ P.entity_at = entity_at
 P.smelts_into = smelter.made_from
 P.sources_of = sources_of
 P.can_have = can_have
+P.to_dig = to_dig
 
 return P

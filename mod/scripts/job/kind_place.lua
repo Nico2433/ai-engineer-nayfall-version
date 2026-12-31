@@ -1,6 +1,7 @@
 -- Job part, job kind place (validation and placing a building).
 local words = require("scripts.words.init")
 local shared = require("scripts.job.jobs_shared")
+local kinds = shared.kinds
 local crafts = require("scripts.crew.crafts")
 local handcraft = require("scripts.core.handcraft")
 local M = shared.facade
@@ -10,7 +11,8 @@ local core_labs = require("scripts.core.labs")
 local smelter = require("scripts.core.smelter")
 local core_proto = require("scripts.core.proto")
 local build_site = require("scripts.job.build_site")
-local goals = require("scripts.production.goals")
+local fuel_facts = require("scripts.knowledge.fuel")
+local ledger = require("scripts.knowledge.goals_ledger")
 local ground = require("scripts.job.ground")
 local site = require("scripts.knowledge.site")
 local jobs_walking = require("scripts.job.jobs_walking")
@@ -65,8 +67,13 @@ local function left_there(rec, item)
   return left and (". Not taken: " .. left) or ""
 end
 
--- None held and none to be had: one is crafted, like a player's build would. What has to be got by hand for it first (wood for a chest, stone
--- for a furnace), nil when it can be crafted now; fails when it can't be made.
+-- Whether the owner asked, as craft_gather's `ordered`.
+local function ordered(rec) return jobs_policy.owners_order(rec) and true or false end
+
+-- None held and none to be had: one is crafted, like a player's build would, and what the pack lacks for it is come by as `craft` does
+-- (craft_gather's takes), what none holds is dug (wood for a chest, stone for a furnace). Returns what is to be dug (nil: it can be
+-- crafted now, {} too: only takes first) and the takes. What the engineer builds by itself was gathered beforehand: no takes for it.
+-- Fails when it can't be made.
 local function to_make(rec, name)
   local e, item = rec.entity, prototypes.item[name]
   local recipe = handcraft.named(e, name)
@@ -75,12 +82,27 @@ local function to_make(rec, name)
     util.fail("No " .. name .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..
       (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or "") .. left_there(rec, name))
   end
-  local ok, rest = jobs_find.can_have(e, recipe)
-  if not ok and not by_build_order(rec) and crafts.give_way_for(rec, recipe.name, 1) then ok, rest = jobs_find.can_have(e, recipe) end
-  if not ok then
-    util.fail("No " .. name .. " in inventory, and crafting one needs " .. table.concat(rest, ", ") .. " (see recipes)" .. left_there(rec, name))
+  local function look()
+    if handcraft.count(e, recipe) > 0 then return true end
+    if by_itself(rec) then return jobs_find.can_have(e, recipe) end
+    local steps, short, _, _, partial, fetched = M.plan_fetch(rec, recipe, 1, true, ordered(rec), true, true)
+    if steps then table.remove(steps) end -- (its craft: this job makes it, once all of it is in the pack)
+    local takes = steps or partial or {}
+    local dig = jobs_find.to_dig(e, short or {}, fetched or {})
+    return dig ~= nil, dig, takes[1] and takes
   end
-  return rest
+  local ok, dig, steps = look()
+  if not ok and not by_build_order(rec) and crafts.give_way_for(rec, recipe.name, 1) then ok, dig, steps = look() end
+  if not ok then
+    local _, lacks = jobs_find.can_have(e, recipe)
+    util.fail("No " .. name .. " in inventory, and crafting one needs " .. table.concat(lacks, ", ") .. " (see recipes)" .. left_there(rec, name))
+  end
+  return dig, steps
+end
+
+-- What is fetched before the rest of the job, as an insert makes what it lacks first.
+local function fetch_first(rec, job, steps)
+  job.making = kinds.steps.start(rec, {steps = steps, describe = "taking what's needed to place " .. job.item})
 end
 
 local function placing(item) return "placing " .. item end
@@ -98,7 +120,12 @@ local function drill_chest(rec, fetched)
     return stored, fetch
   end
   if handcraft.count(e, "wooden-chest") == 0 then
-    util.fail("A chest goes with the drill, and none is held or makeable: craft or get one first" .. left_there(rec, "wooden-chest"))
+    local recipe = handcraft.named(e, "wooden-chest")
+    local steps = not by_itself(rec) and handcraft.can(e, recipe) and M.plan_fetch(rec, recipe, 1, true, ordered(rec), true, true)
+    if not steps then
+      util.fail("A chest goes with the drill, and none is held or makeable: craft or get one first" .. left_there(rec, "wooden-chest"))
+    end
+    return "wooden-chest", nil, steps
   end
   craft_one(rec, "wooden-chest")
   return "wooden-chest"
@@ -254,7 +281,7 @@ function PLACING.build(rec, job)
   if link then note = note and (note .. ". " .. link) or link end
   local fuel = placed.get_fuel_inventory()
   -- This world's fuel (coal, Lignumis's peat, ...).
-  local world_fuel = fuel and goals.work_fuel(e, 1)
+  local world_fuel = fuel and fuel_facts.work_fuel(e, 1)
   if fuel and fuel.is_empty() and placed.type == "inserter" then
     -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
     local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0
@@ -295,10 +322,10 @@ local kind_place = {
     end
     -- None on hand: fetched from where one is to be had, as an insert's things are (job/obtain), else one is made.
     local e = rec.entity
-    local none, to_gather = e.get_item_count(args.item) == 0, nil
+    local none, to_gather, takes = e.get_item_count(args.item) == 0, nil, nil
     local fetch = none and obtain.some(rec, {item = args.item, need = 1, piece = true})
     local craft_first = none and not fetch
-    if craft_first then to_gather = to_make(rec, args.item) end
+    if craft_first then to_gather, takes = to_make(rec, args.item) end
     if args.recipe ~= nil then
       local recipe = rec.entity.force.recipes[args.recipe]
       if item.place_result.type ~= "assembling-machine" then util.fail(args.item .. " doesn't take a recipe") end
@@ -319,7 +346,7 @@ local kind_place = {
       snap_at, snap_note, snap_drill = container_at_drill(rec, item.place_result, {x = args.x, y = args.y})
     end
     local at, dir4 = snap_at or snapped(item.place_result, args, direction), util.direction_index(direction) or 0
-    local own_tower = goals.loop_tower(rec, item.place_result.name, at)
+    local own_tower = ledger.loop_tower(rec, item.place_result.name, at)
     local adjacent = (args.farm_chest or own_tower) and site.FARM_ADJACENT or nil
     local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4, adjacent, own_tower)
     if refusal then util.fail(refusal) end
@@ -351,7 +378,9 @@ local kind_place = {
     if args.output ~= nil then
       if args.output ~= "chest" then util.fail("output can only be \"chest\" (a chest placed with the drill, at its output)") end
       if item.place_result.type ~= "mining-drill" then util.fail("output = \"chest\" is for placing a mining drill") end
-      out_chest, chest_fetch = drill_chest(rec)
+      local chest_steps
+      out_chest, chest_fetch, chest_steps = drill_chest(rec)
+      for _, step in ipairs(chest_steps or {}) do takes = takes or {} takes[#takes + 1] = step end
     end
     if snap_note then note = (note and (note .. ". ") or "") .. words.say(snap_note) end
     -- A lab one gap (a tile) from a lab of this force, in a row or a column: packs pass from one to the next by an inserter in the gap, so only
@@ -383,6 +412,7 @@ local kind_place = {
       direction = direction, no_direction = args.direction == nil, asked = args.snap or args.asked, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, back = args.back, out_chest = out_chest, chest_fetch = chest_fetch,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or placing(args.item)) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
+    if takes then fetch_first(rec, job, takes) end
     if fetch then
       obtain.start(rec, job, {item = args.item, need = args.ahead or 1})
       job.describe = "taking " .. args.item .. " from the base to place it"
@@ -395,9 +425,15 @@ local kind_place = {
       if not obtain.tick(rec, job) then return nil end
       job.describe = placing(job.item)
       if e.get_item_count(job.item) == 0 then
-        job.to_gather = to_make(rec, job.item)
+        local takes
+        job.to_gather, takes = to_make(rec, job.item)
+        if takes then fetch_first(rec, job, takes) end
         if not job.to_gather then craft_one(rec, job.item) end
       end
+    end
+    if job.making then
+      if not kinds.steps.tick(rec, job.making) then return nil end
+      job.making, job.walk = nil, nil
     end
     if job.to_gather then
       if not gathered(rec, job) then return nil end
@@ -412,7 +448,12 @@ local kind_place = {
     end
     if job.chest_fetch then
       if not obtain.tick(rec, job.chest_fetch) then return nil end
-      job.chest_fetch, job.out_chest = nil, (drill_chest(rec, true))
+      local chest, _, steps = drill_chest(rec, true)
+      job.chest_fetch, job.out_chest = nil, chest
+      if steps then
+        fetch_first(rec, job, steps)
+        return nil
+      end
     end
     -- (A goal's build doesn't walk into a nest, one that came after its site was chosen either: asked once a step. On a nest's
     -- ground and deadly by it now: behind our turrets, or by a quiet spawner, a standing line is still put back.)

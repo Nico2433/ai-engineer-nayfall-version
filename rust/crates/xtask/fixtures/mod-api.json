@@ -2673,7 +2673,8 @@
   "fuel": {
     "coal_burns": "function",
     "fuel_item": "function",
-    "instead": "function"
+    "instead": "function",
+    "work_fuel": "function"
   },
   "gear": {
     "ROLE_KEYS": "table",
@@ -3721,7 +3722,8 @@
     "can_have": "function",
     "entity_at": "function",
     "smelts_into": "function",
-    "sources_of": "function"
+    "sources_of": "function",
+    "to_dig": "function"
   },
   "jobs_gather": {
     "gathered": "function",
@@ -5654,6 +5656,7 @@
     "N": "number",
     "SIDE": "number",
     "STEP": "number",
+    "crosses": "function",
     "flood": "function",
     "free": "function",
     "ground_of": "function",
