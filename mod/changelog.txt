@@ -123,6 +123,7 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
+    - A siege no longer walks into a roused nest with its turrets in the pack: it holds its fire on the way in, and puts them up where it stands when something it can't meet comes.
     - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.

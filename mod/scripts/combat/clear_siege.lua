@@ -14,6 +14,7 @@ local gunproto = require("scripts.core.gun_proto")
 local engineer = require("scripts.crew.engineer")
 local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
+local match = require("scripts.combat.match")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -45,6 +46,9 @@ local function reaches(proto)
 end
 local CLOSE_TILES = 8    -- short of the gun's reach by no more than this, it walks the rest itself
 local CLOSE_TICKS = 300  -- and no longer than this without a target
+-- How far round it is looked for who is coming, on the way in and laid short of the stand. 40: past what a biter or spitter
+-- notices it from (30), with ten tiles to spare - with nothing on the move nearer, nothing has it in sight.
+local QUIET_TILES = 40
 
 local function siege_names(job, first)
   local out, seen = {}, {}
@@ -115,11 +119,6 @@ function stages.siege_prepare(rec, job)
   job.siege.far = e.surface.find_non_colliding_position("character", pos.safe, 12, 0.5) and true
   next_stage(job, "siege_muster")
 end
-function stages.siege_muster(rec, job)
-  local there, ended = to_spot(rec, job, job.safe)
-  if there then next_stage(job, "siege_approach") end
-  return ended
-end
 -- Walls an arc in front of the turrets (as many as the pack has), then the front turrets and the support ones behind the engineer.
 local function fortify_siege(rec, job)
   local e, plan = rec.entity, job.plan
@@ -130,7 +129,8 @@ local function fortify_siege(rec, job)
   local made = place(rec, job, {n = plan.n, turret = plan.turret, proto = plan.proto, ammo = plan.tammo, each = plan.each, gap = plan.gap})
   if made == 0 then return false end
   local walls = 0
-  if prototypes.entity["stone-wall"] then
+  -- (Laid short of the stand there are no walls, which stay behind, and support only where it reaches the nest from here.)
+  if prototypes.entity["stone-wall"] and not job.siege.early then
     -- (The walls stay after the siege: not on claimed ground. Its turrets are picked up again and may stand there.)
     local claimed = claims.claimed_in(rec, geometry.box_around(at, 12))
     for k = -4, 4 do
@@ -144,7 +144,7 @@ local function fortify_siege(rec, job)
   job.siege.walls = walls
   job.siege.support = {}
   local sup = plan.support
-  if sup then
+  if sup and (not job.siege.early or util.distance(job.stand, first) <= sup.range) then
     for i = 1, sup.n do
       -- (Turret and rounds together or neither: a trip cut short may have brought only the one.)
       if e.get_item_count(sup.item) == 0 or util.turret_spare(e, sup.ammo) == 0 then break end
@@ -168,8 +168,82 @@ local function fortify_siege(rec, job)
   job.siege.placed = true
   return true
 end
+local function movers(e, range)
+  local out = {}
+  for _, u in ipairs(defense.hostile_near(e, range)) do
+    if enemies.moves(u.type) then out[#out + 1] = u end
+  end
+  return out
+end
+-- The units on the move that have it in sight, each by its own notice; looked for every 5 ticks.
+local function seen_by(rec, job)
+  local s, e, out = job.siege, rec.entity, {}
+  if s.seen and game.tick - s.seen.tick < 5 then
+    for _, u in ipairs(s.seen.list) do if u.valid then out[#out + 1] = u end end
+    return out
+  end
+  for _, u in ipairs(movers(e, QUIET_TILES)) do
+    if util.distance(u.position, e.position) <= enemies.notice(u.prototype) then out[#out + 1] = u end
+  end
+  s.seen = {tick = game.tick, list = out}
+  return out
+end
+-- The one owner of "somebody is coming" on the way to the stand (roamer_alarm isn't asked then: M.siege_answers).
+-- Nobody has it in sight: its gun is silent - a shot from here rouses the nest with the turrets still in the pack, and a long
+-- gun slows the walk. Somebody has, whom it can't meet on foot: the stand is here, the turrets go up now.
+-- True when they did, or when that ends the clear (then also its answer).
+local function on_the_way(rec, job)
+  local s, e = job.siege, rec.entity
+  local list = seen_by(rec, job)
+  if not list[1] then
+    s.no_ground = nil
+    engineer.aim(rec, {hold = true})
+    return false
+  end
+  if match.meets(rec, list, "together") then return false end
+  local stand, at = job.stand, job.at
+  engineer.halt(rec)
+  job.current, job.detour = nil, nil
+  job.stand, job.at = {x = e.position.x, y = e.position.y}, geometry.toward(e.position, s.first, 2)
+  s.early = true
+  if not fortify_siege(rec, job) then
+    job.stand, job.at, s.early = stand, at, nil
+    if job.taken then return true, finish(rec, job, clear_walk.TAKEN) end
+    s.no_ground = true -- (it walks on, and the alarm may call it off)
+    return false
+  end
+  -- (Never fired from here: the same nest or worm may be taken from a stand again.)
+  if s.anchor then s.anchors[s.anchor] = nil end
+  if not s.told_early then
+    s.told_early = true
+    util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear",
+      result = words.say({code = "siege_early", tiles = math.floor(util.distance(e.position, stand))})})
+  end
+  job.since, job.progress = game.tick, game.tick
+  s.target, s.seen = nil, nil
+  clear_walk.settle(rec, job)
+  job.rounds = clear_walk.stock(rec, job)
+  next_stage(job, "siege_fire")
+  return true
+end
+-- Whether somebody coming is answered by `on_the_way`, so roamer_alarm isn't asked: on the way to the stand, with turrets
+-- enough in the pack to hold them (three, or all the plan's when it wants fewer). With fewer, or no ground for them where
+-- they were tried, the alarm is asked and may call it off.
+function M.siege_answers(rec, job)
+  return (job.stage == "siege_muster" or job.stage == "siege_approach") and not job.siege.no_ground
+    and rec.entity.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3)
+end
+function stages.siege_muster(rec, job)
+  local up, ended = on_the_way(rec, job)
+  if up then return ended end
+  local there, over = to_spot(rec, job, job.safe)
+  if there then next_stage(job, "siege_approach") end
+  return over
+end
 function stages.siege_approach(rec, job)
   if hurt(rec, job) then return end
+  local up, ended = on_the_way(rec, job)
+  if up then return ended end
   local there, ended = to_spot(rec, job, job.stand)
   if not there then return ended end
   job.siege.tries, job.siege.nearest = nil, nil
@@ -181,7 +255,7 @@ function stages.siege_approach(rec, job)
     return next_stage(job, "siege_prepare")
   end
   job.since, job.progress = game.tick, game.tick
-  job.siege.target = nil
+  job.siege.target, job.siege.early = nil, nil
   clear_walk.settle(rec, job) -- (the gun's magazines are counted into `ammo_used` from here: what a move before fired)
   job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
@@ -272,6 +346,21 @@ function stages.siege_fire(rec, job)
     job.current = nil
     motion.step(rec, way)
     engineer.aim(rec, target and {slot = plan.gun, at = target.position, may_cut = ON_IT} or {hold = true})
+    return
+  end
+  if not target and job.siege.early then
+    -- (Laid short of the stand: what comes is met here. With nothing on the move near, they are taken back and it goes on.)
+    local coming = movers(e, QUIET_TILES)
+    if coming[1] then
+      motion.step(rec, job.move)
+      local near = engineer.choose(rec, "siege_early", {about = coming, slot = plan.gun}).target
+      engineer.aim(rec, {slot = plan.gun, at = near.position, may_cut = job.cut or ON_IT})
+      return
+    end
+    siege_end(rec, job)
+    job.siege.early = nil
+    next_stage(job, "recover")
+    job.after_recover = "siege_prepare"
     return
   end
   if not target then
