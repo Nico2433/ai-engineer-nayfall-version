@@ -2528,6 +2528,10 @@
     "taking": "function",
     "tiles": "function"
   },
+  "fight_turret": {
+    "fits": "function",
+    "put": "function"
+  },
   "fluid_line": {
     "LOW_SAMPLES": "number",
     "OUTLET_COST": "number",
