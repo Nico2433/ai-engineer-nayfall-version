@@ -234,9 +234,10 @@ local STEP_DIRS = {}
 for i, name in ipairs(geometry.DIRECTIONS) do STEP_DIRS[i] = {(i - 1) * 45, name} end
 -- Burning ground near the engineer (acid splashes, flames: the `fire` entities, any mod's): where not to walk.
 -- And the clouds that hurt (a dying toxic biter leaves one, a poison capsule makes one): each as {position, radius}, read from the
--- cloud's own damaging action (data-final-fixes.lua).
-local function hazards_at(surface, position, radius)
+-- cloud's own damaging action (data-final-fixes.lua). `pool_reach` (the job's, `widened`): kept on the list, for `burning`.
+local function hazards_at(surface, position, radius, pool_reach)
   local list = surface.find_entities_filtered{type = "fire", position = position, radius = radius}
+  list.pool_reach = pool_reach
   if prototypes.mod_data["ai-engineer-clouds"] then
     for _, c in ipairs(surface.find_entities_filtered{type = "smoke-with-trigger", position = position, radius = radius + 6}) do
       local info = threat.cloud(c.name)
@@ -245,18 +246,41 @@ local function hazards_at(surface, position, radius)
   end
   return list
 end
-local function hazards(e)
-  return hazards_at(e.surface, e.position, 8)
+local function hazards(e, pool_reach)
+  return hazards_at(e.surface, e.position, 8, pool_reach)
 end
--- How much of `list` is within `within` of `position`: a fire counts one; a cloud one to three, the deeper in, the more.
+-- Tiles from a pool's middle a body is taken to be in it, until that pool has hurt it from farther: no prototype says how far a
+-- pool reaches, and one that later spits came down by is fed by them and hurts where they landed too.
+local POOL = 1.6
+-- How far from `pool`'s middle a body is in it, by what the job has seen of it (`seen`: {pool, far} each, or nil). A fire has no
+-- unit number: a pool is told by its entity.
+local function pool_far(seen, pool)
+  for _, s in ipairs(seen or {}) do
+    if s.pool == pool then return s.far end
+  end
+  return POOL
+end
+-- `seen` with this hit taken in (`source`, if a pool: half a tile past where it hurt) and the pools that are gone dropped.
+local function widened(seen, e, source)
+  if not (source and source.valid and source.type == "fire") then return seen end
+  local far = util.distance(source.position, e.position) + 0.5
+  if far <= pool_far(seen, source) then return seen end
+  local out = {{pool = source, far = far}}
+  for _, s in ipairs(seen or {}) do
+    if s.pool.valid and s.pool ~= source then out[#out + 1] = s end
+  end
+  return out
+end
+-- How much of `list` is within `within` of `position`: a fire counts one; a cloud one to three, the deeper in, the more. No `within`:
+-- whether a body there is in it, each pool as far as it has shown (`list.pool_reach`).
 local function burning(list, position, within)
   local n = 0
   for _, f in ipairs(list) do
     local d = util.distance(f.position, position)
     -- (A cloud is a plain table with a radius; a fire is an entity, which has no such field to ask for.)
     if type(f) == "table" then
-      if d <= math.max(within, f.radius) then n = n + 1 + 2 * math.max(0, 1 - d / f.radius) end
-    elseif d <= within then
+      if d <= math.max(within or POOL, f.radius) then n = n + 1 + 2 * math.max(0, 1 - d / f.radius) end
+    elseif d <= (within or pool_far(list.pool_reach, f)) then
       n = n + 1
     end
   end
@@ -267,7 +291,7 @@ end
 -- searches of the ground, so a fight takes one every 10 ticks and chooses from it every 5 (`choose`).
 local function probe(e, fires)
   fires = fires or hazards(e)
-  local inside = burning(fires, e.position, 1.6) > 0
+  local inside = burning(fires, e.position) > 0
   local worms = how_near.worms_by(e)
   local out = {}
   for i, d in ipairs(STEP_DIRS) do
@@ -275,9 +299,9 @@ local function probe(e, fires)
     local target = {x = e.position.x + math.cos(a) * 1.6, y = e.position.y + math.sin(a) * 1.6}
     local entry = {a = a, dir = defines.direction[d[2]], free = false, cost = 0}
     if standable(e, target) then
-      local on = burning(fires, target, 1.6)
+      local on = burning(fires, target)
       local further = {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}
-      local beyond = burning(fires, further, 1.6)
+      local beyond = burning(fires, further)
       entry.enters, entry.leaves = by_worms(worms, e.position, target, further)
       entry.free, entry.cost = true, (inside and 2 or 1.5) * math.min(on, 3) + (inside and 1 or 0.5) * math.min(beyond, 3)
     end
@@ -319,7 +343,7 @@ local function kite_vector(rec, hostile, fires)
   local len = math.sqrt(ax * ax + ay * ay)
   if len < 0.01 then ax, ay, len = 1, 0, 1 end
   ax, ay = ax / len, ay / len
-  fires = fires or hazards(e)
+  fires = fires or hazards(e, rec.job and rec.job.pool_reach)
   local side = (math.floor(game.tick / 100) % 2 == 0) and 1 or -1
   local radial = 0
   if nd < want - (outrange and 0.5 or 2) then radial = 1 elseif nd > reach - 0.5 then radial = -1 end
@@ -332,7 +356,7 @@ local function kite_vector(rec, hostile, fires)
     local rl = math.sqrt(rx * rx + ry * ry)
     if rl > 8 then dx, dy = dx + 0.4 * rx / rl, dy + 0.4 * ry / rl end
   end
-  rec.defense.kite = burning(fires, e.position, 1.6) > 0 and "leaving the puddle" or radial > 0 and "backing away" or
+  rec.defense.kite = burning(fires, e.position) > 0 and "leaving the puddle" or radial > 0 and "backing away" or
     radial < 0 and "closing to range" or "strafing"
   return dx, dy
 end
@@ -477,7 +501,7 @@ function M.stays_bare(rec) return M.bare(rec) and stopped.first_time(rec, "kit")
 -- In a fight of its own (a clear) the ground burning under it is only noted: the clear sees to it (`step_off`, siege_fire).
 local function note_fire(rec)
   local e = rec.entity
-  if not rec.job.burnt and burning(hazards(e), e.position, 1.6) > 0 then rec.job.burnt = {} end
+  if not rec.job.burnt and burning(hazards(e, rec.job.pool_reach), e.position) > 0 then rec.job.burnt = {} end
 end
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
 function M.engineer_hit(character, event)
@@ -488,6 +512,8 @@ function M.engineer_hit(character, event)
       engineer.struck(rec, event.cause)
       -- (Only on its way out of burning ground, below: a hit is a fight of its own.)
       if rec.job and rec.job.out then jobs.abandon(rec) end
+      local pool_reach = widened(rec.job and rec.job.pool_reach, e, event.source)
+      if rec.job then rec.job.pool_reach = pool_reach end
       local d = rec.defense or {}
       rec.defense = d
       M.kit_comes_on(d)
@@ -502,7 +528,7 @@ function M.engineer_hit(character, event)
       local hostile = hostile_near(e, 32)
       local now, guns = stance(rec, hostile)
       if breaks_off then
-        evade(rec, {stance = now, describe = "under attack by " .. d.hit.attacker .. ": " .. now})
+        evade(rec, {stance = now, pool_reach = pool_reach, describe = "under attack by " .. d.hit.attacker .. ": " .. now})
       end
       -- (Another force's guns are told once for the place they stand at, not at every return to it.)
       local told
@@ -540,26 +566,28 @@ M.engineer_hit = barred.on_body(M.engineer_hit)
 -- It was hurt by what is no attack (events_combat's damage handler): standing in burning ground - acid a dead worm left, a fire of
 -- its own side - it steps out, and what it was doing goes on. Nothing is told. (Walking, it is left to its walk, which takes it
 -- across: turned aside there, the walk would head back in.)
-function M.burnt(character)
+function M.burnt(character, event)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
     if e and e.valid and e == character then
+      local pool_reach = widened(rec.job and rec.job.pool_reach, e, event.source)
+      if rec.job then rec.job.pool_reach = pool_reach end
       local breaks_off, why = jobs.may_break(rec, "hit")
       if why == "fighting" then note_fire(rec) return end
-      if not breaks_off or e.walking_state.walking or burning(hazards(e), e.position, 1.6) == 0 then return end
-      evade(rec, {out = true, describe = "getting out of burning ground"})
+      if not breaks_off or e.walking_state.walking or burning(hazards(e, pool_reach), e.position) == 0 then return end
+      evade(rec, {out = true, pool_reach = pool_reach, describe = "getting out of burning ground"})
     end
   end
 end
 M.burnt = barred.on_body(M.burnt)
 -- The next step out of burning ground, one way held in `hold`; (dx, dy): the way wanted.
-local function way_out(e, hold, dx, dy)
+local function way_out(e, hold, dx, dy, pool_reach)
   local now = game.tick
   -- (Held: asked afresh at every look, a thin spot with thick acid all round had it turning back to it, never out. Again only
   -- when that way gets it nowhere.)
   if not hold.asked or now - hold.asked >= 30 then
-    if not (hold.move and util.distance(e.position, hold.was) >= 0.5) then hold.move = step_toward(e, dx, dy, hazards(e)) end
+    if not (hold.move and util.distance(e.position, hold.was) >= 0.5) then hold.move = step_toward(e, dx, dy, hazards(e, pool_reach)) end
     hold.asked, hold.was = now, util.pos(e.position)
   end
   return hold.move
@@ -569,22 +597,22 @@ end
 -- still" written before a "walk" in one tick moves it half as far. A stage that walks is left to its walk.
 local function step_off(rec, job, foe)
   local e, hold = rec.entity, job.burnt
-  if burning(hazards(e), e.position, 1.6) == 0 then
+  if burning(hazards(e, job.pool_reach), e.position) == 0 then
     job.burnt = nil
     if hold.stepped then motion.step(rec, nil) end
     return false
   end
   if e.vehicle or e.walking_state.walking and not hold.stepped then return false end
   local from = foe and foe.position or {x = e.position.x - 1, y = e.position.y}
-  motion.step(rec, way_out(e, hold, e.position.x - from.x, e.position.y - from.y))
+  motion.step(rec, way_out(e, hold, e.position.x - from.x, e.position.y - from.y, job.pool_reach))
   hold.stepped = true
   return true
 end
 -- That step out: true once it is out and nothing sticks to it.
 local function step_out(rec, job)
   local e = rec.entity
-  if burning(hazards(e), e.position, 1.6) == 0 and not (e.stickers and e.stickers[1]) then return true end
-  motion.step(rec, way_out(e, job, 1, 0))
+  if burning(hazards(e, job.pool_reach), e.position) == 0 and not (e.stickers and e.stickers[1]) then return true end
+  motion.step(rec, way_out(e, job, 1, 0, job.pool_reach))
 end
 -- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
 -- from them, and what was being done goes on after. Halting would leave it standing where it turned.
@@ -693,8 +721,8 @@ jobs.kinds.evade = {
         (rec.defense or {}).calm_until = now + CALM
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}
       end
-      local fires = hazards(e)
-      local inside = burning(fires, e.position, 1.6) > 0
+      local fires = hazards(e, job.pool_reach)
+      local inside = burning(fires, e.position) > 0
       if full or not job.stance then
         local now_, guns = stance(rec, hostile)
         -- (Once out of their range it doesn't go back to fight them.)
