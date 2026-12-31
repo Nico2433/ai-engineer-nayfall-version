@@ -213,7 +213,7 @@ async fn helping(server: &Server) -> R<()> {
       for _,u in pairs(s.find_entities_filtered{type={'unit','turret','unit-spawner'},force='enemy'}) do u.destroy() end \
       local function enemy(n,x,y) local u=s.create_entity{name=n,position={x,y},force='enemy'} u.disabled_by_script=true return u end \
       storage.worm,storage.nest=enemy('medium-worm-turret',36,0),enemy('biter-spawner',33,9) storage.near=99 \
-      storage.nest.damage(1,'player','physical',f,f) f.teleport({-34,0}) for i=1,5 do enemy('medium-biter',-28,i*2-6) end rcon.print(1)").await?;
+      storage.nest.damage(1,'player','physical',f,f) f.teleport({-34,0}) for i=1,5 do enemy('small-biter',-28,i*2-6) end rcon.print(1)").await?;
     let before = state(server).await?;
     wait_ticks(server, 540).await?;
     let ran = state(server).await?;
