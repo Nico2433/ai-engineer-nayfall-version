@@ -75,6 +75,8 @@ M.KEYS = {
   guard = {"knowledge/guard_places", "surface:force:*"}, -- the places guarded, and their rings and spending
   guard_gathered = {"knowledge/guard_places", "surface"}, -- where the last groups of the enemy's gathered, and where to
   ground = {"knowledge/index", "surface"},
+  ghost_ground = {"production/claims", "surface:*", mods = true}, -- the ghosts of others' plans round a spot, as last looked
+  ghosts_marked = {"events/events_boot"}, -- (the one marking of an older save's ghosts is done)
   had_budget = {"knowledge/reach"},
   had_here = {"knowledge/reach", "force|surface|*", mods = true},
   had_open = {"knowledge/reach", "force|surface|*", mods = true},

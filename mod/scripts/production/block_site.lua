@@ -13,6 +13,7 @@ local bus_planned = require("scripts.production.bus")
 local goals = require("scripts.production.goals")
 local site = require("scripts.knowledge.site")
 local claims = require("scripts.production.claims")
+local words = require("scripts.words.init")
 
 local M = {}
 
@@ -138,7 +139,9 @@ local function rectangle(search, rec, at)
   if found then return found.name .. " at " .. geometry.short_text(found.position) end
   -- (Two free tiles to a neighbour: a walking player and a pole line.)
   local apart = frame.box(at.m, at.o, -2, 1, block.w + 2, block.h + 2)
-  if not claims.free(M.kept(rec, search.bus, apart), apart) then
+  local kept = M.kept(rec, search.bus, apart)
+  if not claims.free(kept, apart) then
+    search.ghosts = search.ghosts or kept.ghosts
     return "ground another plan or goal holds"
   end
 end
@@ -202,6 +205,7 @@ local function next_place(search, why, far)
   search.code = code
   search.refusal = {code = "block_no_room", room = room, asked = search.asked, named = search.named, first = side_text(search, 1),
     second = side_text(search, 2), why_first = search.why[1], why_second = search.why[2]}
+  if search.ghosts then search.refusal = words.wrap(search.refusal, {code = "player_ghosts"}) end
   return true
 end
 

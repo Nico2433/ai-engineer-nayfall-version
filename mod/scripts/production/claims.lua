@@ -167,9 +167,121 @@ function M.others(rec)
   return out
 end
 
+-- How far round home, or round the site looked at, a search sees ghosts.
+local GHOST_REACH = 320
+
+-- Whether the engineer laid `ghost`: marked so (core/util), or a block's.
+local function laid_by_us(ghost)
+  local tags = ghost.tags
+  return tags ~= nil and (tags.aie ~= nil or tags.aie_block ~= nil)
+end
+
+-- `boxes` with those that lie in one row and touch made one, `along` "x" or "y": the same ground in far fewer of them.
+local function joined(boxes, along, across)
+  local rows, order = {}, {}
+  for _, box in ipairs(boxes) do
+    local from, to = box.left_top[along], box.right_bottom[along]
+    local low, high = box.left_top[across], box.right_bottom[across]
+    local key = low .. ":" .. high
+    local row = rows[key]
+    if not row then
+      row = {low = low, high = high, starts = {}, ends = {}}
+      rows[key], order[#order + 1] = row, row
+    end
+    local seen = row.ends[from]
+    if not seen then row.starts[#row.starts + 1] = from end
+    if not seen or to > seen then row.ends[from] = to end
+  end
+  local out = {}
+  for _, row in ipairs(order) do
+    table.sort(row.starts)
+    local last
+    for _, from in ipairs(row.starts) do
+      local to = row.ends[from]
+      if last and from <= last.right_bottom[along] then
+        last.right_bottom[along] = math.max(last.right_bottom[along], to)
+      else
+        last = {left_top = {[along] = from, [across] = row.low}, right_bottom = {[along] = to, [across] = row.high}}
+        out[#out + 1] = last
+      end
+    end
+  end
+  return out
+end
+
+-- The ground in `area` that a ghost of somebody else's plan takes, as boxes: a player's blueprint, what is left of a
+-- player's building. (`util.can_build` passes them, as the game does: our own are built through it.)
+local function ghost_ground(surface, area)
+  local out, sizes, on = {}, {}, surface.name
+  for _, g in ipairs(surface.find_entities_filtered{area = area, type = "entity-ghost"}) do
+    local p = g.position
+    if not (laid_by_us(g) or parts.on_part(on, p)) then
+      local name = g.ghost_name
+      local size = sizes[name]
+      if not size then
+        local proto = prototypes.entity[name]
+        size = {proto.tile_width, proto.tile_height}
+        sizes[name] = size
+      end
+      local w, h = size[1], size[2]
+      if w ~= h and g.direction % 8 == 4 then w, h = h, w end -- (its tiles, turned with it: neighbours touch and are joined)
+      out[#out + 1] = {left_top = {x = p.x - w / 2, y = p.y - h / 2}, right_bottom = {x = p.x + w / 2, y = p.y + h / 2}}
+    end
+  end
+  return joined(joined(out, "x", "y"), "y", "x")
+end
+
+-- The same round a spot, as far as the widest search, kept as long as a search lasts: it asks every tick, and a big
+-- blueprint is thousands of ghosts. So it may be some seconds old: what is about to be laid is looked at again
+-- (M.ghost_in_way). Spots near each other share a look.
+local KEPT, SQUARE = 600, 64
+local function ghost_ground_round(surface, center)
+  local middle = {x = (math.floor(center.x / SQUARE) + 0.5) * SQUARE, y = (math.floor(center.y / SQUARE) + 0.5) * SQUARE}
+  local key = surface.index .. ":" .. middle.x .. "," .. middle.y
+  storage.ghost_ground = storage.ghost_ground or {}
+  local seen = storage.ghost_ground[key]
+  if not seen or game.tick - seen.tick >= KEPT then
+    for k, old in pairs(storage.ghost_ground) do
+      if game.tick - old.tick >= KEPT then storage.ghost_ground[k] = nil end
+    end
+    seen = {tick = game.tick, boxes = ghost_ground(surface, geometry.box_around(middle, GHOST_REACH + SQUARE / 2))}
+    storage.ghost_ground[key] = seen
+  end
+  return seen.boxes
+end
+
+-- Whether a ghost of somebody else's plan lies now where `name` is about to go, turned `direction` (0-3): the last look
+-- before anything is laid. A ghost of that very thing on the very spot asks for it. Seen one: the kept looks are old.
+function M.ghost_in_way(surface, name, position, direction)
+  local proto = prototypes.entity[name]
+  local w, h = proto.tile_width, proto.tile_height
+  if (direction or 0) % 2 == 1 then w, h = h, w end
+  local area = {{position.x - w / 2 + 0.1, position.y - h / 2 + 0.1}, {position.x + w / 2 - 0.1, position.y + h / 2 - 0.1}}
+  for _, g in ipairs(surface.find_entities_filtered{area = area, type = "entity-ghost"}) do
+    local p = g.position
+    local asked_for = g.ghost_name == name and math.abs(p.x - position.x) < 0.1 and math.abs(p.y - position.y) < 0.1
+    if not (asked_for or laid_by_us(g) or parts.on_part(surface.name, p)) then
+      storage.ghost_ground = nil
+      return true
+    end
+  end
+  return false
+end
+
+-- A save from before the mark: the ghosts no player placed are a script's, ours among them, and are marked as they stood.
+-- One look at every surface, once.
+function M.mark_saved()
+  for _, surface in pairs(game.surfaces) do
+    for _, g in ipairs(surface.find_entities_filtered{type = "entity-ghost"}) do
+      if not g.last_user then parts.mark_ghost(g) end
+    end
+  end
+end
+
 -- Every claim on `rec`'s surface, as boxes: every goal's ground (whoever asked for it), its own power plant's room with the
 -- strip it grows into, what the build order has planned, the other engineers' plans, and agricultural towers' planting areas
--- (any force's: a building there stops the tower planting). `opts`: without_bus (its own bus: what is built there),
+-- (any force's: a building there stops the tower planting), and the ghosts of others' plans near the search (`.ghosts`:
+-- there are some). `opts`: around (where it searches, for the ghosts, when not home), without_bus (its own bus: what is built there),
 -- without_plan (all of its own planned areas: the one being planned), without_plant (its own plant's strip: what belongs to
 -- the plant), near (a box: only the goals' and towers' claims that reach it, from the chunk index).
 function M.keep_out(rec, opts)
@@ -186,6 +298,9 @@ function M.keep_out(rec, opts)
   if not opts.without_plan then add(M.planned(s, opts.without_bus)) end
   add(recycling({}, rec, surface))
   add(M.others(rec))
+  local ghosts = near and ghost_ground(surface, geometry.grow(near, 4)) or ghost_ground_round(surface, opts.around or locate.home(rec))
+  add(ghosts) -- (the kept look's own boxes, shared: read a box of `keep_out`, never write to it)
+  out.ghosts = ghosts[1] and true or nil
   if near then
     -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)
     local cx, cy = (near.left_top.x + near.right_bottom.x) / 2, (near.left_top.y + near.right_bottom.y) / 2
@@ -201,7 +316,6 @@ end
 -- owner named, else home. Not for what defence puts down, which goes where the enemy is.
 local THREAT_RADIUS = 320 -- (the widest site search, and a nest's reach past it)
 function M.site_keep_out(rec, opts)
-  local out = M.keep_out(rec, opts)
   local e, near = rec.entity, opts and opts.near
   local goal = rec.deciding_goal
   local of = goal and goal_kinds.of(goal).resource
@@ -212,6 +326,11 @@ function M.site_keep_out(rec, opts)
     center = {x = (near.left_top.x + near.right_bottom.x) / 2, y = (near.left_top.y + near.right_bottom.y) / 2}
     radius = math.ceil(math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) * 0.75) + 64
   end
+  local asked = {around = center}
+  for k, v in pairs(opts or {}) do asked[k] = v end
+  local out = M.keep_out(rec, asked)
+  -- (For what is said when the goal's search finds no room: goals.block.)
+  if goal then goal.ghost_ground = out.ghosts and game.tick or nil end
   for _, box in ipairs(enemies.ground(e.surface, e.force, center, radius)) do out[#out + 1] = copies.deep(box) end
   return out
 end
