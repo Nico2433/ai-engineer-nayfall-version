@@ -275,8 +275,9 @@ async fn check_loaded(server: &Server) -> R<()> {
         serde_json::from_str(&modl(server, LEFT).await?).map_err(|e| e.to_string())?;
     // (Only said: what a goal was for, what a task asked, what the app is still to be told, why a remembered place is no longer valid.)
     let said = |l: &str| {
-        let goal =
-            l.contains("storage.goals.") && (l.contains(".item = ") || l.contains(".gone = "));
+        // (A stopped goal's reason names what is gone: it is what it says.)
+        let goal = l.contains("storage.goals.")
+            && (l.contains(".item = ") || l.contains(".gone = ") || l.contains(".why.name = "));
         let place = l.contains(".memory.places.") && l.contains(".gone.");
         goal || place || l.contains("storage.tasks.") || l.contains("storage.events.")
     };

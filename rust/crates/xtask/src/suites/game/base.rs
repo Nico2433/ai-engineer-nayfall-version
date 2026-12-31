@@ -99,7 +99,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         (225.5, 2.5, "chest"),
         // (An arm draws on this one and on (254.5, 19.5): sources that keep a stack at least, all they hold.)
         (244.5, -3.5, "chest"),
-        (230.5, -10.5, ""),
+        // (Nothing fills or empties it: the last of them.)
+        (230.5, -10.5, "chest"),
         (254.5, 19.5, "chest"),
         (231.5, 12.5, ""),
         (244.5, -6.5, "machine"),
