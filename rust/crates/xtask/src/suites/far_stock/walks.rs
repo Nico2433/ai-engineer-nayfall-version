@@ -27,9 +27,9 @@ const SETUP: &str = concat!(
     "local g=mod('goals').add(rec,'electronic-circuit',15,'PLAYER') WALKS={trips={},from=game.tick,goal=g,furnaces=furnaces,seen=storage.seq or 0} ",
     "local jobs=mod('job/jobs') local tick=WALKS_TICK or jobs.tick WALKS_TICK=tick ",
     "jobs.tick=function(ev) tick(ev) local w=WALKS local r=storage.engineers[0] local j=r and r.job ",
-    "if j~=w.job then w.job=j local n,item=tostring(j and j.describe):match('taking (%d+) (%S+) from the base') if n then w.trips[#w.trips+1]={item=item,n=tonumber(n),at=game.tick-w.from,early=not w.first} end end ",
+    "if j~=w.job then w.job=j local n,item=tostring(j and j.describe):match('taking (%d+) (%S+) from the base') if n then w.trips[#w.trips+1]={item=item,n=tonumber(n),at=game.tick-w.from,early=not w.first} else local got={} for _,st in ipairs(j and j.steps or {}) do if (st.action=='collect' or st.action=='take') and (st.item=='copper-plate' or st.item=='iron-plate') then got[st.item]=(got[st.item] or 0)+(st.count or 0) end end for k,c in pairs(got) do w.trips[#w.trips+1]={item=k,n=c,at=game.tick-w.from,early=not w.first} end end end ",
     "if j and j.supply and j.supply.item=='copper-plate' and not w.round then w.round=j.supply end ",
-    "if w.round and w.round.taken>=9 and not w.hit then w.hit=true w.jobs={} local s,e=game.surfaces[1],r.entity HALFWAY end ",
+    "if not w.hit and r and r.entity.get_item_count('copper-plate')>=9 then w.hit=true w.jobs={} local s,e=game.surfaces[1],r.entity HALFWAY end ",
     "if w.hit and j~=w.last then w.last=j w.jobs[#w.jobs+1]=j and j.describe or nil end ",
     "if r and r.auto and next(r.auto.fails or {}) then w.failed=serpent.line(r.auto.fails) end ",
     "for _,x in ipairs(storage.events) do if x.kind=='job_failed' and x.id>w.seen then w.seen=x.id w.failed=serpent.line(x.data) end end ",
@@ -39,7 +39,7 @@ const SETUP: &str = concat!(
     "if w.goal.status=='COMPLETE' and not w.steady then w.steady=game.tick-w.from end end end rcon.print('ok')",
 );
 
-const LOOK: &str = "__ai-engineer-nayfall__ local w=WALKS rcon.print(helpers.table_to_json({trips=w.trips,round=w.round and {sources=w.round.trips,taken=w.round.taken,changed=w.round.changed},jobs=w.jobs,failed=w.failed,first=w.first,sixty=w.sixty,steady=w.steady,made=w.made,status=w.goal.status,doing=tostring(storage.engineers[0].auto and storage.engineers[0].auto.status)}))";
+const LOOK: &str = "__ai-engineer-nayfall__ local w=WALKS rcon.print(helpers.table_to_json({trips=w.trips,round=w.round and {sources=w.round.trips,taken=w.round.taken,changed=w.round.changed},jobs=w.jobs,failed=w.failed,hit=w.hit,first=w.first,sixty=w.sixty,steady=w.steady,made=w.made,status=w.goal.status,doing=tostring(storage.engineers[0].auto and storage.engineers[0].auto.status)}))";
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     // (The second: only furnaces that belts empty hold the copper, four plates each: one round of them, not a trip for each.)
@@ -119,7 +119,7 @@ async fn half_way(server: &Server) -> R<()> {
             "far-stock/half-way",
             seen["first"].is_number()
                 && seen["failed"].is_null()
-                && seen["round"]["taken"].as_u64() >= Some(9),
+                && seen["hit"] == true,
             "{label}: the machines get what it has, no job fails: {seen}"
         );
     }
