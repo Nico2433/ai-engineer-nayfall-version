@@ -1551,6 +1551,7 @@
     "stock": "function",
     "tally": "function",
     "turret_spot": "function",
+    "unshut": "function",
     "walk": "function"
   },
   "combat_words": {

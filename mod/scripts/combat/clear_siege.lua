@@ -419,7 +419,8 @@ local function move_on(rec, job, left)
   local s = job.siege
   leap.lighten(rec, job, s.first)
   turret_filter.off(job)
-  s.target, s.early, s.closing, s.straight, job.shut = nil, nil, nil, nil, nil
+  s.target, s.early, s.closing, s.straight = nil, nil, nil, nil
+  clear_walk.unshut(rec, job) -- (shut in, the walk takes back those in its hands' reach first)
   if rec.entity.get_item_count(job.plan.turret) == 0 then
     next_stage(job, "recover")
     job.after_recover = "siege_prepare"

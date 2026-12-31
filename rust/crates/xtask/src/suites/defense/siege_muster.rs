@@ -1,5 +1,5 @@
 //! On the way to a siege's stand: what has it in sight and can't be met on foot has the turrets go up where it stands, and
-//! its own gun is silent while nothing has. `CASE=siegemet,siegequiet,siegeworm,siegeleap`.
+//! its own gun is silent while nothing has. `CASE=siegemet,siegequiet,siegeworm,siegeleap,siegemove`.
 
 use super::*;
 
@@ -37,6 +37,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.fixture_mods = vec![long_gun_mod()];
         session.server(o, leaps).await?;
     }
+    if wanted("siegemove") {
+        session.server(options(), moves).await?;
+    }
     Ok(())
 }
 
@@ -51,6 +54,69 @@ fn long_gun_mod() -> (String, Vec<(String, String)>) {
             ("data.lua".to_string(), data.to_string()),
         ],
     )
+}
+
+/// A gun that can't leap (36 tiles) on a chain of nests: the position moves up with its turrets still standing behind until
+/// the ones ahead are loaded. Prints what it took, to set beside a build that takes them up first.
+async fn moves(server: &Server) -> R<()> {
+    let case = "defense/siegemove";
+    let mut feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 200, 0).await?;
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface \
+        s.request_to_generate_chunks({140,0},8) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{area={{-20,-90},{340,90}}}) do if v~=e then v.destroy() end end \
+        local tiles={} for x=-20,340 do for y=-90,90 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        e.get_inventory(defines.inventory.character_guns)[1].clear() \
+        e.insert{name='gun-turret',count=30} e.insert{name='piercing-rounds-magazine',count=600} \
+        for _,n in ipairs({{250,5},{250,-5},{264,0},{278,0},{292,0}}) do s.create_entity{name='biter-spawner',position=n,force='enemy'} end \
+        s.create_entity{name='small-worm-turret',position={246,0},force='enemy'} rcon.print(1)").await?;
+    feed.poll().await?;
+    let done = feed.count("job_done");
+    let tick = num(server, "rcon.print(game.tick)").await?;
+    tool(&feed, "clear", json!({"x": 260, "y": 0})).await?;
+    server.lua("game.speed=2 rcon.print(1)").await?;
+    let look = format!(
+        "local e={E} local j=storage.engineers[0].job storage.seen=storage.seen or {{stands={{}},off=0,most=0,bare=false}} local o=storage.seen \
+        local s=game.surfaces[1] local nests=s.find_entities_filtered{{type='unit-spawner',force='enemy',area={{{{200,-40}},{{340,40}}}}}} \
+        local loaded,up=0,0 for _,t in ipairs(s.find_entities_filtered{{type='ammo-turret',force='player'}}) do up=up+1 \
+          if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then loaded=loaded+1 end end \
+        if j and j.stand and (j.stage=='siege_fire' or j.stage=='siege_approach' or j.stage=='siege_back') then \
+          if #nests>0 and o.most>0 and loaded==0 then o.bare=true end o.most=math.max(o.most,up) end \
+        if j and j.stage=='siege_fire' and j.stand then local new=true \
+          for _,p in ipairs(o.stands) do if mod('util').distance(p,j.stand)<6 then new=false end end \
+          if new then o.stands[#o.stands+1]=j.stand \
+            if not o.first then local near=1e9 for _,n in ipairs(nests) do near=math.min(near,mod('util').distance(n.position,j.stand)) end o.first=near end end \
+          if not j.siege.closing then o.off=math.max(o.off,mod('util').distance(e.position,j.stand)) end end \
+        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,nests=#nests,up=up,health=e.health}})"
+    );
+    let begin = std::time::Instant::now();
+    let mut got = json!(null);
+    while begin.elapsed().as_secs() < 180 {
+        feed.poll().await?;
+        got = serde_json::from_str(modl(server, &look).await?.trim()).map_err(|e| e.to_string())?;
+        if feed.count("job_done") > done || feed.count("job_failed") > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let took = num(server, "rcon.print(game.tick)").await? - tick;
+    println!(
+        "{case}: ticks {took} {got} {:?}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"]["result"].clone())
+    );
+    check!(
+        case,
+        got["nests"] == 0 && got["up"] == 0,
+        "the nests fall and its turrets come back: {got}"
+    );
+    check!(
+        case,
+        got["stands"].as_i64() >= Some(2) && got["bare"] == false,
+        "it moves up with its turrets still standing behind: {got}"
+    );
+    Ok(())
 }
 
 /// Two nests here and one 14 tiles past them, against a gun of 70: it stands at the gun's reach, leaps on for what that

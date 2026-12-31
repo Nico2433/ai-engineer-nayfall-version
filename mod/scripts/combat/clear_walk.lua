@@ -251,6 +251,10 @@ end
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
 -- when there is no way round.
+-- Whether it has a way out of where it stands: then a doubt of being shut in (`job.shut`) is none, and nothing is taken back for it.
+local function unshut(rec, job)
+  if job.shut and walkable.flood(walkable.survey(rec.entity)).out then job.shut = nil end
+end
 local function walk(rec, job, to, check, dashing, radius, loose)
   -- (A siege's straight step (clear_siege) can end shut in between its own turrets: before it walks anywhere else it takes back
   -- those in its hands' reach. While the siege fires those hold the waves off: only when there is no way out of where it
@@ -446,4 +450,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
