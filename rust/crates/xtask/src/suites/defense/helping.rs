@@ -246,6 +246,9 @@ async fn helping(server: &Server) -> R<()> {
         spat["rockets"] == before["rockets"],
         "a spitter that can bite comes first: {before} then {spat}"
     );
+    // (What bites it also sends it off to keep its distance: the spitter gone, it comes back to following first.)
+    modl(server, "for _,u in pairs(game.surfaces[1].find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end rcon.print(1)").await?;
+    wait_ticks(server, 900).await?;
     // Few rockets left: they are its own, and it says so.
     modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
     modl(server, THEY_HIT).await?;
