@@ -272,35 +272,21 @@ async fn body(server: &Server) -> R<()> {
 
     // And its machines are fed from the maker's chest; with that empty and the maker built, it waits rather than making them.
     let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local at={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+4.5} local chest=s.find_entity('wooden-chest',at) or assert(s.create_entity{name='wooden-chest',position=at,force=f}) chest.get_inventory(defines.inventory.chest).clear() local was=maker.block maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} local held=rec.crafts rec.crafts=nil ";
-    let ask = "local a,why=mod('autopilot_acquire').get_items(rec,{},{{'electronic-circuit',5}},'inserter machines',{counted=user.counts_on}) why=why and mod('words.init').say(why) rcon.print(helpers.table_to_json({a=a and a.args and a.args.steps,why=why}))";
-    // (The first look through the base takes ticks, shared with what is being planned: over before the maker is made up.)
-    for _ in 0..40 {
-        let look = format!(
-            "{PRE}local src,why=mod('base_supply').find(rec,'electronic-circuit','normal',5,{{}}) rcon.print(helpers.table_to_json({{looking=src=='scanning' or why=='scanning'}}))"
-        );
-        if w.server.lua_json(&look).await?["looking"] != json!(true) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    let ask = "local a,why=mod('autopilot_acquire').get_items(rec,{},{{'electronic-circuit',5}},'inserter machines',{counted=user.counts_on}) why=why and mod('words.init').say(why) rcon.print(helpers.table_to_json({a=a and (a.args and a.args.steps or a),why=why}))";
     // (The made-up block is gone again in the same command: a tick would take it for a built one. And what its own building has
     // set aside by now is left out: with wood in the pack the answer was to wait for that.)
     let back = " maker.block=was rec.crafts=held";
-    let full = w
-        .server
-        .lua_json(&format!(
-            "{PRE}{feed}chest.insert{{name='electronic-circuit',count=9}} {ask}{back}"
-        ))
-        .await?;
+    let full = settled(
+        &w,
+        &format!("{PRE}{feed}chest.insert{{name='electronic-circuit',count=9}} {ask}{back}"),
+    )
+    .await?;
     check!(
         "imports/feed",
         full["a"][0]["action"] == "take" && full["a"][0]["item"] == "electronic-circuit",
         "{full}"
     );
-    let empty = w
-        .server
-        .lua_json(&format!("{PRE}{feed}{ask}{back}"))
-        .await?;
+    let empty = settled(&w, &format!("{PRE}{feed}{ask}{back}")).await?;
     check!(
         "imports/wait",
         empty["why"]
@@ -314,6 +300,20 @@ async fn body(server: &Server) -> R<()> {
     helper_yields(&w).await?;
     busy_pad(&w).await?;
     Ok(())
+}
+
+/// The answer once the base has been looked through: that takes ticks, shared with whatever else is being planned.
+async fn settled(w: &World<'_>, ask: &str) -> R<Value> {
+    let mut last = Value::Null;
+    for _ in 0..60 {
+        last = w.server.lua_json(ask).await?;
+        let why = last["why"].as_str().unwrap_or("");
+        if !why.contains("looking through the base") && !why.contains("seeing what can be had") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(last)
 }
 
 /// Every goal of every engineer forgotten, the pad holding `plates`, engineer 0 carrying only what's in `held`.
