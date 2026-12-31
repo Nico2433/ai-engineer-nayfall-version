@@ -29,7 +29,6 @@ local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
 local parts = require("scripts.knowledge.parts")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable, ghost_foot = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable, jobs_ghost_rules.ghost_foot
-local makings = jobs_ghost_rules.makings
 local STOOD_WAIT = 10 * 60 -- somebody else standing on a ghost is waited for this long
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
@@ -210,7 +209,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     need[item] = left > 0 and left or nil
   end
   local function had()
-    local stock = makings(rec, by)
+    local stock = jobs_ghost_rules.makings(rec, by)
     return function(name, used)
       if not parts[name] then return stock(name, used) end
       if not used then return 0 end
@@ -651,7 +650,7 @@ local kind_ghosts = {
       end
       if job.cant[key] then return nil end
       if M.saving_plates and M.saving_plates(rec) then
-        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, makings(rec, by, g.item))) do
+        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, jobs_ghost_rules.makings(rec, by, g.item))) do
           if o.plate then
             job.retry_at = game.tick + GHOST_RETRY
             job.waiting_since = job.waiting_since or game.tick
@@ -662,7 +661,7 @@ local kind_ghosts = {
       end
       job.tries[key] = (job.tries[key] or 0) + 1
       if job.tries[key] > GHOST_TRIES then
-        local raw, short = raw_for(e, g.item, want - have, makings(rec, by, g.item)), {}
+        local raw, short = raw_for(e, g.item, want - have, jobs_ghost_rules.makings(rec, by, g.item)), {}
         for _, name in ipairs(sorted.keys(raw)) do short[#short + 1] = math.ceil(raw[name]) .. " more " .. name end
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil

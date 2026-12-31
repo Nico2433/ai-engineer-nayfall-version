@@ -116,7 +116,7 @@
 1 where-from job/craft_gather: stays, because it asks supply, by the row of who asked
 5 where-from job/jobs_making: stays, because it counts what its own round of the machines and chests brings (neither leaves anything back), looks whether more is on its way, and asks before_drills for the rest
 1 where-from job/jobs_supply: stays, because the errand's next trip is asked of base_supply.find, supply's own choice over the force's production alone; the errand is the walk and the hand
-4 where-from job/kind_ghosts: stays, because it asks supply, row build, and before_drills
+5 where-from job/kind_ghosts: stays, because it asks supply, row build, and before_drills
 1 where-from job/kind_steps: stays, because a list whose take came short asks supply again, by the row it was planned with
 1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
@@ -171,7 +171,7 @@
 3 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
 1 raw-count auto/autopilot_upkeep: stays, because it only picks the fuel to ask for first, the index added while unread; when no trip brings it the world's own is next
 1 raw-count auto/replace: stays, because it is to_hand's count, with the index added while the base is unread
-5 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
+7 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
 3 raw-count job/jobs_making: stays, because obtain has waited for the look before it counts
 2 raw-count job/kind_ghosts: stays, because it is to_hand's count, asked once the look is over
 1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
