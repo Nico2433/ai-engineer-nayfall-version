@@ -393,10 +393,40 @@ async fn helpevade(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A gun that reaches past what it looks round for: nothing that near, nothing to leave for.
+async fn helpfar(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helpfar", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface mod('jobs').cancel(r) r.job=nil \
+      for _,u in pairs(s.find_entities_filtered{type={'turret','unit-spawner'},force='enemy'}) do u.destroy() end f.teleport({-10,80}) e.remove_item{name='submachine-gun',count=1} \
+      e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() e.clear_items_inside() \
+      e.insert{name='heavy-armor'} e.insert{name='rocket-launcher'} e.insert{name='rocket',count=40} \
+      local u=s.create_entity{name='behemoth-biter',position={e.position.x+34,e.position.y},force='enemy'} u.disabled_by_script=true rcon.print(1)").await?;
+    let mut jobs = Vec::new();
+    for _ in 0..12 {
+        wait_ticks(server, 10).await?;
+        jobs.push(job_of_first(server).await?);
+    }
+    let left = modl(
+        server,
+        "rcon.print(storage.engineers[0].entity.get_item_count('rocket'))",
+    )
+    .await?;
+    check!(
+        "defense/helpfar",
+        jobs.iter().all(|j| j == "none") && left.trim() != "40",
+        "it shoots from where it stands: {jobs:?}, rockets {left}"
+    );
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpevade") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpevade)
+            .await?;
+    }
+    if wanted("helpfar") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpfar)
             .await?;
     }
     if wanted("struck") {

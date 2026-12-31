@@ -435,7 +435,8 @@ function M.engaged(rec, target)
   if game.tick < (d.calm_until or 0) then return end
   if not enemies.moves(target.type) then return end
   local hostile = hostile_near(e, 32)
-  if struck.helping(rec) and #counted(rec, attackers(e, hostile)) == 0 then return end
+  -- (Its gun may reach farther than it looks round: nothing near that would attack it, nothing to leave for.)
+  if #counted(rec, attackers(e, hostile)) == 0 then return end
   local now = stance(rec, hostile)
   if now == "standing" then return end
   rec.defense = d
