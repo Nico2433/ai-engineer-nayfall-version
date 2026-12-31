@@ -1,7 +1,6 @@
 # Sentences still returned, read or taken either way (check/reasons.rs), a file a line: <times> <what> <file under mod/scripts>: <why>.
 # It may only shrink: `cargo xtask reasons --write` lowers the numbers; a new line is written by hand. `either` ends at 0.
 # A why that begins "stays, because" is closed: it is counted by form, and says why it is no work to do.
-1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
 1 said auto/autopilot_core: stays, because what a set-aside job says, only told
 2 said combat/clear_walk: held by another lane
 1 said job/blueprint_place: stays, because reply field (a short row of the answer), read by nobody
