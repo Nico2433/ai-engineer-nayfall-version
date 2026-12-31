@@ -16,6 +16,7 @@ local defense = require("scripts.combat.defense")
 local H = defense.h
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
+local fight_turret = require("scripts.combat.fight_turret")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
 local gunproto = require("scripts.core.gun_proto")
@@ -204,7 +205,7 @@ function stages.guard(rec, job)
     end
   end
   if game.tick - job.quiet_since < CALM and game.tick - job.guard_since < 3 * CALM then return end
-  for _, t in ipairs(job.guard_turrets or {}) do if t.valid then e.mine_entity(t) end end
+  fight_turret.take_up(rec, job.guard_turrets or {})
   job.guard_turrets = nil
   next_stage(job, "pick")
 end
