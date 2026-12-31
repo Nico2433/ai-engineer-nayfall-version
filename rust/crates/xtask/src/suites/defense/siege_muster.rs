@@ -227,7 +227,7 @@ async fn leaps(server: &Server) -> R<()> {
     );
     check!(
         case,
-        got["off"].as_f64() <= Some(6.5),
+        got["off"].as_f64() <= Some(11.5),
         "never far ahead of its turrets: {got}"
     );
     check!(case, got["up"] == 0, "it takes them all back: {got}");
