@@ -257,6 +257,7 @@ return {
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
   -- Why a support turret that is had stays behind a siege (`item`: the turret).
+  support_unread = function(r) return "the " .. r.item .. " is left out: I have too few rounds for it in my pack, and the base still isn't read for them" end,
   support_no_ground = function(r) return "the " .. r.item .. " is left out: I found no ground it could shoot the nest from in safety" end,
   support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
   support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than it saves" end,

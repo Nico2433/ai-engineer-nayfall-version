@@ -151,6 +151,10 @@ function stages.pick(rec, job)
     end
     return finish(rec, job, why)
   end
+  if plan.method == "siege" and plan.support_unread == true then
+    job.look_at = game.tick + LOOK_EVERY
+    return
+  end
   if plan.method == "siege" then load_up(rec, group, plan) end
   -- (Still in the seat of the last group's vehicle: another way of taking this one gets out first.)
   local seat = rec.entity.vehicle
@@ -169,9 +173,11 @@ function stages.pick(rec, job)
   elseif plan.method == "vehicle" then next_stage(job, "drive")
   elseif plan.method == "on foot" then next_stage(job, "advance")
   elseif plan.method == "siege" then
-    if plan.support_note and not job.support_told then
+    local note = plan.support_note
+      or type(plan.support_unread) == "string" and words.say({code = "support_unread", item = plan.support_unread}) or nil
+    if note and not job.support_told then
       job.support_told = true
-      util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = plan.support_note})
+      util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = note})
     end
     if plan.support and plan.support.fetch then
       job.support_fetched, job.fetching = true, plan.support.fetch
