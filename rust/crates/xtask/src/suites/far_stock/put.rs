@@ -4,7 +4,8 @@ use super::scenes::{Scene, run};
 use crate::R;
 use crate::server::Server;
 
-// (Four belts it plans itself, once the chest holds `$n` of them: a goal's build takes them by the same row.)
+// (Four belts it plans itself, once the chest holds `$n` of them: a goal's build takes them by the same row. Counted where they are
+// planned: the suite's earlier cases leave belts elsewhere.)
 macro_rules! belts_built {
     ($n:literal) => {
         concat!(
@@ -25,7 +26,7 @@ const SCENES: &[Scene] = &[
         meanwhile: belts_built!("440"),
         want: &[
             "T.started==true",
-            "s.count_entities_filtered{name='transport-belt'}==4",
+            "s.count_entities_filtered{name='transport-belt',position={14,10},radius=8}==4",
         ],
     },
     Scene {
@@ -69,7 +70,7 @@ const SCENES: &[Scene] = &[
         want: &[
             "T.started==true",
             "at(6.5,0.5,'transport-belt')==40",
-            "s.count_entities_filtered{name='transport-belt'}==0",
+            "s.count_entities_filtered{name='transport-belt',position={14,10},radius=8}==0",
         ],
     },
     // (Ringed by another force's walls and one chest of its own: it takes that one down, gets out and puts it back, a new chest.)
