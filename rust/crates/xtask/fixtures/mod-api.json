@@ -5479,6 +5479,7 @@
   },
   "travel_ride": {
     "init": "function",
+    "landing_danger": "function",
     "start": "function",
     "sweep": "function",
     "tick": "function"

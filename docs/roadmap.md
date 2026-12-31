@@ -66,7 +66,7 @@ In the fights:
 
 ### The stall when a goal is asked for
 
-On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 ms for the first order after loading and 480 ms again, nearly all in `goals_search.root`. Gears took 101 ms, concrete 118. With the owner's mods in a new world an `electronic-circuit` plan took 247 ms in one tick (2026-12-27). Either spread the search over ticks and answer when it is done (the answer's wording is the owner's to settle), or first measure `goals_search`'s own functions.
+On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 ms for the first order after loading and 480 ms again, nearly all in `goals_search.root`: the map searches for sources (`sources.present`, 175 ms the first time), the shortfall check (`goals.supply_short`, 170), choosing recipe machines (`plan.recipe_machine`, 105, half of it the pipe nets), and over half of a later order in the search's own local functions, which the profile couldn't see. Gears took 101 ms, concrete 118. With the owner's mods in a new world an `electronic-circuit` plan took 247 ms in one tick (2026-12-27). Either spread the search over ticks and answer when it is done (the answer's wording is the owner's to settle), or first measure `goals_search`'s own functions.
 
 ### Then
 
@@ -281,7 +281,6 @@ Places where the app and another part decide the same thing ([the rule](decision
 
 - **A burner's level** is worked out three times a round (2 to 5 ms, `auto/autopilot_upkeep.lua`).
 - **`observe`: items waiting in machines' outputs.** `waiting_output` reads every furnace and assembler within 256 tiles each call: 17 ms of about 100 on a base with 719 of them in reach. The base's index holds those outputs, but up to a minute old, so it can't give the same answer; `craft` and `tools_action` read the same way.
-- **Planning a goal on a big modded base** (live-2318, `goal add`, one tick, measured 31-12 on 7ab5787b5). A science pack is the dear one: about 1.1 s for the first order after loading (the base not read yet), 0.3 to 0.7 s after; gears and concrete about 0.1 s. Nearly all of it is the planner's search (`goals_search.root`). Seen inside it, first order: the map searches for sources (`sources.present`, 175 ms), the shortfall check (`goals.supply_short`, 170 ms), choosing recipe machines (`plan.recipe_machine`, 105 ms, about half the pipe nets); over half of a later order is the search's own local functions, which the profile couldn't see.
 
 ### Left by the 0.3.0 reviews
 
