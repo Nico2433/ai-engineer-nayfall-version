@@ -493,6 +493,8 @@ function M.engineer_hit(character, event)
     local e = rec.entity
     if e and e.valid and e == character then
       engineer.struck(rec, event.cause)
+      -- (Only on its way out of burning ground, below: a hit is a fight of its own.)
+      if rec.job and rec.job.out then jobs.abandon(rec) end
       local d = rec.defense or {}
       rec.defense = d
       M.kit_comes_on(d)
@@ -541,6 +543,34 @@ function M.engineer_hit(character, event)
       end
     end
   end
+end
+-- It was hurt by what is no attack (events_combat's damage handler): standing in burning ground - acid a dead worm left, a fire of
+-- its own side - it steps out, and what it was doing goes on. Nothing is told. (Walking, it is left to its walk, which takes it
+-- across: turned aside there, the walk would head back in.)
+function M.burnt(character)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    if e and e.valid and e == character then
+      if e.walking_state.walking or not jobs.may_break(rec, "hit") or burning(hazards(e), e.position, 1.6) == 0 then return end
+      jobs.over(rec, "evade", {kind = "evade", defense = "evade", out = true, started = game.tick, describe = "getting out of burning ground"})
+    end
+  end
+end
+-- That step out: true once it is out and nothing sticks to it.
+local function step_out(rec, job)
+  local e, now = rec.entity, game.tick
+  local fires = hazards(e)
+  if burning(fires, e.position, 1.6) == 0 and not (e.stickers and e.stickers[1]) then return true end
+  -- (One way, held: asked afresh at every look, a thin spot with thick acid all round had it turning back to it, never out.
+  -- Again only when that way gets it nowhere.)
+  if not job.asked or now - job.asked >= 30 then
+    if not (job.move and util.distance(e.position, job.was) >= 0.5) then
+      job.move = step_toward(e, 1, 0, fires)
+    end
+    job.asked, job.was = now, util.pos(e.position)
+  end
+  motion.step(rec, job.move)
 end
 -- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
 -- from them, and what was being done goes on after. Halting would leave it standing where it turned.
@@ -615,6 +645,7 @@ jobs.kinds.evade = {
   finished = function(rec, job) jobs.go_on(rec, job.aside) return true end,
   tick = function(rec, job)
     local e = rec.entity
+    if job.out then return step_out(rec, job) end
     -- In a vehicle: off, away from whatever is hitting it (the driver's fire is engineer.defend's).
     local v = e.vehicle
     if v and v.valid and M.combat_drive then
