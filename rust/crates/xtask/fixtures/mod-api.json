@@ -1571,6 +1571,7 @@
     "atomic_own_inside": "function",
     "atomic_too_slow": "function",
     "atomic_unfired": "function",
+    "blast_held": "function",
     "blast_on_yours": "function",
     "blast_wider": "function",
     "capsule_no": "function",
@@ -5069,7 +5070,8 @@
     "reaches_from": "function",
     "select": "function",
     "slots": "function",
-    "struck": "function"
+    "struck": "function",
+    "waited": "function"
   },
   "shut_in": {
     "crowd": "function",
@@ -5340,6 +5342,7 @@
     "bite": "function",
     "blast": "function",
     "bomb": "function",
+    "can_bite": "function",
     "capsule": "function",
     "category": "function",
     "cloud": "function",
@@ -5376,6 +5379,9 @@
     "unit_dps": "function",
     "value_vs": "function",
     "worn": "function"
+  },
+  "threat_first": {
+    "<module>": "function"
   },
   "tips": {
     "for_surface": "function",
