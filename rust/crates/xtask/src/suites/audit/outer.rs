@@ -269,6 +269,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(reversed[1] == 0 and reversed[2] == 'none' and reset == 0, 'reversed ' .. serpent.line(reversed) .. ', reset ' .. reset)"#,
     )
     .await?;
+    // A building another mod destroyed in the event before ours: nothing of ours fails on it.
+    case(
+        server,
+        "gone_builder",
+        r#"local U, faults = mod('util'), {}
+        local chest = put('wooden-chest', -45.5, 45.5) chest.destroy()
+        local was = U.log_fault
+        U.log_fault = function(said, err) faults[#faults + 1] = said .. ': ' .. tostring(err) return false end
+        script.get_event_handler(defines.events.on_robot_built_entity)({entity = chest, tick = game.tick, name = defines.events.on_robot_built_entity})
+        U.log_fault = was
+        assert(#faults == 0, table.concat(faults, '; '))"#,
+    )
+    .await?;
     if wanted("danger_words") {
         danger_words(server).await?;
     }
