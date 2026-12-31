@@ -432,6 +432,7 @@ end
 local OVER_WAIT, FIT = 90 * 60, 0.7
 -- (Units only: a nest or worm left standing by its turrets would hold them for good.)
 local function fit_to_fetch(e) return e.health >= e.max_health * FIT and not how_near.at(e, "turret", enemies.ROAMING_TYPES) end
+local TAKE_UP_WAIT = 600
 function stages.recover(rec, job)
   job.walked_off = nil
   -- (Going back for the turrets of a job that is over: only while it is calm, and there is nothing to flee to from a job that ended.)
@@ -456,6 +457,12 @@ function stages.recover(rec, job)
   local there, why = walk(rec, job, job.stand, true, true, 4, true)
   if why then return finish(rec, job, why) end
   if not there then return end
+  -- (A siege whose nest is dead: a wave on its way is let come to the turrets while they stand, loaded, for TAKE_UP_WAIT at most - counted from when it first came for them, once for all of them, however many goes that takes.)
+  if job.plan.method == "siege" and not job.over and not job.after_recover and job.turrets[1] then
+    local e = rec.entity
+    job.packing = job.packing or game.tick
+    if game.tick - job.packing < TAKE_UP_WAIT and how_near.foe(e.surface, e.force, e.position, "take_up", enemies.ROAMING_TYPES, true) then return end
+  end
   if at then
     if clear_walk.fetch_stand(rec, job, stands[at]) then table.remove(stands, at) end
     job.current = nil
@@ -466,6 +473,7 @@ function stages.recover(rec, job)
   clear_walk.tally(job)
   clear_walk.pick_up(rec, job)
   standing(job) -- (the ones picked up are gone from the list)
+  if not job.turrets[1] then job.packing = nil end
   job.lost = job.placed - job.recovered - #job.turrets
   if (job.stalled or 0) >= 2 then return finish(rec, job, "the turrets stopped making headway with " .. plan.ammo) end
   if job.after_recover then
