@@ -255,7 +255,7 @@ do
     for _, k in ipairs(work.keep) do route_keep[#route_keep + 1] = k end
     local to = site.entries[l.ore]
     try.used[to.x .. "," .. to.y] = nil
-    local route, why = belt_route(e, l.field.out, l.field.out_dir, to, site.entry_dir, route_keep, try.used, work.ug, work.removable)
+    local route, why = belt_route(e, l.field.out, l.field.out_dir, to, site.entry_dir, route_keep, try.used, true, work.removable)
     if not route then
       next_try(work, "no belt from the " .. l.ore .. " field to the smelting area (" .. tostring(why and words.say(why)) .. ")")
       return
@@ -391,7 +391,6 @@ do
     local nest = rec.pollution and rec.pollution.nearest
     work.lines, work.center, work.keep, work.nest = lines, center, keep, nest and {x = nest.x, y = nest.y}
     work.reserved, work.taken, work.sites, work.site_count = {}, {}, {}, 0
-    work.ug = unlocked(e.force, {"underground-belt"})
     -- What can be moved out of their way: the iron and copper drill/furnace pairs (burner and electric; the
     -- ore lines replace them, and they aren't rebuilt once lines are planned), the coal loops once the coal
     -- belt runs, and the engineer's poles (a bypass pole goes in first, clear_way). Not the stone drill,
@@ -513,7 +512,7 @@ function P.rest(rec, why)
   s.lines_failures = 6
   if not (s.ore_plan and (s.ore_plan.done or any_stands(rec.entity, s.ore_plan))) then
     s.ore_plan, s.skipped.ore_lines, s.lines_why = nil, true, why
-    s.lines_retry_at, s.lines_tried_ug = s.lines_rest, true
+    s.lines_retry_at = s.lines_rest
     plan_changed(rec)
   end
   tell(rec, "I stop building the ore lines for half an hour, then try again: " .. tostring(why))
@@ -533,12 +532,8 @@ local function ore_lines(rec, w, limited)
   if not unlocked(e.force, {EDRILL, BELT, INSERTER, LONG, POLE, FURNACE, CHEST, "splitter", "underground-belt"}) then return nil end
   local plan = s.ore_plan
   if not plan then
-    -- A layout that didn't fit is tried again every few minutes (the base changes, underground belts get
-    -- researched), sooner once they are.
-    if s.skipped.ore_lines then
-      local ug = unlocked(e.force, {"underground-belt"})
-      if game.tick < (s.lines_retry_at or 0) and not (ug and not s.lines_tried_ug) then return nil end
-    end
+    -- A layout that didn't fit is tried again every few minutes (the base changes).
+    if s.skipped.ore_lines and game.tick < (s.lines_retry_at or 0) then return nil end
     if limited then return nil end
     local load = power_load(e, locate.home(rec))
     if not load or load > MAX_LOAD then return nil, {code = "lines_no_spare_power"} end
@@ -571,7 +566,6 @@ local function ore_lines(rec, w, limited)
       end
       s.skipped.ore_lines, s.lines_why = true, why
       s.lines_retry_at = game.tick + util.RETRY_TICKS
-      s.lines_tried_ug = unlocked(e.force, {"underground-belt"})
       s.lines_failures = (s.lines_failures or 0) + 1
       return nil
     end
