@@ -194,7 +194,7 @@ pub(super) async fn mixed(server: &Server) -> R<()> {
     for _ in 0..200 {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         let st = modl(server, &format!(
-            "{H}local s=game.surfaces[1] local j=storage.engineers[0].job if not j then rcon.print('done') return end local at=j.at or {{x=50,y=0}} \
+            "{H}local s=game.surfaces[1] local j=storage.engineers[0].job if not j then rcon.print('done') return end local at=j.at or j.siege and j.siege.next and j.siege.next.at or {{x=50,y=0}} \
                  local n,bad=0,0 for _,t in ipairs(j.turrets or {{}}) do if t.valid then n=n+1 if H.burning(H.hazards_at(s,t.position,6),t.position,0.5)>0 then bad=bad+1 end end end \
                  if n==0 then for _,dx in ipairs({{0}}) do for _,dy in ipairs({{0}}) do s.create_entity{{name='{cloud}',position={{at.x+dx,at.y+dy}}}} end end end rcon.print(n..' '..bad)"
             ))
@@ -663,8 +663,9 @@ pub(super) async fn rocket_walled(server: &Server) -> R<()> {
 // The siege's stand as reached can be farther than the gun reaches (ground() moves it off an obstacle, the walk stops short): the stand
 // planned is pushed out that far, every time it is planned. `blind`: walls all round it once it is there, so it can't go nearer.
 const SHORT: &str = r#"local K = mod('jobs').kinds.clear SIEGE_TICK = SIEGE_TICK or K.tick K.tick = function(rec, job) local r = SIEGE_TICK(rec, job)
- if job.stage == 'siege_approach' and job.pushed ~= job.stand then local f = job.siege.first local dx, dy = job.stand.x - f.x, job.stand.y - f.y
-  local k = (job.plan.range + 1.5) / math.sqrt(dx * dx + dy * dy) job.stand = {x = f.x + dx * k, y = f.y + dy * k} job.pushed, job.current = job.stand, nil end
+ local to = job.stage == 'siege_approach' and job.siege.next
+ if to and job.pushed ~= to.stand then local f = job.siege.first local dx, dy = to.stand.x - f.x, to.stand.y - f.y
+  local k = (job.plan.range + 1.5) / math.sqrt(dx * dx + dy * dy) to.stand = {x = f.x + dx * k, y = f.y + dy * k} job.pushed, job.current = to.stand, nil end
  if @BLIND@ and job.stage == 'siege_fire' and not job.walled then job.walled = true local e = rec.entity
   for x = -3, 3 do for y = -3, 3 do if math.max(math.abs(x), math.abs(y)) >= 1 then e.surface.create_entity{name = 'stone-wall', position = {math.floor(e.position.x) + x + 0.5, math.floor(e.position.y) + y + 0.5}, force = e.force} end end end end
  return r end rcon.print(1)"#;

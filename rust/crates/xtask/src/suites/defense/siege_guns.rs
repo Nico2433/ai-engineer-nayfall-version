@@ -647,8 +647,8 @@ pub(super) async fn siege_under(server: &Server) -> R<()> {
         local function off(p) return math.sqrt((e.position.x-p.x)^2+(e.position.y-p.y)^2) end \
         if storage.safe then if j and j.stage~='over' then rcon.print('') return end storage.short=off(storage.safe) \
         rcon.print(storage.shot..', it stops '..math.floor(storage.short)..' short of safety') return end \
-        if j and j.stage=='siege_approach' and not storage.moved then storage.moved=true local x,y=math.floor(j.stand.x),math.floor(j.stand.y) \
-        e.teleport({x+0.6,y+0.7}) j.stand={x=x+0.6,y=y+0.7} j.at={x=x+0.6,y=y+0.7} end \
+        if j and j.stage=='siege_approach' and not storage.moved then storage.moved=true local x,y=math.floor(j.siege.next.stand.x),math.floor(j.siege.next.stand.y) \
+        e.teleport({x+0.6,y+0.7}) j.siege.next.stand={x=x+0.6,y=y+0.7} j.siege.next.at={x=x+0.6,y=y+0.7} end \
         if not (j and j.stage=='siege_fire') then rcon.print('') return end \
         storage.over=s.count_entities_filtered{type='ammo-turret',area=e.bounding_box} storage.last=j.group[1] storage.safe=j.safe \
         storage.shot=#j.turrets..' turrets, '..storage.over..' of them on the body' \

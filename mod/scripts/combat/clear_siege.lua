@@ -117,7 +117,9 @@ function stages.siege_prepare(rec, job)
   s.anchor = not job.siege.anchors[pos.first.unit_number] and pos.first.unit_number or nil
   job.siege.anchors[pos.first.unit_number] = true
   job.siege.at, job.siege.first = pos.at, {x = pos.first.position.x, y = pos.first.position.y}
-  job.stand, job.safe, job.first, job.at = ground(e, pos.stand), ground(e, pos.safe), job.siege.first, pos.at
+  -- (Where it is going: `job.stand` and `job.at` are where its turrets are, written as they go up.)
+  s.next = {stand = ground(e, pos.stand), at = pos.at, kind = "first"}
+  job.safe, job.first = ground(e, pos.safe), job.siege.first
   job.siege.far = e.surface.find_non_colliding_position("character", pos.safe, 12, 0.5) and true
   next_stage(job, "siege_muster")
 end
@@ -167,6 +169,26 @@ local function fortify_siege(rec, job)
     name_support(job, e)
   end
   job.siege.placed = true
+  return true
+end
+-- Where it is on its way to; with none said, to where its turrets stood (laid again, or a siege saved by a version before).
+local function going(job) return job.siege.next or {stand = job.stand, at = job.at, kind = "first"} end
+-- The one place a stand is put up: written, the turrets put down, their rounds counted, and on to firing from there. `to`:
+-- {stand, at, kind}; `kind` "here" is short of the stand it was going to. nil: nothing went down, and all is as it was.
+local function stand_up(rec, job, to)
+  local s = job.siege
+  local stand, at, early = job.stand, job.at, s.early
+  job.stand, job.at = to.stand, to.at
+  if to.kind == "here" then s.early = true end
+  if not fortify_siege(rec, job) then
+    job.stand, job.at, s.early = stand, at, early
+    return nil
+  end
+  s.next, s.target, s.seen, s.out = nil, nil, nil, nil
+  job.since, job.progress = game.tick, game.tick
+  clear_walk.settle(rec, job) -- (the gun's magazines are counted into `ammo_used` from here: what a move before fired)
+  job.rounds = clear_walk.stock(rec, job)
+  next_stage(job, "siege_fire")
   return true
 end
 local function movers(e, range)
@@ -230,13 +252,10 @@ local function on_the_way(rec, job)
     return true
   end
   s.stepping = nil
-  local stand, at = job.stand, job.at
+  local short = util.distance(e.position, going(job).stand)
   engineer.halt(rec)
   job.current, job.detour = nil, nil
-  job.stand, job.at = {x = e.position.x, y = e.position.y}, geometry.toward(e.position, s.first, 2)
-  s.early = true
-  if not fortify_siege(rec, job) then
-    job.stand, job.at, s.early = stand, at, nil
+  if not stand_up(rec, job, {stand = {x = e.position.x, y = e.position.y}, at = geometry.toward(e.position, s.first, 2), kind = "here"}) then
     if job.taken then return true, finish(rec, job, clear_walk.TAKEN) end
     s.no_ground = true -- (it walks on, and the alarm may call it off)
     return false
@@ -246,13 +265,8 @@ local function on_the_way(rec, job)
   if not s.told_early then
     s.told_early = true
     util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear",
-      result = words.say({code = "siege_early", tiles = math.floor(util.distance(e.position, stand))})})
+      result = words.say({code = "siege_early", tiles = math.floor(short)})})
   end
-  job.since, job.progress = game.tick, game.tick
-  s.target, s.seen, s.out = nil, nil, nil
-  clear_walk.settle(rec, job)
-  job.rounds = clear_walk.stock(rec, job)
-  next_stage(job, "siege_fire")
   return true
 end
 -- Whether somebody coming is answered by `on_the_way`, so roamer_alarm isn't asked: on the way to the stand, with turrets
@@ -277,21 +291,18 @@ function stages.siege_approach(rec, job)
   if hurt(rec, job) then return end
   local up, ended = on_the_way(rec, job)
   if up then return ended end
-  local there, ended = to_spot(rec, job, job.stand)
+  local to = going(job)
+  local there, ended = to_spot(rec, job, to.stand)
   if not there then return ended end
   job.siege.tries, job.siege.nearest = nil, nil
-  if not fortify_siege(rec, job) then
+  if not stand_up(rec, job, to) then
     if job.taken then return finish(rec, job, clear_walk.TAKEN) end
     -- (The next spot round the nest; siege_prepare gives up when none is left.)
     job.siege.bad = job.siege.bad or {}
-    job.siege.bad[#job.siege.bad + 1] = job.at
+    job.siege.bad[#job.siege.bad + 1] = to.at
     return next_stage(job, "siege_prepare")
   end
-  job.since, job.progress = game.tick, game.tick
-  job.siege.target, job.siege.early = nil, nil
-  clear_walk.settle(rec, job) -- (the gun's magazines are counted into `ammo_used` from here: what a move before fired)
-  job.rounds = clear_walk.stock(rec, job)
-  next_stage(job, "siege_fire")
+  job.siege.early = nil
 end
 local function siege_end(rec, job)
   turret_filter.off(job)
