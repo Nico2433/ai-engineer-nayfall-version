@@ -262,6 +262,8 @@ local MUCH = 0.75
 -- And so many units at once it doesn't go among, whatever the count says, which is the kindest there is: played, half of those let go among ten
 -- and more died in the middle of a game, and nearly all late in one.
 local CROWD = 10
+-- Whether what comes on a way is more than the mod's own work goes by: `v`, the way's figures.
+local function past_work(v) return (v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool end
 
 -- The warning of an order that goes by a risky way. From three quarters of what it can take, it says it may well die there, and
 -- what would help: nothing asks and nothing is refused.
@@ -655,7 +657,7 @@ function M.turns(e, to, who, back, own, path, first, on)
       if first then return nil, {code = "not_gone_death", because = M.sight(v), stays = stays(v)} end
       return nil, {code = "turned_death", because = M.sight(v), stays = stays(v)}
     end
-    if first and who == "work" and level ~= "safe" and ((v.nests or 0) > 0 or (v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool) then
+    if first and who == "work" and level ~= "safe" and ((v.nests or 0) > 0 or past_work(v)) then
       return nil, {code = "not_gone", because = M.sight(v), stays = stays(v)}
     end
     return nil
@@ -708,6 +710,20 @@ function M.rested(rec, to, may)
   end
   if may == true then rec.rests[k] = nil return true end
   return game.tick >= x.till or may.go and not may.code
+end
+
+-- Whether what roams still holds the way to `to`, where work was refused or turned back before: asked before an errand sets out
+-- again, so a no costs a look and no walk. What stands is left to the walk, which goes round it and judges the path it takes;
+-- and past the rest given (M.rest) it sets out whatever is seen. Changes nothing.
+function M.still_refused(rec, to)
+  local x = rec.rests and rec.rests[square(rec, to)]
+  if not x or game.tick >= x.till then return false end
+  local e, roaming = rec.entity, {}
+  for _, f in ipairs(about(e, to) or {}) do
+    if enemies.is_roaming(f.type) then roaming[#roaming + 1] = f end
+  end
+  local level, v = judged(e, to, false, roaming[1] and roaming)
+  return level == "death" or level ~= "safe" and past_work(v)
 end
 
 -- Adds to `bases` (ground nothing is sited on, enemies.base_near) that round each place work is kept from by what stands: no

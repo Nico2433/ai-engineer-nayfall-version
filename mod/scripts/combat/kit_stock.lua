@@ -593,8 +593,8 @@ local STAGES = {
   end,
 }
 -- A list of the kit's own had a step fail: the pass waits a while.
-function M.hold_off(rec)
-  if rec.defense then rec.defense.kit_next = game.tick + 3600 end
+function M.hold_off(rec, ticks)
+  if rec.defense then rec.defense.kit_next = game.tick + (ticks or 3600) end
 end
 
 -- Runs the next part of the pass under way. Dropped when the engineer got something else to do in between (the next pass starts over).

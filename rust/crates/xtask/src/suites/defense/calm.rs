@@ -140,6 +140,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("calmpack") {
         session.server(options(), pack_left).await?;
     }
+    if wanted("calmerrand") {
+        session.server(options(), way::errand_waits).await?;
+    }
     if wanted("calmdefence") {
         session.server(options(), way::defence_walks).await?;
     }
