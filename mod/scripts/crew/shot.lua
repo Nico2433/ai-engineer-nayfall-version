@@ -1,4 +1,4 @@
--- What it fires at and with which gun (`engineer.pick`); and the engineer's own gun holds fire when its shot
+-- What it fires at and with which gun (`engineer.choose`); and the engineer's own gun holds fire when its shot
 -- would reach own things (`engineer.shoot_guard`).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
@@ -238,39 +238,56 @@ function M.engage(rec)
   return rec.engage
 end
 ---------------------------------------------------------------------------
--- The gun and the target together: the gun in hand (M.select), then what that gun fires at. The priority target when the gun in
--- hand is the one picked for it and reaches it, else the nearest; nil with nothing to fire at, or with no shot it may take.
-function M.pick(rec)
+-- What is shot at, and with which gun: one row an asker (ROWS), asked by `M.choose`. It works out; `engineer.aim` alone pulls the
+-- trigger. (M.select puts the gun in hand as it chooses, and is refused there when a job asked this tick.)
+-- Who counts, `range` tiles round `from`: the hostile things of `types` it may fire at by itself (M.may_shoot).
+local function seen(rec, from, range, types)
+  local e, out = rec.entity, {}
+  for _, u in ipairs(enemies.near(e.surface, e.force, from, range, types)) do
+    if M.may_shoot(rec, u) then out[#out + 1] = u end
+  end
+  return out
+end
+-- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
+local function roaming(rec, from, range) return seen(rec, from, range, enemies.ROAMING_TYPES) end
+-- And while getting away, worms and what else shoots (nests and worms are left alone otherwise).
+local ESCAPING = {table.unpack(enemies.ROAMING_TYPES)}
+ESCAPING[#ESCAPING + 1] = "turret"
+for _, t in ipairs(enemies.ARMED_TYPES) do ESCAPING[#ESCAPING + 1] = t end
+local function escaping(rec, from, range) return seen(rec, from, range, ESCAPING) end
+-- The priority target when the gun in slot `index` is the one picked for it and reaches it, else the nearest of who counts.
+local function engaged(rec, row, index, range)
+  local e, eng = rec.entity, rec.engage
+  if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
+      and util.distance(e.position, eng.target.position) <= range then
+    return eng.target
+  end
+  return geometry.nearest(row.who(rec, e.position, range), e.position)
+end
+-- The best gun in hand first (M.select), then what that gun fires at; no target with nothing to fire at, or with no shot it may take.
+local function best(rec, row)
   M.select(rec)
   local e = rec.entity
   local index = e.selected_gun_index
   local gun = index and e.get_inventory(defines.inventory.character_guns)[index]
   local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
-  if not (gun and gun.valid_for_read and ammo and ammo.valid_for_read) then return nil end
+  if not (gun and gun.valid_for_read and ammo and ammo.valid_for_read) then return {} end
   local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
-  local target
-  local eng = rec.engage
-  if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
-      and util.distance(e.position, eng.target.position) <= range then
-    target = eng.target
-  else
-    -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
-    -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)
-    local types = {table.unpack(enemies.ROAMING_TYPES)}
-    if rec.job and rec.job.kind == "evade" then
-      types[#types + 1] = "turret"
-      for _, t in ipairs(enemies.ARMED_TYPES) do types[#types + 1] = t end
-    end
-    local near = {}
-    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, range, types)) do
-      if M.may_shoot(rec, u) then near[#near + 1] = u end
-    end
-    target = geometry.nearest(near, e.position)
-  end
+  local target = row.order(rec, row, index, range)
   -- (Area weapons stay quiet with its own buildings in their blast.)
-  if target and not M.clear_to_fire(rec, ammo.name, target.position) then return nil end
+  if target and not M.clear_to_fire(rec, ammo.name, target.position) then target = nil end
   -- (Rounds a siege counts on are its own: `reserved`.)
-  if target and F.reserved(rec) == ammo.name then return nil end
-  return target
+  if target and F.reserved(rec) == ammo.name then target = nil end
+  return {target = target, slot = index, range = range, held = rec.engage}
+end
+local ROWS = {
+  defence = {who = roaming, order = engaged, gun = best}, -- on foot, by itself
+  escape = {who = escaping, order = engaged, gun = best}, -- the same, in an escape
+}
+-- {target, slot, range, held} for `purpose` (a row of ROWS); `target` nil: nothing to fire at. `held`: what was chosen last
+-- (on foot `rec.engage`, which M.engage keeps).
+function M.choose(rec, purpose)
+  local row = ROWS[purpose]
+  return row.gun(rec, row)
 end
 return M

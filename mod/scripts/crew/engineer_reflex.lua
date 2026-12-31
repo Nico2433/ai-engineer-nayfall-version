@@ -7,7 +7,7 @@ local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
 local M = {}
-local F -- (the engineer facade: its hooks shoot_guard, wear_best, pick, use_capsules are read through it when called)
+local F -- (the engineer facade: its hooks shoot_guard, wear_best, choose, use_capsules are read through it when called)
 function M.init(facade) F = facade end
 
 -- A character without a player never shoots by itself: aim at the nearest biter within gun range.
@@ -124,8 +124,9 @@ function M.sight(rec)
   if M.locked(rec.job) or (e.vehicle and e.vehicle.valid) then return {} end
   -- (capsule.lua: grenades, poison, slowdown and combat robots thrown at what is near.)
   if F.use_capsules then F.use_capsules(rec) end
-  -- (Which gun is in hand and what it fires at are one pick, crew/shot's.)
-  return {target = F.pick(rec)}
+  -- (Which gun is in hand and what it fires at are one choice, crew/shot's.)
+  local purpose = rec.job and rec.job.kind == "evade" and "escape" or "defence"
+  return {target = F.choose(rec, purpose).target}
 end
 
 -- `seen`: what `sight` answered this tick, when somebody looked in between.
