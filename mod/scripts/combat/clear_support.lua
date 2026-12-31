@@ -6,6 +6,7 @@ local gunproto = require("scripts.core.gun_proto")
 local sorted = require("scripts.core.sorted")
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
+local words = require("scripts.words.init")
 local calm = require("scripts.knowledge.calm")
 local enemies = require("scripts.core.enemies")
 local motion = require("scripts.crew.motion")
@@ -187,7 +188,16 @@ function M.support(rec, ask)
         stays = stays or {code = "support_not_worth", item = item}
       end
     elseif ammo and held + stock > 0 then
-      stays = stays or {code = "support_no_ground", item = item}
+      -- (By leaps every stand is near the gun's full reach from what is left: a turret that reaches less than all of them
+      -- stands behind to no purpose. Had and left out for that, it is said: which gun, and both reaches.)
+      local range, short = arms.range_with(ap, ammo), ask.stands ~= nil
+      for _, stand in ipairs(ask.stands or {}) do short = short and util.distance(stand.at, stand.first) > range + 3 end
+      if short then
+        local why = {code = "support_short", item = item, range = math.floor(range), gun = ask.gun.name, reach = math.floor(ask.gun.range)}
+        stays, note = stays or why, note or words.say(why)
+      else
+        stays = stays or {code = "support_no_ground", item = item}
+      end
     elseif may_go and not note then
       -- (Both or neither: what of the two is there and what isn't, and one the base holds that it may not take.)
       if held + stock > 0 and not ammo then

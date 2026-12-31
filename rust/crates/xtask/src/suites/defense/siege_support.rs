@@ -23,7 +23,7 @@ async fn play(
          local c=mod('compat.loader') KEPT_KEEP_OUT=KEPT_KEEP_OUT or c.keep_out if {guard}>0 then c.keep_out=function() return {guard},{{'turret','unit-spawner'}} end else c.keep_out=KEPT_KEEP_OUT end \
          game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
-         for _,i in ipairs({{{{(storage.long or {guard}>0) and 'sniper-rifle' or 'carbine-rifle',1}},{{'sniper-magazine-1',storage.long and 600 or 150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',storage.long and 800 or 200}},{{'stone-wall',20}},{{'mortar-turret',1}},{{'mortar-bomb',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+         for _,i in ipairs({{{{(storage.deep or {guard}>0) and 'sniper-rifle' or 'carbine-rifle',1}},{{'sniper-magazine-1',storage.long and 600 or 150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',storage.long and 800 or 200}},{{'stone-wall',20}},{{'mortar-turret',1}},{{'mortar-bomb',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
          for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='{worm}',position=p,force='enemy'}} end \
          for _,p in ipairs({{{{112,-4}},{{116,6}},{{118,-14}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end \
          if {wall} then storage.wall=s.create_entity{{name='stone-wall',position={{116,-4}},force='player'}} end \
@@ -37,6 +37,7 @@ async fn play(
     server.lua("game.speed=2 rcon.print(1)").await?;
     let look = "local r=storage.engineers[0] local j=r.job local o=storage.sup \
         if j and j.plan and j.plan.support then o.planned=j.plan.support.item end \
+        if j and j.siege and j.siege.stands then o.stands=math.max(o.stands or 0,#j.siege.stands) end \
         if j and j.stage=='siege_fire' and o.at_first==nil then o.at_first=#(j.siege.support or {}) end \
         for _,t in ipairs(j and j.siege and j.siege.support or {}) do if t.valid then o.dealt=math.max(o.dealt,t.damage_dealt) \
           if j.stage=='siege_fire' and t.get_item_count('mortar-bomb')==0 then o.empty=o.empty+1 end \
@@ -85,13 +86,19 @@ async fn fetch(
     (cx, cy): (f64, f64),
     about: &str,
 ) -> R<Value> {
+    // (Under the keep-out only the longer gun reaches the nest at all.)
+    let gun = if meddle == NO_GROUND {
+        "sniper-rifle"
+    } else {
+        "carbine-rifle"
+    };
     let set = format!(
         "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={{kit_on=false}} r.memory=nil \
          for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
          for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
          game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
-         for _,i in ipairs({{{{'carbine-rifle',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+         for _,i in ipairs({{{{'{gun}',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
          local c=s.create_entity{{name='steel-chest',position={{{cx},{cy}}},force='player'}} c.insert{{name='mortar-turret',count=1}} if {bombs}>0 then c.insert{{name='mortar-bomb',count={bombs}}} end \
          mod('memory').designate(r,c,'storage') storage.chest=c \
          for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='medium-worm-turret',position=p,force='enemy'}} end \
@@ -260,10 +267,14 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         false,
     )
     .await?;
-    // A gun that leaps and a nest too deep for one stand: the plain mortar reaches nothing from the first, is carried, and goes
-    // up from a later one.
+    // A gun that leaps (no worm to keep out of) and a nest too deep for one stand: it goes up by leaps, the plain mortar with
+    // it, and fires from behind the front.
     modl(server, "storage.long=true game.forces.player.set_ammo_damage_modifier('rifle-bullet', -0.6) rcon.print(1)").await?;
-    let leaps = play(
+    let leaps = play(server, &mut feed, "biter-spawner", 0, false, false, false).await?;
+    // The same deep nest under a gun that stands farther off than the mortar reaches: none is planned, and it says why, once.
+    modl(server, "storage.deep=true rcon.print(1)").await?;
+    let before = feed.of("goal_note").len();
+    let deep = play(
         server,
         &mut feed,
         "medium-worm-turret",
@@ -273,6 +284,13 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         false,
     )
     .await?;
+    feed.poll().await?;
+    let told: Vec<String> = feed.of("goal_note")[before..]
+        .iter()
+        .filter_map(|e| e["data"]["result"].as_str().map(str::to_owned))
+        .filter(|w| w.contains("mortar-turret"))
+        .collect();
+    modl(server, "storage.deep=nil rcon.print(1)").await?;
     modl(
         server,
         "storage.long=nil game.forces.player.reset_technology_effects() rcon.print(1)",
@@ -322,9 +340,18 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
     check!(
         case,
         leaps["planned"] == json!("mortar-turret")
-            && leaps["at_first"] == json!(0)
+            && leaps["stands"].as_u64() > Some(1)
             && leaps["dealt"].as_f64() > Some(0.0),
-        "by leaps the mortar goes up where it reaches, not before, and fires: {leaps}"
+        "by leaps the mortar goes up behind the front and fires: {leaps}"
+    );
+    println!("{case}: deep {deep} {told:?}");
+    check!(
+        case,
+        deep["planned"] == json!("none")
+            && told.len() == 1
+            && told[0].contains("sniper-rifle")
+            && told[0].contains("reaches 50"),
+        "a mortar no stand reaches from is not planned, and that is said once with both reaches: {deep} {told:?}"
     );
     println!(
         "{case}: laid {laid}\n{case}: far {far}\n{case}: ahead {ahead}\n{case}: guarded {guarded}"

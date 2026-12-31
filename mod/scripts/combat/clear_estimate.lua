@@ -520,7 +520,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     result.stands, result.last = #stands, util.distance(stands[#stands].first, stands[#stands].at)
   end
   result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds, stands = stands,
-    gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult}, short = result.may_end_short ~= nil, fetch = fetch, waits = waits, by = by})
+    gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult, name = gun.name, range = gun.range}, short = result.may_end_short ~= nil, fetch = fetch, waits = waits, by = by})
   if result.support then result.seconds = seconds - result.support.saves end
   -- (A second stand's worth, so that none behind it is taken up on the way: what the pack lacks of it, from its own chests.)
   if fetch and (result.stands or 1) > 1 then result.second = clear_support.second(rec, {front = result, spot = spot, by = by}) end

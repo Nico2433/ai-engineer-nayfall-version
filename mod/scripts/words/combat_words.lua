@@ -261,6 +261,9 @@ return {
   -- Why a support turret that is had stays behind a siege (`item`: the turret).
   support_unread = function(r) return "the " .. r.item .. " is left out: I have too few rounds for it in my pack, and the base still isn't read for them" end,
   support_no_ground = function(r) return "the " .. r.item .. " is left out: I found no ground it could shoot the nest from in safety" end,
+  support_short = function(r)
+    return "the " .. r.item .. " is left out: it reaches " .. r.range .. " tiles, and with the " .. r.gun .. " (" .. r.reach .. " tiles) every stand is farther from the nests than that"
+  end,
   support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
   support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than it saves" end,
   support_trip_unquiet = function(r) return "the " .. r.item .. " is left out: with enemies about me or on the way, I don't go for it" end,

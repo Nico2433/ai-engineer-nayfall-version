@@ -1677,6 +1677,7 @@
     "stuck_on_way_back": "function",
     "support_no_ground": "function",
     "support_not_worth": "function",
+    "support_short": "function",
     "support_trip_long": "function",
     "support_trip_unquiet": "function",
     "support_unread": "function",

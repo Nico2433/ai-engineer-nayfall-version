@@ -124,7 +124,7 @@ function M.stands_of(group, spot, range, cover)
   while #out < STANDS_MOST do
     local at, beyond, first = out[#out].at, {}, nil
     for _, t in ipairs(left) do
-      if util.distance(at, t.position) > range - 1 then
+      if gap(at, t.position, t) > range - 1 then -- (to its box, as a gun reaches)
         beyond[#beyond + 1] = t
         if not first or util.distance(at, t.position) < util.distance(at, first.position) then first = t end
       end
