@@ -541,7 +541,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
     -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
     if spot.leaps then
-      stands = siege_spot.stands_of(group, spot, gun.range, cover, hold)
+      stands = siege_spot.stands_of(group, spot, math.min(gun.range, hold + siege_spot.LEAP_PAST), cover, hold)
       result.stands, result.last = #stands, util.distance(stands[#stands].first, stands[#stands].at)
     end
     result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, kinds = lay, unread = unread, dry = dry,

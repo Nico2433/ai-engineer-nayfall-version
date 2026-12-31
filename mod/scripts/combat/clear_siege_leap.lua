@@ -44,6 +44,19 @@ function M.bring(rec, job, left)
   if drop[1] then clear_walk.pick_up(rec, job, true, drop) end
 end
 
+-- The support sets the stand's distance, and from there it reaches nothing more: time to go on, though the gun still does.
+function M.idle(job, left)
+  local plan, up = job.plan, false
+  if not (plan.support and plan.hold and plan.support.range < plan.range) then return false end
+  for _, t in ipairs(job.siege.support or {}) do
+    if t.valid then
+      up = true
+      for _, n in ipairs(left) do if siege_spot.gap(t.position, n.position, n) <= plan.support.range then return false end end
+    end
+  end
+  return up
+end
+
 -- The next stand, to leap to now ({stand, at}); or nil and "wait" (something is near), "back" (the
 -- oldest stand's turrets are wanted first) or nothing: no leap from here. `arm`: the reach it goes on for (the gun's).
 function M.ready(rec, job, left, near, arm)

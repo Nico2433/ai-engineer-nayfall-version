@@ -460,9 +460,11 @@ local function meet(rec, job, coming)
   engineer.aim(rec, {slot = job.plan.gun, at = near.position, may_cut = job.cut or ON_IT})
 end
 -- On to the next stand (`leap`), or what that waits for. True when that is what this tick is for.
-local function go_on(rec, job, left)
+local function go_on(rec, job, left, arm)
   local coming = movers(rec.entity, QUIET_TILES)
-  local to, why = leap.ready(rec, job, left, coming[1] ~= nil)
+  if arm and coming[1] then return false end -- (its gun has targets: it fires on meanwhile)
+  local to, why = leap.ready(rec, job, left, coming[1] ~= nil, arm)
+  if arm and why == "wait" then return false end
   if why == "wait" then
     if coming[1] then meet(rec, job, coming) else engineer.aim(rec, {hold = true}) end
     return true
@@ -541,6 +543,10 @@ function stages.siege_fire(rec, job)
     end
   end
   local target = engineer.choose(rec, "siege", {group = alive(job.group), ammo = plan.ammo, range = plan.range, slot = plan.gun}).target
+  if game.tick % 60 == 0 then
+    -- (Support that sets the distance and reaches nothing more: on to where it does, the gun's targets or not.)
+    if target and job.siege.leaps and not job.move and leap.idle(job, left) and go_on(rec, job, left, plan.hold + 1) then return end
+  end
   -- (Burning ground under it and nothing near to keep off - a kite weighs the fires itself: off it, firing on what is in reach.)
   local way = job.burnt and not job.move and off_fire(rec, job, left, plan.range)
   if way then
