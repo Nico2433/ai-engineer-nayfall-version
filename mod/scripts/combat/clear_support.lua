@@ -141,7 +141,7 @@ function M.support(rec, ask)
           local gains = saved(targets, ask.seconds, with) - saved(targets, ask.seconds, own or 0)
           if way and (way < gains or ask.short) then n, fetch = with, want
           else
-            stays = stays or {code = way and "support_trip_long" or "support_trip_unquiet", item = item}
+            stays = stays or way and {code = "support_trip_long", item = item} or {code = "support_trip_unquiet", item = item}
           end
         end
       end
