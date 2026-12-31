@@ -704,6 +704,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "no_seed_assembler", seed = "tree-seed"}, "no burner assembler for tree-seed can be had here"},
           {{code = "no_loop_room"}, "no room around the tower for the assembler, its arms and fuel chests with a cell left to plant"},
           {{code = "mined_out_reason", text = "x"}, "MINED_OUT: x"},
+          {{code = "recipe_changed", n = 1}, "1 of its machines is set to another recipe than the goal's: left alone"},
           {{code = "no_patch_at", name = "coal", tiles = 8, x = 1, y = 2}, "no coal within 8 tiles of (1,2)"},
           {{code = "no_patch_round", name = "coal", tiles = 8, at = {x = 1, y = 2}, surface = "nauvis"}, "no coal patch within 8 tiles of {x = 1, y = 2} on nauvis"},
           {{code = "no_outlet_arm"}, "no electric inserter can be made here for the outlet, and no burner drills work out either"},

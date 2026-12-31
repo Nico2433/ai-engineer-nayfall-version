@@ -247,6 +247,8 @@ function P.init(M, shared)
         end
       end
     end
+    local changed = M.recipes_changed(goal)
+    if changed then table.insert(short, 1, changed) end
     local held = machine_off.held(goal)
     if held then table.insert(short, 1, held) end
     local chests = M.output_chests(rec.entity, goal)

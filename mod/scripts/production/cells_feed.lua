@@ -97,7 +97,7 @@ function P.init(M, shared)
     for i in ipairs(b.cells) do
       local m = util.standing_type(e.surface, e.force, {"assembling-machine", "furnace"}, goals.machine_pos(b, i))
       local r = m and (m.type == "furnace" and prototypes.recipe[b.recipes[i]] or (m.get_recipe() and m.get_recipe().prototype))
-      if r then
+      if r and not goals.other_recipe(b, i, m) then
         local product = handcraft.product(r)
         machines[#machines + 1] = {entity = m, recipe = r, cell = i, product = product}
         if product then makes[product] = makes[product] or {}; table.insert(makes[product], m) end

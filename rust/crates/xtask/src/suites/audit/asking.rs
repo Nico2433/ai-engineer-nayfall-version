@@ -284,6 +284,29 @@ const LINE_PAUSED: &str = r#"for x = 25, 44 do for y = -5, 14 do s.create_entity
   assert(ok, err)
   fresh(58)"#;
 
+/// A machine of a hand-fed goal whose recipe the player changed (to one with a fluid): left alone and said, the goal goes on.
+/// (Two steps: the machine put there has its power a tick later.)
+const RECIPE_SET: &str = r#"e.remove_item{name = 'assembling-machine-3', count = 1000} f.recipes['assembling-machine-3'].enabled = false
+  local goal = build(30)
+  f.recipes['assembling-machine-3'].enabled, f.recipes['concrete'].enabled = true, true
+  local m = s.find_entities_filtered{type = 'assembling-machine'}[1]
+  assert(m.name == 'assembling-machine-2', 'the scene: built with ' .. m.name)
+  m.set_recipe('concrete')
+  assert(m.get_recipe().name == 'concrete', 'not set')
+  storage.changed = {goal = goal.id, machine = m}"#;
+
+const RECIPE_CHANGED: &str = r#"do local once = decide decide = function(goal) local st = h.state(rec) st.rounds, st.resting = nil, nil return once(goal) end end
+  local goal, m = G.get(rec.id, storage.changed.goal), storage.changed.machine
+  storage.changed = nil
+  for i = 1, 60 do decide(goal) end
+  assert(goal.status == 'ACTIVE', goal.status .. ': ' .. tostring(goal.reason))
+  assert(m.get_inventory(defines.inventory.crafter_input).is_empty(), 'the changed machine was fed')
+  local said = table.concat(G.lacks(rec, goal, {}), '; ')
+  assert(said:find('another recipe', 1, true), 'not said: ' .. said)
+  local seen = tostring(G.describe(goal, true, rec).problem)
+  assert(seen:find('another recipe', 1, true), 'not in its status: ' .. seen)
+  fresh(58)"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
         ("kept_again", KEPT_AGAIN),
@@ -296,5 +319,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     ] {
         case(server, name, &[RUN, SET, body].concat()).await?;
     }
+    case(server, "recipe_changed", &[RUN, SET, RECIPE_SET].concat()).await?;
+    crate::suites::util::wait_ticks(server, 60).await?;
+    case(server, "recipe_changed", &[RUN, RECIPE_CHANGED].concat()).await?;
     Ok(())
 }
