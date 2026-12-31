@@ -1402,17 +1402,19 @@
     "tool": "function"
   },
   "clear_scan": {
+    "ASSAULT_CAP": "number",
     "BASE_RADIUS": "number",
     "CALM": "number",
     "CHEST_ROUNDS": "number",
     "GROUP_TICKS": "number",
+    "KIT_TURRETS": "number",
     "LINK": "number",
     "MARGIN": "number",
     "NO_PROGRESS": "number",
     "POINT_RADIUS": "number",
     "SCAN": "number",
     "SIGHT": "number",
-    "TURRET_CAP": "number",
+    "SUPPORT_MOST": "number",
     "alive": "function",
     "counts": "function",
     "craftable": "function",
@@ -1450,7 +1452,9 @@
     "tool": "function"
   },
   "clear_siege_spot": {
+    "OFF_FIRE": "number",
     "gap": "function",
+    "off_fire": "function",
     "positions": "function",
     "safe_names": "function",
     "support_spot": "function"
@@ -1617,7 +1621,6 @@
     "siege_outranged": "function",
     "siege_ran_short": "function",
     "siege_summary": "function",
-    "siege_waves": "function",
     "siege_with_short": "function",
     "spacing_apart": "function",
     "spacing_close": "function",
@@ -2031,7 +2034,9 @@
     "hostile_near": "function",
     "loaded_turret": "function",
     "stance": "function",
-    "step_toward": "function"
+    "step_off": "function",
+    "step_toward": "function",
+    "way_out": "function"
   },
   "defense_result": {
     "<module>": "boolean"

@@ -385,7 +385,8 @@ local function place(rec, job, plan)
   ux, uy = ux / len, uy / len
   local before = job.turrets or {} -- (still its own: a reaction's, or some it couldn't pick up)
   job.turrets = {}
-  local per_row = math.ceil(plan.n / 2)
+  -- (Two rows, no wider than six: the ends of a wider front come into the side worms' reach. More than twelve: more rows.)
+  local per_row = math.min(math.ceil(plan.n / 2), 6)
   for i = 0, plan.n - 1 do
     if e.get_item_count(plan.turret) == 0 then break end
     local gap = plan.gap or 2.2
