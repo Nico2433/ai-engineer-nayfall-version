@@ -144,6 +144,7 @@ Date: 26. 12. 2026
     - Fulgora: a sorting cell that once found no room for its drill at a scrap patch looks there again, instead of never.
     - With a mod's 2x2 assembling machines, no inserter is put off a parts belt where it would miss the machine.
     - A mod's far-reaching underground pipes are no longer joined to another fluid line laid at the same time.
+    - A mod's electric pump of 7x7 or more gets its power pole.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.
     - A turret of a fight that is put up again where it fell (by robots, or by you) is loaded again and taken back with the others.

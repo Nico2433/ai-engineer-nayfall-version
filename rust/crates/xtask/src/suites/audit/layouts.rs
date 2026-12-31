@@ -195,6 +195,17 @@ const LONG_UNDERGROUND: &str = r#"local sh = {cats_share = function() return tru
     machine = {position = {x = 0, y = 0}}, area = {left_top = {x = 0, y = 0}, right_bottom = {x = 26, y = 1}}}
   assert(sh.publish_clash({o = {ground = 'pipe-to-ground', machine = 'chemical-plant'}}, ctx, L), "another goal's lane 25 tiles on, in reach of the pair, is not seen")"#;
 
+/// A big electric pump gets its pole outside its own footprint.
+const BIG_PUMP: &str = r#"local key = function(x, y) return math.floor(x) .. ',' .. math.floor(y) end
+  local sh = {ENGINE_LIMIT = 1000000, COST = {power = 0}, key = key, memo = function(S) S.m = S.m or {power = {}} return S.m end,
+    can_build = function() return true end, warm_at = function() return true end, find_out_parts = function() return {} end, find_inputs = function() return {} end,
+    footprint_tiles = function() local t = {} for x = -3, 3 do for y = -3, 3 do t[#t + 1] = {x, y} end end return t end}
+  mod('fluid_line_routes').init({}, sh)
+  local S = {o = {pump_pole = true, pump = 'fake-pump', pole = 'small-electric-pole'}, spots = {{position = {x = 0.5, y = 0.5}, direction = 0}}, pi = 1}
+  local parts = sh.find_parts(S, {power = function() return {} end}, {}, {free = function() return true end}, {})
+  assert(parts and parts.pump_pole, 'no pole for a 7x7 pump with all the ground free')
+  assert(math.max(math.abs(parts.pump_pole.x - 0.5), math.abs(parts.pump_pole.y - 0.5)) > 3, 'the pole stands on the pump')"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("block_sizes") {
         if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
@@ -224,6 +235,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, code) in [
         ("parts_arms", PARTS_ARMS),
         ("long_underground", LONG_UNDERGROUND),
+        ("big_pump", BIG_PUMP),
     ] {
         if wanted(name) {
             super::case(server, name, &[FAKES, code, FAKES_END].concat()).await?;

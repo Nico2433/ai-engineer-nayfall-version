@@ -58,7 +58,9 @@ function P.init(M, shared)
     local foot = {}
     for _, t in ipairs(footprint_tiles(o.pump, q, spot.direction)) do foot[t[1] .. "," .. t[2]] = true end
     local fx, fy = math.floor(q.x), math.floor(q.y)
-    for _, r in ipairs({2, 3}) do
+    local pump = prototypes.entity[o.pump]
+    local first = math.max(2, math.floor(math.max(pump.tile_width, pump.tile_height) / 2) + 1) -- (2 for the pumpjack)
+    for r = first, first + 1 do
       for dx = -r, r do
         for dy = -r, r do
           if math.max(math.abs(dx), math.abs(dy)) == r then
