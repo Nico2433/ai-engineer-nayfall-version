@@ -173,7 +173,7 @@
 1 raw-count auto/replace: stays, because it is to_hand's count, with the index added while the base is unread
 7 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
 3 raw-count job/jobs_making: stays, because obtain has waited for the look before it counts
-2 raw-count job/kind_ghosts: stays, because it is to_hand's count, asked once the look is over
+1 raw-count job/kind_ghosts: stays, because it is to_hand's count, asked once the look is over
 1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
 1 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count tool/tools_action: stays, because it hands to_hand to the job engine and counts nothing
