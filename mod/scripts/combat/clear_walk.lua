@@ -17,6 +17,7 @@ local defense = require("scripts.combat.defense")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
+local built = require("scripts.core.built")
 local words = require("scripts.words.init")
 local alive = clear_scan.alive
 local counts = clear_scan.counts
@@ -272,13 +273,24 @@ end
 M.detour_via = detour_via
 local DETOURS = 6
 local walk_raw, flee_spot
+-- Where each of its turrets was put: one put up again there (by robots from the ghost it left, a script, a hand) is its own.
+local function post(job, t, item, support)
+  job.posts = job.posts or {}
+  job.posts[#job.posts + 1] = {t = t, x = t.position.x, y = t.position.y, item = item, support = support}
+end
 -- The job's turrets back into the pack; `near`: only those in its hands' reach.
 local function pick_up(rec, job, near)
   local e = rec.entity
   job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
   local kept = {} -- (one taken back is off the list: what goes invalid on it was lost)
   for _, t in ipairs(job.turrets) do
-    if t.valid and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then job.recovered = job.recovered + 1
+    local at = t.valid and t.position
+    if at and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then
+      job.recovered = job.recovered + 1
+      -- (Taken back on purpose: what stands there later is another's.)
+      for i = #(job.posts or {}), 1, -1 do
+        if job.posts[i].x == at.x and job.posts[i].y == at.y then table.remove(job.posts, i) end
+      end
     else kept[#kept + 1] = t end
   end
   local took = #job.turrets - #kept
@@ -390,6 +402,7 @@ local function place(rec, job, plan)
       if t then
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
+        post(job, t, plan.turret)
         defense.load_turret(rec, job, t, plan.ammo, plan.each)
       end
     end
@@ -406,6 +419,30 @@ local function standing(job)
   return out
 end
 local function next_stage(job, stage) job.stage, job.current = stage, nil end
+-- A fallen turret of the job's that stands again is loaded, counted and taken back like the rest: on the engineer's build
+-- list, where its top-ups look, and on the job's.
+local function retake(rec, job)
+  if game.tick % 30 ~= 0 then return end
+  local e = rec.entity
+  for _, p in ipairs(job.posts or {}) do
+    if not p.t.valid then
+      for _, t in ipairs(e.surface.find_entities_filtered{position = {x = p.x, y = p.y}, force = e.force}) do
+        local listed = false
+        for _, o in ipairs(job.turrets) do listed = listed or o == t end
+        if not listed and t.position.x == p.x and t.position.y == p.y and build_site.had_from(t.prototype, p.item) then
+          -- (One was destroyed and this is another: the fallen one off the list, counted as lost, and one more put down.)
+          standing(job)
+          job.placed = job.placed + 1
+          job.turrets[#job.turrets + 1] = t
+          if p.support and job.siege and job.siege.support then job.siege.support[#job.siege.support + 1] = t end
+          built.add(rec, t)
+          p.t = t
+          break
+        end
+      end
+    end
+  end
+end
 -- Biters come, or acid burns under it: strafe like the evade reaction does (defense.kite), but never deeper into a nest's or
 -- worm's reach. Returns the direction, or nil to go on with what it was doing.
 local function dodge(rec, job)
@@ -460,4 +497,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
