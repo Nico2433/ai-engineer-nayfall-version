@@ -523,7 +523,7 @@ local function get_items(rec, w, list, label, opts)
   if opts and opts.counted then
     local counted
     counted, wait = goals.counted_chests(rec, opts.counted, list)
-    -- (Nothing is kept back in them either.)
+    -- (Nothing is held for a goal in them either.)
     for _, chest in ipairs(counted) do of_goals[chest.unit_number] = of_goals[chest.unit_number] or "open" end
   end
   local spare, trips, planned = chest_spare.counter(rec), {}, {}

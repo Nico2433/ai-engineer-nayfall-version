@@ -61,7 +61,6 @@ local function direct_refusal(rec, chest, destination)
   if chest.force ~= e.force then return "That chest is another force's." end
   if chest == destination then return "That chest is where the items go: mark another one." end
   if chest.surface ~= e.surface then return "That chest is on another surface." end
-  if chest.type ~= "container" then return "Mark a plain chest, not a logistic one." end
   if ledger.fuel_chest(chest) then return "That chest holds a belt line's fuel: it stays the line's." end
   if containers.hands_off(chest) and not memory.role_of(rec, chest) then return "That is a rocket's hold, for loading or riding: nothing is taken out of it." end
 end

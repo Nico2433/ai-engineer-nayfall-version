@@ -302,6 +302,7 @@ function P.init(M, shared)
         -- Its maker here may pass all it makes on by inserter: then another goal's chest of it (the circuits
         -- goal's, for the mall's inserters).
         -- (How much each gives is supply's row `feed`: nothing an order had put there, nor what a chest keeps for what it feeds.)
+        -- (A chest whose arm feeds one of this goal's own machines keeps its half from the goal too: the arm feeds it anyway.)
         for _, chest in ipairs(available[item] < need[item] and M.holding(rec, item) or {}) do
           if available[item] < need[item] and not (from_stock and owners_output(chest)) then
             chest_has = chest_has or supply.chest_has(rec, "feed")

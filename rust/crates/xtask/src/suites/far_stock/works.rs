@@ -1,6 +1,6 @@
 //! With "Take from the force's production" on nobody is asked about the base's works: a chest an arm or a loader empties gives half of what
 //! it holds, never its last stack, and none of the ammo or fuel an arm brings from it to a turret or a boiler. A chest nothing fills
-//! and nothing empties is somebody's storage. With the setting off all of them are left alone.
+//! and nothing empties is a loose one, the last source (`chests.rs`). With the setting off all of them are left alone.
 use super::super::util::wait_ticks;
 use super::scenes::{CLEAN, PRE, Scene, run};
 use crate::server::Server;
@@ -109,16 +109,6 @@ fn scenes() -> Vec<Scene> {
             &[
                 "at(20.5,8.5,'coal')==150",
                 "said:find('it feeds a turret or a burner with it',1,true)~=nil",
-            ],
-        ),
-        scene(
-            "somebody's storage",
-            true,
-            "chest(20.5,8.5,'iron-plate',400)",
-            CRAFT,
-            &[
-                "at(20.5,8.5)==400",
-                "said:find('somebody\\'s storage: nothing fills or empties it: ping it if I may',1,true)~=nil",
             ],
         ),
         scene(

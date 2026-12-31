@@ -98,7 +98,7 @@ local function chests_with(surface, force, item)
   if not held then return nil end
   local out = {}
   for _, r in ipairs(held.stores[item] or {}) do
-    if r.chest and r.entity.valid and r.entity.type == "container" then out[#out + 1] = r.entity end
+    if r.chest and r.entity.valid then out[#out + 1] = r.entity end
   end
   return out
 end
@@ -311,11 +311,7 @@ function P.where(rec, ask)
   -- (What `m`, its own or given, has by now.)
   local function stands(whose, m, far)
     local goal = goal_chests[m.unit_number]
-    if type(goal) == "table" then
-      if not on and goal.item == item then return nil end
-      goal = goal.open and "open" or nil
-    end
-    if goal == "held" then return nil end
+    if goal == "held" or type(goal) == "table" and not on and goal.item == item then return nil end
     local n = holding(m, id)
     -- (`siblings`: marked for another engineer since the own list was made.)
     if n <= 0 or goals_ledger.fuel_chest(m) or whose == "own" and jobs_supply.siblings(rec, m) then return nil end
@@ -323,7 +319,7 @@ function P.where(rec, ask)
     -- (`belts`: also what an arm or a loader takes to where it can't be told, a belt: out of its own chests, and what parts are made of out of any.)
     local told = not (row.belts == "left" and (ask.made_of or whose == "own" and not memory.role_of(rec, m)))
     return {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, whose = whose, far = far, lag = choice.LAG[whose == "own" and 1 or 2],
-      keeps = goal ~= "open" and spare and (containers.is_chest(m.type) or row.machines == "left" and whose == "own")
+      keeps = spare and (containers.is_chest(m.type) or row.machines == "left" and whose == "own")
         and n - spare(m, item, true, told, quality) or 0,
       put_away = row.put_away == "left" and put_away.holds(rec, m, item)}
   end
@@ -497,7 +493,9 @@ function P.left(rec, item, need, exclude)
   -- (A kit chest is named only to an order (`need`) that may not take from it: not its owner's.)
   local guest = need and select(2, util.asking(rec)) ~= "owner"
   local best, holders, all, normal = nil, 0, 0, {name = item, quality = "normal"}
+  -- (One it may take from comes before any it would have to ask about: nobody is asked for what can be had.)
   local function better(a, b)
+    if a.may ~= b.may then return a.may == true end
     if a.enough ~= b.enough then return a.enough end
     if a.enough then return a.far < b.far end
     return a.n > b.n
@@ -521,7 +519,8 @@ function P.left(rec, item, need, exclude)
           and not goals_ledger.fuel_chest(m) and not base_supply.reserved(m, res) and (kept or quality or VEHICLES[m.type]
             or staying or not (c.ok and c.far <= radius)) then
         holders, all = holders + 1, all + n
-        local new = {n = n, quality = quality, kit = kept or nil, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false}
+        local new = {n = n, quality = quality, kit = kept or nil, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false,
+          may = not staying and c.ok == true or nil}
         if not best or better(new, best) then best = new end
       end
     end
@@ -724,7 +723,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   if stands then
     at = left
     text = text .. left.n .. " " .. item .. " in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
-      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and "not yours to take from yet" or left.off and (left.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
+      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and (left.no.code == "requested" and left.why or "not yours to take from yet") or left.off and (left.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
     yes = containers.is_chest(left.entity.type) and "call " .. place(left, "")
       or "call take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
   else

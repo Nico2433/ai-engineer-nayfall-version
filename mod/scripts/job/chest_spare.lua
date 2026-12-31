@@ -7,6 +7,7 @@ local core_proto = require("scripts.core.proto")
 local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
 local left_pack = require("scripts.crew.left_pack")
+local base_supply = require("scripts.job.base_supply")
 
 local M = {}
 
@@ -75,22 +76,23 @@ local function promised(rec, chest, item)
   return n
 end
 
--- Whether a given chest keeps `item` for what it feeds. A `part` (on the build's own list: the chest was given for it) is
+-- What a given chest keeps of `item` for what it feeds: "all" of the ammo or fuel an arm brings from it to a turret or a burner, true
+-- (its share, base_supply.share) for another machine, else nothing. A `part` (on the build's own list: the chest was given for it) is
 -- kept only for a machine known to need it; what parts are made of also for what can't be told.
 local function kept(fed, item, part, feeds)
-  local unsure = fed.loader
+  local unsure, known, proto = fed.loader, false, prototypes.item[item]
   for _, m in ipairs(fed) do
     if m.valid and not (feeds and feeds[m.unit_number]) then
       local need = needs(m, item)
-      if need then return true end
-      unsure = unsure or need == nil
+      if need and (m.type == "ammo-turret" or m.burner and core_proto.burns(proto, m.burner.fuel_categories)) then return "all" end
+      known, unsure = known or need, unsure or need == nil
     end
   end
-  return unsure and not part
+  return known or unsure and not part
 end
 
 -- The most to take of `item` from `chest` when beside it for something it needs (job/working_stock.lua): half of what it has to
--- spare, nothing past the need out of one that feeds a machine that uses it, or something that can't be told.
+-- spare, the share of a machine it feeds aside.
 function M.half(rec, chest, item)
   return math.floor(M.counter(rec)(chest, item, true) / 2)
 end
@@ -102,12 +104,15 @@ function M.counter(rec, feeds)
   return function(chest, item, given, part, quality)
     local n = chest.get_item_count(quality and {name = item, quality = quality} or item)
     if n <= 0 then return 0 end
+    local stays = 0
     if given then
       local unit = chest.unit_number
       fed[unit] = fed[unit] or fed_by(chest)
-      if kept(fed[unit], item, part, feeds) then return 0 end
+      local k = kept(fed[unit], item, part, feeds)
+      if k == "all" then return 0 end
+      if k then stays = base_supply.share(chest, item, quality, n) end
     end
-    return math.max(0, n - promised(rec, chest, item) - left_pack.others(rec, chest, item))
+    return math.max(0, n - stays - promised(rec, chest, item) - left_pack.others(rec, chest, item))
   end
 end
 
