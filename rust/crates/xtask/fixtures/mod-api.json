@@ -438,6 +438,7 @@
     "MAX_BELTS": "number",
     "MIN_COAL": "number",
     "TURN": "number",
+    "block": "function",
     "coal_belt": "function",
     "coal_places": "function",
     "init": "function"
@@ -4092,9 +4093,11 @@
   },
   "layout": {
     "bounded": "function",
+    "corner": "function",
     "entity_of": "function",
     "inserter_toward": "function",
     "item_for": "function",
+    "row_middle": "function",
     "tiles_of": "function"
   },
   "left_pack": {
