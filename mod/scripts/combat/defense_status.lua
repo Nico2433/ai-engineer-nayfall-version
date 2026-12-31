@@ -18,6 +18,7 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local gear = require("scripts.combat.gear")
+local grid = require("scripts.core.grid")
 local look = require("scripts.job.look")
 local words = require("scripts.words.init")
 local AMMO_LOW = defense_ammo.AMMO_LOW
@@ -90,23 +91,18 @@ end
 local function take_off(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local function off(slot)
-    local n = main.insert(slot)
-    if n >= slot.count then slot.clear() elseif n > 0 then slot.count = slot.count - n end
-  end
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
     local gun = guns[i].valid_for_read and barred.has(guns[i].name)
-    if ammo[i].valid_for_read and (gun or barred.has(ammo[i].name)) then off(ammo[i]) end
-    if gun then off(guns[i]) end
+    if ammo[i].valid_for_read and (gun or barred.has(ammo[i].name)) then arms.unload(ammo[i], main) end
+    if gun then util.move_stack(guns[i], main) end
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
-  local grid = armor.valid_for_read and armor.grid
-  for _, q in ipairs(grid and grid.equipment or {}) do
+  local pieces = armor.valid_for_read and armor.grid
+  for _, q in ipairs(pieces and pieces.equipment or {}) do
     local item = q.prototype.take_result and q.prototype.take_result.name or q.name
     if barred.has(item) and main.can_insert({name = item, count = 1, quality = q.quality}) then
-      local stack = grid.take({equipment = q})
-      if stack then main.insert(stack) end
+      grid.take_to(pieces, q, main)
     end
   end
 end

@@ -370,6 +370,7 @@ local function note_way(err)
   end
   return err
 end
+barred.note_way = note_way
 -- `pcall`, for a catch that reports what it caught as a fault.
 function M.try(fn, ...) return xpcall(fn, note_way, ...) end
 

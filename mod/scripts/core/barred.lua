@@ -5,11 +5,14 @@ local M = {}
 
 local now -- (set only within M.during: nothing is kept between calls, so every peer reads the same)
 
+-- (With nobody told to leave anything out, `fn` is called as it is: no cost, and an error keeps its own way.)
 function M.during(rec, fn, ...)
   local before = now
   local d = rec and rec.defense
-  now = d and d.without or nil
-  local out = table.pack(pcall(fn, ...))
+  local list = d and d.without or nil
+  if not (before or list) then return fn(...) end
+  now = list
+  local out = table.pack(xpcall(fn, M.note_way, ...))
   now = before
   if not out[1] then error(out[2], 0) end
   return table.unpack(out, 2, out.n)
@@ -29,6 +32,9 @@ function M.on_body(fn)
     return fn(thing, event)
   end
 end
+
+-- (Set by core/util: writes down where an error was thrown, for the log line of whoever catches it in the end.)
+function M.note_way(err) return err end
 
 function M.has(name) return now ~= nil and now[name] == true end
 

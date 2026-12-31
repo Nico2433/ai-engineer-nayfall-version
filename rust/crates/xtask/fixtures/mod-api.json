@@ -3694,6 +3694,7 @@
     "ghost_foot": "function",
     "ghost_refusal": "function",
     "ghost_unobtainable": "function",
+    "makings": "function",
     "unsafe_spot": "function"
   },
   "jobs_group": {},
