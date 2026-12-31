@@ -100,6 +100,16 @@ local function none_had(job, e, why, walk)
   util.fail({code = "nor_remnants", because = why, other = lie > 0 and {code = "remnants_left", n = lie} or remnants.none(both)}, walk)
 end
 
+-- Of `names`, those to go on to after the remnants: sources.by_yield's first list. Nil when none gives `item` for sure.
+local function sure_of(item, names)
+  local first = sources.by_yield(item, names)
+  if first then return first end
+  -- (Nothing to split: all of them are sure, or none is.)
+  for _, name in ipairs(names) do
+    if select(2, sources.yield(name, item)) then return names end
+  end
+end
+
 local kind_mine = {
   start = function(rec, args)
     local names, item = M.resolve(args.name)
@@ -135,7 +145,7 @@ local kind_mine = {
       job.left, job.taken = left, 0
       if only or next_remnant(rec.entity, job, bases) then
         -- (With a count they don't reach, on only to a source that gives it for sure: a farm isn't felled for one in a hundred.)
-        local sure = args.count and not only and sources.by_yield(item, names)
+        local sure = args.count and not only and sure_of(item, names)
         if sure then job.names = sure
         else only, job.names = true, left end
         if not args.count then job.every, job.wanted = true, EVERY end
@@ -237,9 +247,10 @@ local kind_mine = {
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
         local note = "nothing left nearby"
-        if job.only then
+        if job.left then
           local lie = #remnants.around(e.surface, job.left, e.position)
-          note = words.say(lie > 0 and {code = "remnants_left", n = lie} or remnants.over(job.left))
+          local of_them = lie > 0 and {code = "remnants_left", n = lie} or remnants.over(job.left)
+          note = words.say(job.only and of_them or {code = "nor_remnants", because = note, other = of_them})
         end
         if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = note}, job) end
         if job.unreached then none_had(job, e, "None of it can be reached: " .. job.unreached.why, job.unreached.walk) end
