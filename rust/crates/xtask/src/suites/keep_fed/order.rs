@@ -57,10 +57,10 @@ const TRICKLE: &str = "local was = told() local c = storage.c \
     for _, m in ipairs(storage.m) do m.clear_items_inside() end c.get_inventory(defines.inventory.chest).clear() round() \
     rcon.print(once .. ' ' .. told() - was)";
 
-/// A lab of the order's, and a chest of the force's with an arm into a lab outside it, less than a stack in it (so all of it stays
-/// for that lab): first asked before the base is read.
+/// A lab of the order's, and a chest of the force's with an arm into a lab outside it, whose packs an order had put there (so all of
+/// them stay): first asked before the base is read.
 const KEPT_SET: &str = "storage.m[1] = own('lab', 0.5, 4.5) theirs('lab', 20.5, 4.5) arm(20.5) \
-    theirs('steel-chest', 20.5, 1.5).insert{name = P, count = 150} order(8) storage.was = told() \
+    local c = theirs('steel-chest', 20.5, 1.5) c.insert{name = P, count = 998} mod('put_away').mark(rec, c, P) order(8) storage.was = told() \
     rec.own_view, storage.sources_seen, storage.base_supply = nil, nil, nil round() local k = mod('memory').keeping(rec)[1].keep \
     rcon.print(helpers.table_to_json{told = told() - storage.was, missing = tostring(k.missing)})";
 const KEPT: &str = "round() local n, last = told() rcon.print(helpers.table_to_json{told = n - storage.was, last = last})";
