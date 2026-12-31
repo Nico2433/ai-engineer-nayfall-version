@@ -488,7 +488,8 @@ local function move_on(rec, job, left)
   turret_filter.off(job)
   s.target, s.early, s.closing, s.straight = nil, nil, nil, nil
   clear_walk.unshut(rec, job) -- (shut in, the walk takes back those in its hands' reach first)
-  if rec.entity.get_item_count(job.plan.turret) == 0 then
+  -- (Nor with turrets and no rounds: those are in the ones standing.)
+  if rec.entity.get_item_count(job.plan.turret) == 0 or util.turret_spare(rec.entity, job.plan.tammo) == 0 then
     next_stage(job, "recover")
     job.after_recover = "siege_prepare"
     return

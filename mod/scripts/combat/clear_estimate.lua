@@ -528,7 +528,8 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   local spot, result, stands, rounds, mags, why, waiting
   for _ = 1, 2 do
     spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, rate = gun.rate, leap = true, hold = hold,
-      rounds_spare = e.get_item_count(gun.ammo) * size - own_shots})
+      rounds_spare = (e.get_item_count(gun.ammo) + craftable(e, gun.ammo)) * size - own_shots})
+    stands = nil
     if not (spot and spot.reached) then
       return nil, {code = "siege_no_ground", depth = math.floor(pos.depth)}
     end
@@ -552,7 +553,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     -- (None is laid from nearer: the stand stays at the gun's reach, and it says why.)
     why, lay, hold = {note = result.support_note, left = result.support_left}, {}, full
   end
-  if why then
+  if why and not result.support then
     result.support_left = why.left
     result.support_note = why.note or why.left and words.say(why.left) or nil
   end
@@ -565,7 +566,9 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   end
   if result.support then result.seconds = result.seconds - result.support.saves end
   -- (A second stand's worth, so that none behind it is taken up on the way: what the pack lacks of it, from its own chests.)
-  if fetch and (result.stands or 1) > 1 then result.second = clear_support.second(rec, {front = result, spot = spot, by = by}) end
+  -- (Not a trip of its own while the pack has three past the first stand's: the walk back for them costs less.)
+  local going = result.support and result.support.fetch or e.get_item_count(front.turret) < front.n + math.min(front.n, 3)
+  if fetch and going and (result.stands or 1) > 1 then result.second = clear_support.second(rec, {front = result, spot = spot, by = by}) end
   return result
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
