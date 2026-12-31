@@ -129,7 +129,7 @@ const STATE: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e
   local function hp(x) return x.valid and x.health or 0 end if storage.worm.valid then storage.near=math.min(storage.near,U.distance(e.position,storage.worm.position)) end \
   local mags=0 for _,i in ipairs{e.get_main_inventory(),e.get_inventory(defines.inventory.character_ammo)} do for k=1,#i do local s=i[k] if s.valid_for_read and s.name=='firearm-magazine' then mags=mags+(s.count-1)*10+s.ammo end end end \
   local far={} for _,u in ipairs(s_biters()) do far[#far+1]=math.floor(U.distance(e.position,u.position)) end \
-  rcon.print(helpers.table_to_json{worm=hp(storage.worm),nest=hp(storage.nest),rockets=e.get_item_count('rocket'),bullets=mags,near=storage.near,off=U.distance(e.position,f.position),biters=#s_biters(),gun=e.selected_gun_index,at=e.shooting_state.position,shoot=e.shooting_state.state,far=far})";
+  rcon.print(helpers.table_to_json{x=e.position.x,worm=hp(storage.worm),nest=hp(storage.nest),rockets=e.get_item_count('rocket'),bullets=mags,near=storage.near,off=U.distance(e.position,f.position),biters=#s_biters(),gun=e.selected_gun_index,at=e.shooting_state.position,shoot=e.shooting_state.state,far=far})";
 
 async fn state(server: &Server) -> R<Value> {
     let lua = STATE.replace(
@@ -581,6 +581,32 @@ async fn helplapse(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Escaping, with nothing that can bite it within a second: who it follows under half health, what bites them is shot first.
+async fn helpflee(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helpflee", "local e,f=storage.engineers[0].entity,storage.engineers[1].entity e.remove_item{name='rocket-launcher'} e.remove_item{name='rocket',count=40} storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    // (A hit, its biter gone: three quiet seconds of escape. Then one of theirs a shade farther than one about, both on a side each.)
+    modl(server, "local e=storage.engineers[0].entity local b=e.surface.create_entity{name='big-biter',position={e.position.x,e.position.y-8},force='enemy'} b.disabled_by_script=true e.damage(1,'enemy','physical',b) b.destroy() rcon.print(1)").await?;
+    check_eq!(
+        "defense/helpflee",
+        job_of_first(server).await?,
+        "evade",
+        "a hit"
+    );
+    wait_ticks(server, 60).await?;
+    modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity local p=e.position local function big(x) local b=e.surface.create_entity{name='big-biter',position={p.x+x,p.y},force='enemy'} b.disabled_by_script=true b.destructible=false return b end \
+      big(-15.8) big(16.8) f.teleport({p.x+18.3,p.y}) f.health=f.max_health*0.4 rcon.print(1)").await?;
+    modl(server, THEY_HIT).await?;
+    wait_ticks(server, 10).await?;
+    let got = state(server).await?;
+    check!(
+        "defense/helpflee",
+        job_of_first(server).await? == "evade" && got["at"]["x"].as_f64() > got["x"].as_f64(),
+        "theirs is on the right: {got}"
+    );
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpevade") {
         session
@@ -615,6 +641,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helplapse") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helplapse)
+            .await?;
+    }
+    if wanted("helpflee") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpflee)
             .await?;
     }
     if wanted("helping") {

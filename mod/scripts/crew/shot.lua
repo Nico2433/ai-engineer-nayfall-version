@@ -542,11 +542,21 @@ local function kept(rec, row, ask)
   local target = ask.hurt and biting(rec, ask.with, round, widest)
     or row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
   return target and shot_at(rec, guns, target) or best(rec, DEFENCE, other)
+end-- Getting away while who it follows is badly hurt (`ask.with`: where they are): with nothing that could bite it within a second,
+-- what bites them comes first, at whatever its guns reach.
+local function fleeing(rec, row, ask)
+  if ask and ask.with and not bites_now(rec, rec.entity.position, 1) then
+    local guns, widest, round = ready(rec)
+    local theirs = biting(rec, ask.with, round, widest)
+    local got = theirs and shot_at(rec, guns, theirs)
+    if got then return got end
+  end
+  return best(rec, row, ask)
 end
 local ROWS = {
   defence = DEFENCE,
   helping = {who = group, order = line_worm_nearest, gun = kept}, -- beside who it follows, as they attack
-  escape = {who = escaping, order = engaged, gun = best}, -- the same, in an escape
+  escape = {who = escaping, order = engaged, gun = fleeing}, -- the same, in an escape
   seat = {who = roaming, order = priority, gun = seated}, -- by itself, from a vehicle
   cut_in = {who = moving, order = nearest, gun = other}, -- into a job's shot
   siege = {who = group, order = line_worm_nearest, gun = given}, -- a siege's nest

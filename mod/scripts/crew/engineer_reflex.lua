@@ -98,11 +98,13 @@ function M.sight(rec)
   -- (Which gun is in hand and what it fires at are one choice, crew/shot's.)
   local job = rec.job
   local purpose, ask = job and job.kind == "evade" and "escape" or "defence", nil
-  -- (Following somebody who attacks a nest or a worm: it helps them.)
-  local beside = job and job.kind == "follow" and struck.helping(rec)
-  if beside then
-    local with = beside.with
-    purpose, ask = "helping", {group = beside.group, with = with.position, from = e.position, hurt = with.health < with.max_health * BADLY_HURT}
+  -- (Following somebody who attacks a nest or a worm: it helps them, in an escape too while they are badly hurt.)
+  local beside = job and struck.helping(rec)
+  local hurt = beside and beside.with.health < beside.with.max_health * BADLY_HURT
+  if beside and job.kind == "follow" then
+    purpose, ask = "helping", {group = beside.group, with = beside.with.position, from = e.position, hurt = hurt}
+  elseif hurt and purpose == "escape" then
+    ask = {with = beside.with.position}
   end
   local got = F.choose(rec, purpose, ask)
   if got.few then job.few = got.few end -- (following tells of it: job/kind_walk)
