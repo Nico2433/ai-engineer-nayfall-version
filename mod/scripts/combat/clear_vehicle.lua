@@ -84,7 +84,7 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
     local blast = gun and slot and threat.blast(slot.name) or 0
     local ours = gun and slot and blast > 0 and defense.blast_on(rec, v, gunproto.attack(gun), slot.name, group)
     if ours then
-      why = {code = "blast_on_yours", blast = blast, name = ours.name .. " at " .. serpent.line(util.pos(ours.position))}
+      why = {code = "blast_on_yours", ammo = slot.name, blast = blast, name = ours.name .. " at " .. serpent.line(util.pos(ours.position))}
     elseif gun and slot and (blast == 0 or standoff(arms.range_with(gunproto.attack(gun), slot.name), 0, gunproto.attack(gun).min_range) >= blast + 2) then
       local ap = gunproto.attack(gun)
       local range = arms.range_with(ap, slot.name)
