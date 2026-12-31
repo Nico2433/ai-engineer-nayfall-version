@@ -145,6 +145,8 @@ function P.init(M)
     add(b and b.fluid and b.fluid.chest)
     for _, u in ipairs(b and b.direct and b.direct.units or {}) do add(u.chest) end
     for _, o in ipairs(b and b.outputs or {}) do add(o.chest) end
+    local kind = goal_kinds.of(g)
+    if kind.outputs then kind.outputs(g, add) end
     return spots
   end
 

@@ -293,6 +293,19 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A block hung from the bus has its output chests where others look for them.
+    case(
+        server,
+        "hung_chests",
+        r#"local spot = {x = -30.5, y = -40.5}
+        storage.blocks = storage.blocks or {next = 1, list = {}}
+        storage.blocks.list[900] = {id = 900, names = {chest = 'wooden-chest'}, todo = {{name = 'wooden-chest', position = spot}, {name = 'inserter', position = {x = 1, y = 1}}}}
+        local spots = G.output_spots({hung = {block = 900, boxes = {}}})
+        storage.blocks.list[900] = nil
+        assert(#spots == 1 and spots[1].x == spot.x, 'its chests: ' .. serpent.line(spots))"#,
+    )
+    .await?;
+
     // No well anywhere: asking for less doesn't help, and isn't offered.
     step(
         server,
