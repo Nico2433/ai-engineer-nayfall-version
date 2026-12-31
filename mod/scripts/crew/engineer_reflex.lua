@@ -100,11 +100,7 @@ function M.sight(rec)
   local group = with and with.valid and struck.by(with, 600)
   if group then purpose, ask = "helping", {group = group, with = with.position, from = e.position} end
   local got = F.choose(rec, purpose, ask)
-  if got.few and not job.helping_said then
-    job.helping_said = true
-    util.emit(rec.id, "goal_note", {goal = job.describe, item = got.few,
-      result = "I have few rounds left for the nests and worms: I keep them to defend myself"})
-  end
+  if got.few then job.few = got.few end -- (following tells of it: job/kind_walk)
   return {target = got.target}
 end
 
