@@ -158,6 +158,26 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(first == 'logistic-science-pack' and not note, 'made here (status ' .. status .. '): ' .. tostring(first) .. ' / ' .. tostring(note))"#,
     )
     .await?;
+    // An expansion's first worm of a longer reach than any there was: the next look for guns is as wide as it reaches.
+    case(
+        server,
+        "new_worm",
+        &format!(
+            "{YARD}{}",
+            r#"local E, C = mod('enemies'), mod('calm')
+            for _, x in pairs(s.find_entities_filtered{type = {'turret', 'ammo-turret'}}) do if x.force ~= f then x.destroy() end end
+            s.peaceful_mode = false E.forget_ground()
+            local at = {x = 0, y = 1300}
+            local none = C.foe(s, f, at, 'mine', {'turret'})
+            local worm = s.create_entity{name = 'behemoth-worm-turret', position = {40, 1300}, force = 'enemy'}
+            worm.disabled_by_script = true
+            E.settled(s, worm.position, worm)
+            local found = C.foe(s, f, at, 'mine', {'turret'})
+            worm.destroy() s.peaceful_mode = true E.forget_ground() storage.new_guns = nil e.teleport({0, 0})
+            assert(not none and found, 'before ' .. tostring(none) .. ', after ' .. tostring(found))"#
+        ),
+    )
+    .await?;
     if wanted("danger_words") {
         danger_words(server).await?;
     }

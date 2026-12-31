@@ -424,7 +424,7 @@ function M.settled(surface, position, entity)
     at[surface.index .. "|" .. force.index .. "|" .. cx .. "," .. cy .. ",s"] = nil
   end
   for key in pairs(at) do
-    if key:find("^0|%d+|guns|") then at[key] = nil end
+    if key:find("^0|%d+|guns,") then at[key] = nil end
   end
 end
 
