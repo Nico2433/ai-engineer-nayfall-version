@@ -28,4 +28,5 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "unmade_tile", "outpost_count", "blocked_taken", "turned_belt", "stop_held", "asked_wait", "everyday_way",
     "sent_for", "kit_renamed", "bus_poles", "pair_poles", "grow_pole",
     "stand_lane", "stand_lane_in", "stand_walled", "stand_built", "stand_built_in",
+    "block_sizes",
 ];

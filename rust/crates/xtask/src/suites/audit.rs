@@ -11,6 +11,7 @@ mod ground;
 mod kinds;
 mod labs;
 mod ladder;
+mod layouts;
 mod leftovers;
 mod lines;
 mod loops;
@@ -602,6 +603,7 @@ async fn body(server: &Server) -> R<()> {
     engines::cases(server).await?;
     leftovers::cases(server).await?;
     mall::cases(server).await?;
+    layouts::cases(server).await?;
     walks::walks(server).await?;
     words_said::cases(server).await
 }
