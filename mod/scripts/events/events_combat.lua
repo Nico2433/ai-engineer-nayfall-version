@@ -162,7 +162,7 @@ guard.on(defines.events.on_entity_damaged, function(event)
       local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil
       if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end
     end
-    defense.burnt(entity)
+    defense.burnt(entity, event)
   end
 end, damaged_filters)
 guard.on(defines.events.on_post_entity_died, function(event)

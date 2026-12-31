@@ -398,8 +398,8 @@ local function dodge(rec, job)
   local e = rec.entity
   local units = {}
   for _, u in ipairs(defense.hostile_near(e, 14)) do if enemies.moves(u.type) then units[#units + 1] = u end end
-  local fires = H.hazards(e)
-  if #units == 0 and H.burning(fires, e.position, 1.6) == 0 then return nil end
+  local fires = H.hazards(e, job.pool_reach)
+  if #units == 0 and H.burning(fires, e.position) == 0 then return nil end
   rec.defense = rec.defense or {}
   local direction
   if #units > 0 then direction = defense.kite(rec, units)
