@@ -56,13 +56,15 @@ macro_rules! put_by_order {
         )
     };
 }
-// (Stone to dig at 20 and no rock to take it off instead; iron ore near, so a drill can be made and the most dug by hand holds.)
+// (Stone to dig at 20 and no rock to take it off instead. Iron ore and coal near, so a drill can be made and fuelled: else the most dug
+// by hand doesn't hold and the dig isn't told, and the suite's earlier cases leave nothing that burns.)
 macro_rules! stone_patch {
     () => {
         concat!(
             "for _,o in ipairs(s.find_entities_filtered{type='simple-entity'}) do o.destroy() end ",
             "for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end ",
-            "for x=20,21 do for y=0,1 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=500} end end "
+            "for x=20,21 do for y=0,1 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=500} end end ",
+            "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='coal',position={x+0.5,y+0.5},amount=5000} end end "
         )
     };
 }
@@ -87,7 +89,6 @@ macro_rules! stone_shown {
     ($chest:expr, $last:literal) => {
         concat!(
             stone_patch!(),
-            "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='coal',position={x+0.5,y+0.5},amount=5000} end end ",
             $chest,
             " for i=0,",
             $last,
