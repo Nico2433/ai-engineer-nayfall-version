@@ -126,7 +126,7 @@ pub async fn run() -> R<()> {
                 for _, e in ipairs(s.find_entities_filtered{name = 'long-handed-inserter', area = storage.area}) do e.destroy() break end rcon.print('{}')").await?;
             let broken = check_block(server).await?;
             println!("with a bus inserter gone: {broken}");
-            check!(T, broken["errors"][0].as_str().is_some_and(|x| x.contains("nothing brings")), "a missing input is named: {broken}");
+            check!(T, broken["errors"][0]["code"] == "check_no_input", "a missing input is named: {broken}");
 
             // The same block planned by block_shape, built and measured.
             modj(server, "game.forces.player.inserter_stack_size_bonus = 0 for _, e in pairs(game.surfaces[1].find_entities_filtered{area = storage.area}) do if e.type ~= 'character' then e.destroy() end end rcon.print('{}')").await?;

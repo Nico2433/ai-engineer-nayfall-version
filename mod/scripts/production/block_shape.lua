@@ -554,7 +554,7 @@ function M.step(search)
     local long = false
     for _, f in ipairs(spec.inserters) do long = long or f.reach == 2 end
     if not long then
-      return fewer(search, "its items come on two belts, which takes a long-handed inserter: none can be made yet")
+      return fewer(search, {code = "block_no_long_arm"})
     end
   end
   local apart = apart_of(parts, bus)
@@ -563,7 +563,7 @@ function M.step(search)
   local arrangement = all[search.index]
   local machines = count
   for _, col in ipairs(arrangement.cols) do machines = machines + #col end
-  if machines > rates.MAX_MACHINES then return next_one(search, machines .. " machines are more than a block takes", #all, shared) end
+  if machines > rates.MAX_MACHINES then return next_one(search, {code = "block_too_many", machines = machines}, #all, shared) end
   local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per_final(spec)}
   local block, height = draw(search.dear and unpriced(spec) or spec, arrangement, final, count, parts, apart)
   if not block then return next_one(search, height, #all, shared) end
