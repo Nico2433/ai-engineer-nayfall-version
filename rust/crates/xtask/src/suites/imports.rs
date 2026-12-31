@@ -221,15 +221,17 @@ async fn body(server: &Server) -> R<()> {
         "{PRE}for _,p in pairs(f.platforms) do p.destroy() end rcon.print(1)"
     ))
     .await?;
-    let v = until(&w, 30, |v| goal(v)["status"] == "BLOCKED").await?;
-    check!(
-        "imports/gone",
-        goal(&v)["status"] == "BLOCKED"
-            && goal(&v)["reason"]
-                .as_str()
-                .is_some_and(|r| r.contains("platform that brought it is gone")),
-        "{v}"
-    );
+    // (By its own log too: a pod still in the air when the platform goes brings enough to finish on what is here.)
+    let gone = |v: &Value| {
+        let told =
+            |t: Option<&str>| t.is_some_and(|t| t.contains("platform that brought it is gone"));
+        goal(v)["status"] == "BLOCKED" && told(goal(v)["reason"].as_str())
+            || goal(v)["trace"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|l| told(l.as_str())))
+    };
+    let v = until(&w, 30, gone).await?;
+    check!("imports/gone", gone(&v), "{v}");
 
     // A part another goal already makes is counted on while it has that much to spare.
     w.lua(&format!("{PRE}for _,g in ipairs(storage.goals[0].list) do g.status='CANCELLED' end storage.goals[0].list={{}} mod('jobs').cancel(rec) rec.auto=nil {PADS}local i=pad.get_inventory(defines.inventory.cargo_landing_pad_main) i.clear() i.insert{{name='iron-plate',count=600}} i.insert{{name='copper-cable',count=600}} rcon.print(1)")).await?;
