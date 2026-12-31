@@ -19,6 +19,7 @@ local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local gear = require("scripts.combat.gear")
 local grid = require("scripts.core.grid")
+local worn = require("scripts.crew.worn")
 local look = require("scripts.job.look")
 local words = require("scripts.words.init")
 local AMMO_LOW = defense_ammo.AMMO_LOW
@@ -93,9 +94,8 @@ local function take_off(rec)
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #guns do
-    local gun = guns[i].valid_for_read and barred.has(guns[i].name)
-    if ammo[i].valid_for_read and (gun or barred.has(ammo[i].name)) then arms.unload(ammo[i], main) end
-    if gun then util.move_stack(guns[i], main) end
+    if guns[i].valid_for_read and barred.has(guns[i].name) then worn.take_off(main, guns, ammo, i)
+    elseif ammo[i].valid_for_read and barred.has(ammo[i].name) then arms.unload(ammo[i], main) end
   end
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
   local pieces = armor.valid_for_read and armor.grid
