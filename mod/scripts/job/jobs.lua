@@ -451,8 +451,8 @@ local CLOCKS = {
 -- (A fight's are all of the second kind: the time a group, a siege or a look round may take.)
 local FIGHT_CLOCKS = {progress = true, fell_at = true, guard_since = true, quiet_since = true, home_since = true, clearing = true, linger = true,
   reload_since = true}
--- (Jobs of their own, and whose it is.)
-local NOT_ITS = {aside = true, aside_upkeep = true, then_job = true, auto = true}
+-- (Jobs of their own, whose it is, and records of what refused: the `walk` there is why, no walk under way.)
+local NOT_ITS = {aside = true, aside_upkeep = true, then_job = true, auto = true, skipped = true, unreached = true}
 
 -- Picks up a job that was set aside: its walks start over from where the engineer is now, and its clocks don't count the time it waited.
 function M.resume(rec, job)

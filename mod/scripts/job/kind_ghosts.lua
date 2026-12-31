@@ -293,6 +293,15 @@ end
 
 -- Ends the job when construction robots can do all that is left (working by hand while they couldn't: a roboport recharging, items
 -- missing). Returns the result, or nil.
+-- What the dig under way brought, counted against HAND_MAX once it is over: one that failed or was dropped counts what it got.
+local function dug(rec, job)
+  local d = job.dig
+  if not d then return end
+  job.dig = nil
+  local got = rec.entity.get_item_count(d.ore) - d.had
+  if got > 0 then job.mined[d.ore] = (job.mined[d.ore] or 0) + got end
+end
+
 local function hand_over(rec, job)
   local rest = {}
   for i = job.index, #job.todo do
@@ -304,6 +313,7 @@ local function hand_over(rec, job)
     local g = job.todo[i]
     if not g.ghost.valid then count_gone(rec, job, g) end
   end
+  dug(rec, job)
   job.making = nil
   job.to_robots = (job.to_robots or 0) + #rest
   engineer.halt(rec)
@@ -390,6 +400,7 @@ local kind_ghosts = {
     end
     if job.ending ~= nil then return finish(job, job.ending or nil) end
     if game.tick - job.started > GHOST_JOB_TICKS then
+      dug(rec, job)
       job.making = nil
       engineer.halt(rec)
       return finish(job, #job.todo - job.index + 1)
@@ -434,6 +445,7 @@ local kind_ghosts = {
             end
           end
         end
+        dug(rec, job)
         job.making, job.walk, job.before, job.from_base = nil, nil, nil, nil
         engineer.halt(rec)
       end
@@ -669,7 +681,6 @@ local kind_ghosts = {
           action, waiting = nil, words.say({code = "ghosts_wait_drills", ore = ore, max = HAND_MAX})
         else
           action.args.count = math.min(action.args.count or allowed, allowed)
-          job.mined[ore] = (job.mined[ore] or 0) + action.args.count
         end
       end
       -- An errand to the force's production stops once the ghost is gone, and takes no plates while a goal
@@ -686,6 +697,7 @@ local kind_ghosts = {
           return nil
         end
         sub.kind = action.kind
+        job.dig = action.kind == "mine" and patch[action.args.name] and {ore = action.args.name, had = e.get_item_count(action.args.name)} or nil
         -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
         if action.collects then job.tries[key] = job.tries[key] - 1 end
         job.making, job.making_since, job.walk, job.waiting_since, job.before = sub, game.tick, nil, nil, nil

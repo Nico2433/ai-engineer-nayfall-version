@@ -288,6 +288,61 @@ pub(super) async fn beside(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A stop of a round of its own left out for the way's danger stays that, a flight in between and all: nothing is counted against the machine.
+pub(super) async fn cut(server: &Server) -> R<()> {
+    let case = "defense/waycut";
+    set(server).await?;
+    modl(server, &format!(
+        "{ME}for _,x in ipairs({{80,-30}}) do s.create_entity{{name='steel-furnace',position={{x,0}},force=e.force}} end e.insert{{name='iron-ore',count=10}} rcon.print(1)"
+    ))
+    .await?;
+    foes(server, "behemoth-biter", 20, 74, 4).await?;
+    // (As keep-busy starts a round: the far furnace is the dangerous one, the other is served after it.)
+    modl(server, &format!(
+        "{ME}mod('jobs').start(r,'steps',{{tolerant=true,steps={{{{action='insert',x=80,y=0,item='iron-ore',count=5}},{{action='insert',x=-30,y=0,item='iron-ore',count=5}}}}}},{{what='a round'}}) rcon.print(1)"
+    ))
+    .await?;
+    let left = format!(
+        "{ME}local k=r.job and r.job.skipped rcon.print(tostring(k and k[1] and k[1].walk and k[1].walk.code))"
+    );
+    let mut said = String::new();
+    for _ in 0..40 {
+        wait_ticks(server, 15).await?;
+        said = modl(server, &left).await?.trim().to_string();
+        if said != "nil" {
+            break;
+        }
+    }
+    check!(
+        case,
+        said == "danger",
+        "the far stop is left out for danger: {said}"
+    );
+    // (What a flight does with the job it broke off, once it is over.)
+    modl(
+        server,
+        &format!("{ME}local j=r.job r.job=nil mod('jobs').resume(r,j) rcon.print(1)"),
+    )
+    .await?;
+    let now = format!(
+        "{ME}rcon.print(helpers.table_to_json{{busy=r.job~=nil,counted=((r.auto or {{}}).tries or {{}})['fuel at 80,0']~=nil,served=s.find_entity('steel-furnace',{{-30,0}}).get_item_count('iron-ore')}})"
+    );
+    let mut end = serde_json::Value::Null;
+    for _ in 0..60 {
+        wait_ticks(server, 30).await?;
+        end = modj(server, &now).await?;
+        if end["busy"] == json!(false) {
+            break;
+        }
+    }
+    check!(
+        case,
+        end["busy"] == json!(false) && end["counted"] == json!(false),
+        "the round went on to its end and the far furnace isn't counted as refusing: {end}"
+    );
+    Ok(())
+}
+
 /// A way 1 and 3 tiles past a worm's range: a walk, a clear and a reload answer alike.
 pub(super) async fn one(server: &Server) -> R<()> {
     let _feed = set(server).await?;

@@ -34,6 +34,15 @@ function M.holds(rec, chest, item)
   return at ~= nil and at.items[item] == true and not M.filled_by_itself(chest)
 end
 
+-- The chest of unit `unit` was taken down and `chest` put back for it: what is left alone there stays so in the new one.
+function M.moved(rec, unit, chest)
+  local at = rec.put_away and rec.put_away[unit]
+  if not at then return end
+  rec.put_away[unit] = nil
+  at.chest = chest
+  rec.put_away[chest.unit_number] = at
+end
+
 -- The chests, by unit number, whose `item` is to be left there: what a search for a source passes by.
 function M.units(rec, item)
   local out = {}
