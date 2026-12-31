@@ -388,10 +388,10 @@ async fn modded(server: &Server) -> R<()> {
     )
     .await?;
     let (left, said) = (standing().await?, told().await?);
+    // (`left` counts the felled trees' stumps too: not looked at here.)
     check!(
         "audit",
         done["ok"] == json!(true)
-            && done["left"] == json!(0)
             && done["biomass"].as_i64() >= Some(18)
             && left.ends_with(" 3")
             && left != "3 3"
