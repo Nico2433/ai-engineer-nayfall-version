@@ -115,10 +115,13 @@ async fn keeps_off(server: &Server) -> R<()> {
         a.destroy() b.destroy() a,b=nest(112,0),nest(75,56) \
         local to=S.leap_spot(e,{a},{x=33,y=0},'gun-turret',70,28,3) \
         local leap=to and math.min(D(to.stand,a.position),D(to.stand,b.position)) \
+        a.destroy() b.destroy() a,b=nest(112,0),nest(70,48) \
+        local too=S.leap_spot(e,{a},{x=33,y=0},'gun-turret',70,28,3) \
+        local floor=too and math.min(D(too.stand,a.position),D(too.stand,b.position)) \
         a.destroy() b.destroy() a=nest(118,0) \
         local list=S.stands_of({a},{stand={x=33,y=0},first=a},70,28) \
         local after=list[2] and D(list[2].at,a.position) \
-        rcon.print(helpers.table_to_json{first=first,reaches=reaches,leap=leap,after=after})").await?;
+        rcon.print(helpers.table_to_json{first=first,reaches=reaches,leap=leap,floor=floor,after=after})").await?;
     let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
     println!("{case}: keeps off {v}");
     check!(
@@ -126,15 +129,17 @@ async fn keeps_off(server: &Server) -> R<()> {
         v["first"].as_f64() >= Some(66.5) && v["reaches"] == true,
         "the first stand is as far from every nest as from the one it shoots: {v}"
     );
+    // (A leap may come 10 tiles nearer than the first stand's 67, and no more.)
+    let within = |k: &str| v[k].as_f64().is_some_and(|d| (56.5..66.5).contains(&d));
     check!(
         case,
-        v["leap"].as_f64() >= Some(66.5),
-        "a leap comes no nearer another nest than that: {v}"
+        within("leap") && v["floor"].as_f64() >= Some(56.5),
+        "a leap comes up to 10 tiles nearer another nest than the first stand, and no nearer: {v}"
     );
     check!(
         case,
-        v["after"].as_f64() >= Some(66.5),
-        "nor does the estimate's next stand: {v}"
+        within("after"),
+        "so does the estimate's next stand: {v}"
     );
     Ok(())
 }

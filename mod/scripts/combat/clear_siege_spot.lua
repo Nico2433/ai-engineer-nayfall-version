@@ -25,6 +25,7 @@ local COVER = 10   -- a body this near a turret of its siege is covered by it
 local OFF_FIRE = 8 -- tiles looked over for ground that doesn't burn
 -- A gun that reaches this far past what the group reaches stands at its full reach and leaps on from there; a shorter one as ever.
 local LEAP, LEAP_PAST, LEAP_COVER = 20, 3, 5
+local LEAP_NEARER = 10 -- tiles a leap may end nearer a nest or worm than the first stand; out of every worm's reach all the same
 local SHORT_STEP = 5 -- tiles: stands this much apart in how far short of the gun's distance they are count as the same
 
 -- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
@@ -76,7 +77,7 @@ local function gap(p, at, t)
 end
 
 -- A siege by leaps keeps its gun's reach, less LEAP_PAST, between the engineer and the nearest nest or worm standing, of
--- whichever group: at its first stand and at each one after.
+-- whichever group, at its first stand; a leap after it may come LEAP_NEARER nearer.
 local function all_about(e, p, r) return enemies.near(e.surface, e.force, p, r, {"unit-spawner", "turret"}) end
 local function nearest_of(list, p)
   local near = math.huge
@@ -156,7 +157,7 @@ function M.stands_of(group, spot, range, cover)
     if not first then break end
     left = beyond
     local d = util.distance(at, first.position)
-    local on = math.min(stride(cover), d - reach_of(first) - SIEGE_MARGIN, d - (range - LEAP_PAST))
+    local on = math.min(stride(cover), d - reach_of(first) - SIEGE_MARGIN, d - (range - LEAP_PAST - LEAP_NEARER))
     if on < 1 then break end
     out[#out + 1] = {at = geometry.toward(at, first.position, on), first = first.position}
   end
@@ -176,7 +177,7 @@ function M.leap_spot(e, group, from, proto, range, cover, n)
     return true
   end
   local all = all_about(e, from, range * 2)
-  local keeps = math.min(range - LEAP_PAST, nearest_of(all, from)) - 0.01 -- (nearer already: no nearer than that)
+  local keeps = math.min(range - LEAP_PAST - LEAP_NEARER, nearest_of(all, from)) - 0.01 -- (nearer already: no nearer than that)
   local heading = math.atan2(f.y - from.y, f.x - from.x)
   for _, turn in ipairs({0, 45, -45}) do
     local a, p = heading + math.rad(turn), nil
