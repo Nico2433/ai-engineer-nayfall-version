@@ -306,6 +306,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A goal that has made all a brought pile gave is counted on by nobody.
+    case(
+        server,
+        "spent_maker",
+        r#"local L = mod('goals_ledger')
+        local maker = {id = 'm9', kind = 'automate', item = 'iron-gear-wheel', recipe = 'iron-gear-wheel', rate = 60, surface = s.name, status = 'COMPLETE',
+          spent = true, tasks = {}}
+        table.insert(L.book(rec.id).list, maker)
+        local plan = {recipes = {{item = 'iron-gear-wheel', rate = 10}}, raw = {}}
+        local ok, _, _, counts = pcall(G.share_parts, rec, 'inserter', plan, {}, function() return {recipes = {}, raw = {{item = 'iron-gear-wheel', rate = 10}}} end)
+        table.remove(L.book(rec.id).list)
+        assert(ok, tostring(_))
+        assert(not counts, 'counted on: ' .. serpent.line(counts))"#,
+    )
+    .await?;
+
     // No well anywhere: asking for less doesn't help, and isn't offered.
     step(
         server,

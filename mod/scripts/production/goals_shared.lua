@@ -72,8 +72,9 @@ function P.init(M)
     return g.rate * share
   end
 
+  -- (`spent`: it made all that a brought pile gave, and makes no more.)
   local function makes_it(g, item)
-    return g.item == item and g.kind == "automate" and not goal_kinds.of(g).keeps_output
+    return g.item == item and g.kind == "automate" and not goal_kinds.of(g).keeps_output and not g.spent
       and (g.status == "ACTIVE" or g.status == "COMPLETE")
   end
 
