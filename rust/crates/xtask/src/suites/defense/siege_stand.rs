@@ -248,3 +248,33 @@ pub(super) async fn leaves_loaded(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Where either would do (one nest, no worm, turrets and a gun that reaches past them) it is the siege: the assault is for
+/// when no siege can be done. `CASE=siegefirst`.
+pub(super) async fn siege_first(server: &Server) -> R<()> {
+    let case = "defense/siegefirst";
+    let _feed = kitnext::world(server).await?;
+    let got = modl(server, "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.job=nil r.defense={kit_on=false} e.teleport({0,0}) \
+        s.request_to_generate_chunks({60,0},6) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{area={{-60,-60},{160,60}}}) do if v~=e then v.destroy() end end \
+        local tiles={} for x=-60,160 do for y=-60,60 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        e.clear_items_inside() for _,i in ipairs({{'rocket-launcher',1},{'rocket',200},{'gun-turret',10},{'piercing-rounds-magazine',200}}) do e.insert{name=i[1],count=i[2]} end \
+        local nest={s.create_entity{name='biter-spawner',position={100,0},force='enemy'}} \
+        local function ask() local plan,why=mod('clear_estimate').choose(r,{},nest) return {method=plan and plan.method or 'none',estimate=plan and plan.estimate,why=why} end \
+        local can=ask() \
+        e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() e.remove_item{name='rocket-launcher',count=1} \
+        rcon.print(helpers.table_to_json{can=can,cannot=ask()})").await?;
+    let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
+    println!("{case}: {v}");
+    check!(
+        case,
+        v["can"]["method"] == "siege" && v["can"]["estimate"]["chosen"] == "siege",
+        "a siege can be done, so it is one: {v}"
+    );
+    check!(
+        case,
+        v["cannot"]["method"] == "turrets",
+        "with no gun for a siege, the assault: {v}"
+    );
+    Ok(())
+}

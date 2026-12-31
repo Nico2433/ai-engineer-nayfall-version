@@ -123,9 +123,7 @@ return {
   end,
   assault_cant = function() return "the assault can't be done" end,
   assault_way_unsafe = function() return "the way to the assault's spot is not safe" end,
-  assault_dashes = function() return "the assault stands in a worm's reach, the siege never does" end,
-  assault_crowd = function(r) return "the assault needs " .. r.n .. " turrets at once" end,
-  assault_quicker = function() return "the assault crosses no reach and needs few turrets: it's quicker" end,
+  siege_first = function() return "a siege never stands in any reach: it is taken whenever it can be done" end,
   on_vehicle_way = function(r) return "the " .. r.name .. " at " .. serpent.line(r.at) .. " is on a vehicle's straight way: clear it first" end,
   -- What a vehicle holds (`held`: clear_vehicle.held_report's list, or nil where it has no gun) and why some of it can't go in.
   veh_held = function(r, to, say)

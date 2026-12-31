@@ -687,8 +687,8 @@ local function choose(rec, job, group)
   table.insert(reasons, job.artillery_why or {code = "no_artillery_in_range"})
   local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
   local turret_no = no
-  -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
-  -- takes a crowd of turrets; the estimate of both goes with the plan.
+  -- A siege whenever one can be done: it never stands in any reach. The assault is for when none can; the estimate of both goes with
+  -- the plan.
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
   local fetch = not (job.sally or job.support_fetched or defense.kit.chased(rec))
   local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil,
@@ -700,12 +700,10 @@ local function choose(rec, job, group)
       seconds = math.floor(siege.seconds), shots = math.floor(siege.rounds), n = siege.n, turret = siege.turret,
       support = siege.support and {n = siege.support.n, item = siege.support.item} or nil,
       stands = siege.stands and siege.stands > 1 and siege.stands or nil, last = siege.stands and math.floor(siege.last)}
-    local pick_siege = not plan or blocked or (plan.cost or 0) > 0 or plan.n > 6
-    local chose = pick_siege and (not plan and {code = "assault_cant"} or blocked and {code = "assault_way_unsafe"} or
-      (plan.cost or 0) > 0 and {code = "assault_dashes"} or {code = "assault_crowd", n = plan.n}) or {code = "assault_quicker"}
-    siege.estimate = {assault = words.say(assault), siege = words.say(sieging), chosen = pick_siege and "siege" or "assault", why = words.say(chose)}
-    if pick_siege then siege.method, siege.estimate.support = "siege", siege.support_left and words.say(siege.support_left); return siege end
-    if plan and not blocked then plan.method = "turrets"; plan.estimate = siege.estimate; return plan end
+    local chose = not plan and {code = "assault_cant"} or blocked and {code = "assault_way_unsafe"} or {code = "siege_first"}
+    siege.estimate = {assault = words.say(assault), siege = words.say(sieging), chosen = "siege", why = words.say(chose)}
+    siege.method, siege.estimate.support = "siege", siege.support_left and words.say(siege.support_left)
+    return siege
   end
   if siege_no then table.insert(reasons, siege_no) end
   if plan and not blocked then plan.method = "turrets"; return plan end

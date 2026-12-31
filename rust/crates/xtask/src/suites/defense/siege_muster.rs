@@ -1,5 +1,5 @@
 //! On the way to a siege's stand: what has it in sight and can't be met on foot has the turrets go up where it stands, and
-//! its own gun is silent while nothing has. `CASE=siegemet,siegequiet,siegeworm,siegeleap,siegemove`.
+//! its own gun is silent while nothing has. `CASE=siegemet,siegequiet,siegeworm,siegeleap,siegemove,siegefirst`.
 
 use super::*;
 
@@ -47,6 +47,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), closing).await?;
         session.server(options(), crowded).await?;
         session.server(options(), wedged).await?;
+    }
+    if wanted("siegefirst") {
+        session.server(options(), siege_stand::siege_first).await?;
     }
     if wanted("siegeleap") {
         let mut o = options();
