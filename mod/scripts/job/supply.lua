@@ -311,11 +311,7 @@ function P.where(rec, ask)
   -- (What `m`, its own or given, has by now.)
   local function stands(whose, m, far)
     local goal = goal_chests[m.unit_number]
-    if type(goal) == "table" then
-      if not on and goal.item == item then return nil end
-      goal = goal.open and "open" or nil
-    end
-    if goal == "held" then return nil end
+    if goal == "held" or type(goal) == "table" and not on and goal.item == item then return nil end
     local n = holding(m, id)
     -- (`siblings`: marked for another engineer since the own list was made.)
     if n <= 0 or goals_ledger.fuel_chest(m) or whose == "own" and jobs_supply.siblings(rec, m) then return nil end
@@ -323,7 +319,7 @@ function P.where(rec, ask)
     -- (`belts`: also what an arm or a loader takes to where it can't be told, a belt: out of its own chests, and what parts are made of out of any.)
     local told = not (row.belts == "left" and (ask.made_of or whose == "own" and not memory.role_of(rec, m)))
     return {entity = m, unit = m.unit_number, x = p.x, y = p.y, n = n, whose = whose, far = far, lag = choice.LAG[whose == "own" and 1 or 2],
-      keeps = goal ~= "open" and spare and (containers.is_chest(m.type) or row.machines == "left" and whose == "own")
+      keeps = spare and (containers.is_chest(m.type) or row.machines == "left" and whose == "own")
         and n - spare(m, item, true, told, quality) or 0,
       put_away = row.put_away == "left" and put_away.holds(rec, m, item)}
   end

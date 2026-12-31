@@ -453,13 +453,23 @@ local function settled(h, key)
   return have <= prototypes.item[name].stack_size or out_of(h, have) == 0
 end
 
--- How many of the `have` of `key` in a source stay there: its floor; of a chest something takes from the half, and a stack at least: half of
--- what would lie there had no engineer taken any.
+-- How many of the `have` of `key` stay in a chest something takes from, for what it feeds: half, and a stack at least, of what would lie
+-- there had no engineer taken any. THE one answer, for whoever asks: a chest of the force's (keep), an engineer's own, a given one or a
+-- goal's (chest_spare).
+local function share(entry, key, have)
+  local name = key:match("^[^/]+")
+  return math.max(prototypes.item[name].stack_size, math.ceil((have + out_of(taken_of(entry, key), have)) / 2))
+end
+function M.share(chest, item, quality, have)
+  return share({unit = chest.unit_number}, (not quality or quality == "normal") and item or (item .. "/" .. quality), have)
+end
+
+-- How many of the `have` of `key` in a source stay there: its floor; of a chest something takes from, its share, or all of the ammo and
+-- fuel an arm brings from it to a turret or a burner.
 local function keep(entry, key, have)
   if not entry.drawn then return M.FLOOR[entry.kind] end
-  local name = key:match("^[^/]+")
-  if feeds(entry, name) then return have end
-  return math.max(prototypes.item[name].stack_size, math.ceil((have + out_of(taken_of(entry, key), have)) / 2))
+  if feeds(entry, key:match("^[^/]+")) then return have end
+  return share(entry, key, have)
 end
 
 -- `n` of the `have` of `key` were taken from a source just now.

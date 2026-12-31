@@ -3,6 +3,7 @@
 -- base_supply.lua (`install(M, H)`). Another way out of a building than this hand is refused by `check` (xtask, hands.txt).
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
+local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
 local memory = require("scripts.crew.memory")
 local standing = require("scripts.core.standing")
@@ -251,6 +252,13 @@ return function(M, H)
       have = m.get_item_count{name = item, quality = quality} - containers.promised(m, item, quality)
       count = math.min(count, have - (drawn and H.keep(entry, key, have) or 0))
       if count <= 0 then return 0, {code = "take_kept"} end
+    end
+    -- (Its own and given chests too: what was taken counts against their share the next time, as a source's does.)
+    local arms, loaders = {}, {}
+    if not entry and containers.is_chest(m.type) then arms, loaders = feeders.taking(m) end
+    if arms[1] or loaders[1] then
+      entry, drawn, quality = {unit = m.unit_number, entity = m, drawn = true}, true, quality or "normal"
+      have = m.get_item_count{name = item, quality = quality}
     end
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
     local moved = util.move_from(m, rec.entity.get_main_inventory(), item, quality, count)

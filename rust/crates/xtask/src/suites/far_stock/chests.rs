@@ -39,6 +39,81 @@ macro_rules! insert {
     };
 }
 
+/// A chest at (20.5,8.5) whose arm feeds an assembler that makes gears of its plates.
+macro_rules! feeding {
+    ($n:literal) => {
+        concat!(
+            "local c=chest(20.5,8.5,'iron-plate',",
+            $n,
+            ") put('inserter',21.5,8.5,defines.direction.west) put('assembling-machine-1',23.5,8.5).set_recipe('iron-gear-wheel') "
+        )
+    };
+}
+/// The plates a goal's build takes, by supply's row and by the getting's own turn at the base.
+const BY_ROW: &str = "local st={} S.take_steps(rec,'iron-plate',400,st,{row='build',part=true}) pcall(J.start,rec,'steps',{steps=st}) ";
+const BY_BASE: &str = "T.looking=true ";
+const FROM_BASE: &str = "if T.looking and rec.job==nil then local a=mod('autopilot').from_base(rec,{{'iron-plate',400}},{}) if a then T.looking=false J.start(rec,a.kind,a.args) end end";
+
+/// What a chest keeps for the machine its own arm feeds: half, a stack at least, whoever asks and whatever row it asks by.
+fn kept() -> Vec<Scene> {
+    let scene = |name, setup, act, meanwhile, want| Scene {
+        name,
+        on: true,
+        setup,
+        act,
+        meanwhile,
+        want,
+    };
+    vec![
+        scene(
+            "1000 plates feeding an assembler, by row build",
+            feeding!("1000"),
+            BY_ROW,
+            "",
+            &["at(20.5,8.5)==600"],
+        ),
+        scene(
+            "the same, by the getting's turn at the base",
+            feeding!("1000"),
+            BY_BASE,
+            FROM_BASE,
+            &["at(20.5,8.5)==600"],
+        ),
+        scene(
+            "less than two stacks, by row build",
+            feeding!("150"),
+            BY_ROW,
+            "",
+            &["at(20.5,8.5)==100"],
+        ),
+        scene(
+            "less than two stacks, by the getting's turn at the base",
+            feeding!("150"),
+            BY_BASE,
+            FROM_BASE,
+            &["at(20.5,8.5)==100"],
+        ),
+        scene(
+            "a mall chest an arm fills and nothing draws from gives all of it",
+            "local c=own(rec,fed(20.5,8.5,'iron-plate',400)) ",
+            "local st={} S.take_steps(rec,'iron-plate',400,st,{row='build',part=true}) pcall(J.start,rec,'steps',{steps=st}) ",
+            "",
+            &["at(20.5,8.5)==0", "e.get_item_count('iron-plate')==400"],
+        ),
+        scene(
+            "a chest of its own: what is counted is what is taken, and half of what would lie there stays",
+            concat!(feeding!("1000"), "own(rec,c) "),
+            "T.had=S.have(rec,'build')('iron-plate',1000) local st={} S.take_steps(rec,'iron-plate',1000,st,{row='build',part=true}) pcall(J.start,rec,'steps',{steps=st}) ",
+            "",
+            &[
+                "T.had==500 or T.had",
+                "at(20.5,8.5)==500",
+                "S.have(rec,'build')('iron-plate',1000)==0",
+            ],
+        ),
+    ]
+}
+
 fn scenes() -> Vec<Scene> {
     let scene = |name, on, setup, act, want| Scene {
         name,
@@ -281,5 +356,6 @@ async fn promised(server: &Server) -> R<()> {
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     run(server, "far-stock/chests", &scenes()).await?;
+    run(server, "far-stock/kept", &kept()).await?;
     promised(server).await
 }

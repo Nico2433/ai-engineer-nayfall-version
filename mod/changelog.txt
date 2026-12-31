@@ -125,6 +125,7 @@ Date: 26. 12. 2026
     - With "Take from the force's production" on, it takes from the provider and storage chests on your bus too, not only from plain ones.
     - With it on, what the base's production doesn't bring comes from chests nothing fills or empties, instead of asking you first. It says which chest.
     - It no longer asks your leave for one chest when it may take the same thing from another.
+    - A chest whose arm feeds a machine gives the same to every job now: it keeps half, a stack at least. Some jobs left it whole and others took half.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.
     - A turret of a fight that is put up again where it fell (by robots, or by you) is loaded again and taken back with the others.
