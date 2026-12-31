@@ -421,6 +421,8 @@ local function worth(e, s, foe)
     at = util.distance(e.position, foe.position)}}, s.ammo)
   return value > arms.NOTHING * 1.01 and value or 0
 end
+-- Whether somebody is close enough to `at` to be dealt with before what is being attacked.
+local function bites_now(rec, at) return moving(rec, at, CLOSE)[1] ~= nil end
 -- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are). The loaded gun worth the most
 -- against the worm of the group (the nest, with none) is kept for the group: who comes near is shot with another. Else the group's
 -- target (line, worm, nearest), with the best of those that reach it from here; none reaches: its own defence, without the kept one.
@@ -451,7 +453,7 @@ local function kept(rec, row, ask)
     return best(rec, DEFENCE)
   end
   local other = #guns > 1 and {without = own.slot} or nil
-  if moving(rec, e.position, CLOSE)[1] or moving(rec, ask.with, CLOSE)[1] then return best(rec, DEFENCE, other) end
+  if bites_now(rec, e.position) or bites_now(rec, ask.with) then return best(rec, DEFENCE, other) end
   local target = row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
   local pick, value = nil, 0
   if target then
