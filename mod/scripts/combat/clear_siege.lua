@@ -72,6 +72,29 @@ local function name_support(job, e, first)
   end
   job.siege.filtered = not area and job.siege.support or nil
 end
+local function movers(e, range)
+  local out = {}
+  for _, u in ipairs(defense.hostile_near(e, range)) do
+    if enemies.moves(u.type) then out[#out + 1] = u end
+  end
+  return out
+end
+-- A walk refused with its own turrets right beside it: the engine's path request is stricter than the body (between two turrets
+-- it can walk out, and `walkable.flood` says so, yet no path is given from there). In quiet, the nearest one is taken up, to be
+-- asked again: one at a time, so no more than opens the way; it goes up again ahead. True when one was.
+local BOXED = 4 -- tiles: a turret farther off than this walls nobody in
+local function free_way(rec, job)
+  local e = rec.entity
+  if movers(e, QUIET_TILES)[1] then return false end
+  local near, nd
+  for _, t in ipairs(job.turrets or {}) do
+    local d = t.valid and util.distance(t.position, e.position)
+    if d and d <= BOXED and (not nd or d < nd) then near, nd = t, d end
+  end
+  if not near then return false end
+  clear_walk.tally(job)
+  return clear_walk.pick_up(rec, job, true, {near}) > 0
+end
 local WALK_TRIES = 4 -- spots round a nest tried before it gives the siege up: a path request each, answered in the walk's own time
 local function no_way(s)
   return "no place to lay the siege from can be walked to (" .. s.tries .. (s.tries == 1 and " spot" or " spots") .. " tried, the nearest at " ..
@@ -90,6 +113,7 @@ local function to_spot(rec, job, spot)
   local s, e = job.siege, rec.entity
   engineer.halt(rec)
   job.current, job.detour = nil, nil
+  if free_way(rec, job) then return false end -- (the spot isn't to blame: no try is counted)
   s.tries = (s.tries or 0) + 1
   s.walk_why = tostring(type(there) == "table" and there.message or there)
   if not s.nearest or util.distance(e.position, spot) < util.distance(e.position, s.nearest) then s.nearest = {x = spot.x, y = spot.y} end
@@ -205,13 +229,6 @@ local function stand_up(rec, job, to)
   job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
   return true
-end
-local function movers(e, range)
-  local out = {}
-  for _, u in ipairs(defense.hostile_near(e, range)) do
-    if enemies.moves(u.type) then out[#out + 1] = u end
-  end
-  return out
 end
 -- The units on the move that have it in sight, each by its own notice, whether it meets them on foot, and if not whether
 -- turrets may go up where it stands: not within reach of a worm or another's gun (calm's "reload" row asks that). All looked for
