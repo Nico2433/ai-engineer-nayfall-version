@@ -138,6 +138,37 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **What a player takes out by hand stays out** (owner, 2026-12-23): the engineer never puts back a part of its work that a player mined. It says so once and goes on with what still works; if production stands without the part, the goal pauses until told to put it back. What enemies destroy is always rebuilt. The same for lines, columns, outposts, farms, fluid lines and blocks.
 - **An old save's gaps count as taken out by hand** (owner, 2026-12-24): nobody recorded who took what was missing before the update, so autopilot puts a part of the opening back only where its remains or its ghost lie. The rest stays out, said once, and autopilot off and on brings it back. With less than half of a line, the plant or the lab left (remains and ghosts count as standing) it was taken down on purpose, or never stood: it is forgotten. Rather leave out what biters took long ago than rebuild what a player removed.
 
+## Two answers that stay
+
+Each question has one engine ([the rule](#what-the-engineer-is)). Where two still answer one, it is written here with why they stay (owner, 2026-12-27: 0.3.0 is done only then). What is only a different question isn't listed.
+
+**Until after 0.3.0, then [first to be mended](roadmap.md#next)** (owner, 2026-12-31):
+
+- **Is the way to a nest safe?**
+  - Two answer: `knowledge/calm`, which judges walks, and `clear`, with its own `route_threat` (`combat/clear_estimate.lua`).
+  - They differ: calm counts a unit only where it sees the way (30 tiles for a vanilla biter) and adds packs up. `route_threat` looks 45 tiles round, every 25 tiles of the straight line, and judges each batch alone.
+  - Why both stay: one answer changes which way of clearing is picked for some nests, and the alarm a clear has on its way has to change with it.
+  - A player could notice: `walk_to` goes that way, at most with a warning, while `clear` calls it unsafe or takes a siege over an assault. Or the other way round.
+- **How many turrets hold a wave?**
+  - Two answer: `turrets_to_hold` (`combat/defense_artillery.lua`: two up to 40 attackers, three above) and the guard's `guards_need` (`combat/guards_need.lua`, by the fight's figures for that kind).
+  - Why both stay: one count would refuse a volley or a hunt more often, and both figures come from plays.
+  - A player could notice: in a hunt or behind its artillery it stays by two turrets with 40 attackers coming, while its health is above 60%. A guard sent for such a wave may put up more.
+- **Does the danger engine only measure?**
+  - Two roles, one part: `knowledge/calm` measures the danger of a way and also weighs what serves and decides by it (`may`, `turns`, `rest`, the turret to go back to). The owner: the danger engine only evaluates; who decides by it is another.
+  - Why it stays: the split moves much code asked from many files and changes nothing a player meets.
+  - A player could notice: nothing today.
+
+**For good:**
+
+- **Which rounds for its own gun?**
+  - Two answer: keep-busy (`gun_ammo` in `auto/autopilot_defend.lua`) asks for enough of any kind that hurts what is coming, the soonest made. Arming, the kit's too (`defense.arm`), loads the better kind. Both choose by the figures of `knowledge/arms`.
+  - Why both stay: keep-busy's is survival, ahead of the labs' packs. A better kind is a comfort, made from what is spare.
+  - A player could notice: with enough plain magazines, keep-busy makes no better ones for its own gun.
+- **Which danger stops a landing?**
+  - Two answer: `job/kind_travel.lua` (going down from a platform) and `job/travel_ride.lua` (a one-way rocket a mod pack offers). `knowledge/danger` gives the level; each says for itself that "deadly" stops it, and "risky" unless told to go anyway.
+  - Why both stay: a landing is no walk, so `calm` doesn't judge it.
+  - A player could notice: nothing, the two rules are the same.
+
 ## Project
 
 - **A reason is data while code hands it on, and its sentence is made once, at the way out** (2026-12-30). A reason is what code of the mod receives as why something didn't happen: returned beside nil, false or a status word, kept in something that outlives the call, or joined into another reason. It is a code and facts. Words are what a function made to speak answers with (a description, a note, a warning), a blocker's `text` beside its `code`, what is thrown to whoever asked, a field of a reply that nothing in the mod reads back, and all of `tool/`, `net/` and `ui/`: those stay sentences. No code decides by reading either. `check`'s `said` and `read` rules hold this (`rust/crates/xtask/reasons.txt`).

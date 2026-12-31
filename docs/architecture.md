@@ -101,14 +101,38 @@ PROCEDURE  arm (for: attack a nest · asked by: a player)
 
 ## Where it stands
 
+As of 0.3.0. An engine here **evaluates** (says how things are), **decides** (says what is done) or **acts** (touches the game).
+
+| Matter | Engine | What it does today |
+|---|---|---|
+| Who has the engineer | `job/jobs_break` | decides |
+| Where an item is had, how much, wait, make or go | `job/supply` | decides. `job/base_supply` says whether it may take from a building, and takes |
+| Hand crafting | `crew/crafts` | decides the queue and crafts |
+| What a machine is fed | `job/feed` | decides and puts it in |
+| Machines switched off | `production/machine_off` | decides and switches |
+| The research the engineer queues by itself | `production/research_own` | decides and queues. A research that was asked for is queued by its tool |
+| Whose ground a spot is | `job/ground` | evaluates |
+| Putting a building down | `job/build_site`, `job/put_down` | act. Whether it can stand is `core/util`'s `can_build` |
+| Moving | `crew/motion`, `job/jobs_walking` | motion acts: every step, pedal and path request. The walking job judges a walk on its way and turns it back |
+| Danger | `knowledge/danger`, `knowledge/calm`, `knowledge/refuge` | danger evaluates a spot; calm evaluates a way and also decides who goes; refuge says where to run |
+| Who may talk to the engineer or use it, who is an enemy | `core/access`, `core/enemies` | decide |
+| Which ammo and turret | `knowledge/arms` (values: `knowledge/threat`) | decides |
+| What is fired at, with which gun | `crew/shot`; `crew/engineer_reflex` | shot decides; the reflex holds the trigger and the gun in hand |
+| Which guns are carried, with which rounds | `combat/gear`, `combat/wear` | gear decides; wear puts it on |
+| Whether a fight on foot is won, how many turrets it takes | `combat/match`, `combat/turret_need` | evaluate |
+| Who sees to an attack, with how many turrets | `combat/guards` | decides; keep-busy makes the trip (`auto/autopilot_defend`) |
+| Getting away | `combat/defense_reaction` | decides and acts |
+| Turrets' rounds, damaged buildings | `combat/defense_upkeep`, `combat/mend` | decide and act |
+
 | Layer | Today |
 |---|---|
-| Engine | There: who has the engineer (`job/jobs_break`), mending a damaged building by hand (`combat/mend`, which takes its repair pack from where `job/supply` says one lies, and with none anywhere has `crew/crafts` make it), hand crafts (`crew/crafts`), machines switched off (`production/machine_off`), whether something can be built (`core/util` `can_build`), how a body and its vehicles move (`crew/motion`: every step, pedal, spidertron's way and request for a path). Half there: where an item is had (`job/supply`), the fights |
-| Action | The job kinds (`job/kind_*`) and the tools. Many still choose and write to the game themselves |
-| Procedure | Goals (`production/goals*`), autopilot's plans (`auto/`), `clear` and `arm` (`combat/`). They still decide much of what an engine should |
-| Knowledge | `knowledge/`, `core/proto`, `core/enemies`, `compat/` |
+| Action | The job kinds (`job/kind_*`) and the tools. Few still write to the game. Four kinds still choose how an item is had (`insert`, `give`, `place`, `ghosts`), `travel` which danger stops a landing, and `goal`'s resume how a goal goes on |
+| Procedure | Goals (`production/goals*`), autopilot's plans (`auto/`), `clear` and `arm` (`combat/`). Several still work out for themselves whether a thing can be had, and keep-busy's state is read and written outside `auto/` |
+| Knowledge | `knowledge/`, `core/proto`, `core/enemies`, `compat/`. `knowledge/calm` decides, `knowledge/milestones` chooses keep-busy's next goal, and `knowledge/parts` and `knowledge/arms` still write to the game |
 
-What is still outside an engine is counted, not guessed: the lists of [`check`](../CLAUDE.md#what-check-refuses-outside-the-owner) (`changes.txt`, `beside.txt`, `engines.txt`, `engines_several.txt`) name each file, and may only shrink.
+What is not split yet is listed in the roadmap, [first after 0.3.0](roadmap.md#next). Questions that keep two answers are in [decisions](decisions.md#two-answers-that-stay).
+
+What is still outside an engine is counted, not guessed: the lists of [`check`](../CLAUDE.md#what-check-refuses-outside-the-owner) (`changes.txt`, `beside.txt`, `engines.txt`, `engines_several.txt`) name each file with its reason, and may only shrink.
 
 ## Moving to it
 
@@ -119,10 +143,10 @@ What is still outside an engine is counted, not guessed: the lists of [`check`](
   2. **Design it**: its steps as actions, the engine each one asks, what moves into those engines, the answers, how it stops.
   3. **Build it** by the design, by someone else.
   4. **The designer evaluates it**, then it is joined.
-- The engines move with the procedures that ask them: a step's decision goes into its engine when that step is done. The order is in the [roadmap](roadmap.md#next); getting an item comes first, because nearly every other procedure uses it.
+- The engines move with the procedures that ask them: a step's decision goes into its engine when that step is done. Getting an item came first, because nearly every other procedure uses it. What 0.3.0 left is in the [roadmap](roadmap.md#next).
 - An engine has moved when its row in `check`'s lists is empty, nothing in it is outside its one matter, its answers are the four above, and its decisions have cases that need no game played out.
 - **0.3.0 is done when** (owner, 2026-12-27: it is the last restructuring; 0.2.80 was meant to be it and still had repeated code and several places deciding the same thing):
-  1. every question with two answers found level by level has one, or stands written down with why both stay;
+  1. every question with two answers found level by level has one, or stands [written down](decisions.md#two-answers-that-stay) with why both stay;
   2. no line of `check`'s lists waits for a step: what is left says "stays, because";
   3. somebody who designed and built none of it goes through the whole mod looking for a second decider or a copied rule, and what is found is mended before the release.
 - **After it**, a new feature names in its design the engine that decides each of its questions. A question that has an engine becomes a rule of that engine, never a second place; one that has none gets its engine first. A mend that needs a second place is a sign that the engine lacks a fact or a rule.
