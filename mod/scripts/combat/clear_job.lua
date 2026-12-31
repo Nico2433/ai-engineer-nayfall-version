@@ -52,6 +52,7 @@ local home = clear_scan.home
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
 local aim = clear_stages.aim
+local nearest_left = clear_stages.nearest_left
 local cease = clear_stages.cease
 local hurt = clear_stages.hurt
 local shoot = clear_stages.shoot
@@ -78,7 +79,8 @@ function stages.drive(rec, job)
   job.home = job.home or util.pos(v.position)
   job.full = job.full or v.health
   if e.vehicle == v then board_load(rec, job) end
-  local _, target, td = aim(e, job, v.position, job.plan.range)
+  aim(rec, job, v.position, job.plan.range) -- (so the fight's first tick has its list and target)
+  local target, td = nearest_left(job, v.position)
   if not target then
     if e.vehicle == v then engineer.leave_vehicle(rec) end
     cease(rec)
@@ -128,7 +130,7 @@ function stages.combat(rec, job)
     job.engaged = engaged
   end
   if engaged then job.center = {x = engaged.position.x, y = engaged.position.y} end
-  local shot = aim(e, job, v.position, plan.range)
+  local shot = aim(rec, job, v.position, plan.range)
   if not engaged then
     -- (Nothing left but biters: seen off from the seat, not stepped out among.)
     job.clearing = job.clearing or game.tick
@@ -193,7 +195,7 @@ function stages.leave(rec, job)
   if not (v.valid and e.vehicle == v) then return finish(rec, job, job.leave_why and words.say(job.leave_why) or "the vehicle is gone") end
   if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, nil) end
   local center = job.center or e.position
-  local shot = aim(e, job, v.position, plan.range)
+  local shot = aim(rec, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
   -- (This group is done and another waits, nothing on it: it goes straight on from the seat, driving, not out and in again.)
   if not job.leave_why and #alive(job.group) == 0 and not defense.any_hostile(e, 20) then

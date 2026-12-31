@@ -45,6 +45,7 @@ M.sight, M.defend = reflex.sight, reflex.defend
 M.running, M.aim, M.lock, M.unlock, M.locked, M.reserved = reflex.running, reflex.aim, reflex.lock, reflex.unlock, reflex.locked, reflex.reserved
 M.shoot_guard, M.select_gun, M.engage, M.choose, M.guarded = shot.clear_to_fire, shot.select, shot.engage, shot.choose, shot.guarded
 M.may_shoot, M.struck, M.forget_gone = shot.may_shoot, shot.struck, shot.forget_gone
+M.SCAN_EVERY = shot.SCAN_EVERY
 M.care = care.care
 M.SCHEMA = migrate.SCHEMA
 M.tag_plans = migrate.tag_plans
