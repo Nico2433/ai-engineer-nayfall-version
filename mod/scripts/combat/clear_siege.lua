@@ -18,6 +18,7 @@ local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
 local match = require("scripts.combat.match")
 local calm = require("scripts.knowledge.calm")
+local walkable = require("scripts.core.walkable")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -79,21 +80,24 @@ local function movers(e, range)
   end
   return out
 end
--- A walk refused with its own turrets right beside it: the engine's path request is stricter than the body (between two turrets
--- it can walk out, and `walkable.flood` says so, yet no path is given from there). In quiet, the nearest one is taken up, to be
--- asked again: one at a time, so no more than opens the way; it goes up again ahead. True when one was.
-local BOXED = 4 -- tiles: a turret farther off than this walls nobody in
+-- Its own turrets right beside it shutting a way the path finder won't give (between two it can walk out, and `walkable.flood`
+-- says so, yet no path is given from there; a straight step only presses into them). In quiet, the nearest one is taken up, to
+-- be asked again: one at a time, so no more than opens the way. True when one was.
+local BOXED = 3 -- tiles to its box: a turret farther off than this walls nobody in
+local PRESSED = 30 -- ticks a straight step may go without moving the body
 local function free_way(rec, job)
   local e = rec.entity
   if movers(e, QUIET_TILES)[1] then return false end
   local near, nd
   for _, t in ipairs(job.turrets or {}) do
-    local d = t.valid and util.distance(t.position, e.position)
+    local d = t.valid and siege_spot.gap(e.position, t.position, t)
     if d and d <= BOXED and (not nd or d < nd) then near, nd = t, d end
   end
   if not near then return false end
   clear_walk.tally(job)
-  return clear_walk.pick_up(rec, job, true, {near}) > 0
+  if clear_walk.pick_up(rec, job, true, {near}) == 0 then return false end
+  job.siege.took = true
+  return true
 end
 local WALK_TRIES = 4 -- spots round a nest tried before it gives the siege up: a path request each, answered in the walk's own time
 local function no_way(s)
@@ -565,6 +569,16 @@ function stages.siege_fire(rec, job)
       -- all the same where it finds none, its turrets standing on the very spot, or where that ended a step short. That can leave
       -- it shut in between them (`job.shut`): the next walk takes back those in reach first, clear_walk.)
       if job.siege.straight then
+        local still = job.siege.still
+        if not still or util.distance(still, e.position) > 0.05 then
+          job.siege.still = {x = e.position.x, y = e.position.y, tick = game.tick}
+        elseif game.tick - still.tick >= PRESSED then
+          -- (Pressed against something: what of its own shuts the way is taken up and the path asked again, else the closing ends.)
+          job.siege.still, job.siege.straight, job.current = nil, nil, nil
+          if not free_way(rec, job) then job.siege.closing = CLOSE_TICKS end
+          motion.step(rec, nil)
+          return
+        end
         job.shut = true
         local way = H.step_toward(e, near.position.x - e.position.x, near.position.y - e.position.y) -- (nil: walled in)
         motion.step(rec, way)
@@ -574,8 +588,13 @@ function stages.siege_fire(rec, job)
       local ok, there = pcall(walk, rec, job, spot)
       if not ok then util.unexpected("siege close walk", there) end
       if not ok or there then
-        job.siege.straight, job.current = true, nil
+        -- (No straight step into a building of its own: what of its own shuts the way is taken up instead, and the path asked
+        -- again; with none of them in reach the closing ends.)
+        local blocked = walkable.crosses(e, e.position, spot)
+        job.current, job.siege.still = nil, nil
         engineer.halt(rec)
+        if (not ok or blocked) and free_way(rec, job) then return end
+        if blocked then job.siege.closing = CLOSE_TICKS else job.siege.straight = true end
       end
       return
     end

@@ -2691,7 +2691,8 @@
   "fuel": {
     "coal_burns": "function",
     "fuel_item": "function",
-    "instead": "function"
+    "instead": "function",
+    "work_fuel": "function"
   },
   "gear": {
     "ROLE_KEYS": "table",
@@ -3739,7 +3740,8 @@
     "can_have": "function",
     "entity_at": "function",
     "smelts_into": "function",
-    "sources_of": "function"
+    "sources_of": "function",
+    "to_dig": "function"
   },
   "jobs_gather": {
     "gathered": "function",
@@ -4627,6 +4629,7 @@
     "boiler_by": "function",
     "coal_on_belts": "function",
     "engines_standing": "function",
+    "free": "function",
     "grown": "function",
     "growth_area": "function",
     "growth_dir": "function",
@@ -5672,6 +5675,7 @@
     "N": "number",
     "SIDE": "number",
     "STEP": "number",
+    "crosses": "function",
     "flood": "function",
     "free": "function",
     "ground_of": "function",

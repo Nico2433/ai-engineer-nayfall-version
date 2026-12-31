@@ -224,13 +224,13 @@ function M.shore_next_to(surface, water, from)
   return best
 end
 
--- Whether a building at p reaching `half` tiles each way (0.5 for a pipe or pump; a boiler's or engine's longer
--- half side) stays out of every box of `avoid` (nil: no boxes): the steam plant keeps out of fluid lines' blocks
--- (grown a tile, so its pipes never stand beside theirs and join them).
-local function outside(p, avoid, half)
-  local mine = geometry.box_around(p, half or 0.5)
+-- Whether `name` at p, turned `dir` (0-3), has its ground free of every box of `avoid` (nil: no boxes): the one measure of it,
+-- for the shore search, the plan and the last look before it is built (two that differ plan and refuse the same spot for
+-- ever). Its collision box, less a little: the offshore pump's reaches a tenth past its tiles, and the tile beside it is free.
+function M.free(name, p, dir, avoid)
+  local mine = geometry.footprint(prototypes.entity[name], p, dir or 0, 0.15)
   for _, a in ipairs(avoid or {}) do
-    if geometry.overlaps(mine, a, 0.05) then return false end
+    if geometry.overlaps(mine, a) then return false end
   end
   return true
 end
@@ -244,7 +244,7 @@ local STEP = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
 local function pumps_from(surface, spots, from, avoid)
   local out = {}
   for _, s in ipairs(spots) do
-    if outside(s.position, avoid) and pumps_water(surface, s.position) then
+    if M.free("offshore-pump", s.position, s.direction, avoid) and pumps_water(surface, s.position) then
       out[#out + 1] = {position = s.position, direction = s.direction, d = util.distance(from, s.position)}
     end
   end
@@ -272,7 +272,7 @@ function M.spot(surface, force, spots, from, avoid)
       local p = pump.position
       local boiler = {x = p.x + 2 * back[1] + 0.5 * side[1], y = p.y + 2 * back[2] + 0.5 * side[2]}
       local engine = {x = boiler.x + 3.5 * side[1], y = boiler.y + 3.5 * side[2]}
-      if outside(boiler, avoid, 1.5) and outside(engine, avoid, 2.5) and can_place(surface, force, "boiler", boiler, turned)
+      if M.free("boiler", boiler, turned, avoid) and M.free("steam-engine", engine, turned, avoid) and can_place(surface, force, "boiler", boiler, turned)
           and can_place(surface, force, "steam-engine", engine, turned) then
         return {offshore_pump = spot(p, pump.direction), boiler = spot(boiler, turned), steam_engine = spot(engine, turned)}
       end
@@ -325,12 +325,12 @@ function M.plant(surface, force, spots, from, can_pipe, avoid)
     for k = 0, MAX_PIPES do
       if k > 0 then
         local pipe = {x = p.x + k * back[1], y = p.y + k * back[2]}
-        if not (outside(pipe, avoid) and can_place(surface, force, "pipe", pipe, 0)) then break end
+        if not (M.free("pipe", pipe, 0, avoid) and can_place(surface, force, "pipe", pipe, 0)) then break end
         pipes[k] = util.pos(pipe)
       end
       local boiler = {x = p.x + (2 + k) * back[1] + 0.5 * side[1], y = p.y + (2 + k) * back[2] + 0.5 * side[2]}
       local engine = {x = boiler.x + 3.5 * side[1], y = boiler.y + 3.5 * side[2]}
-      if k >= 3 and outside(boiler, avoid, 1.5) and outside(engine, avoid, 2.5) and can_place(surface, force, "boiler", boiler, turned)
+      if k >= 3 and M.free("boiler", boiler, turned, avoid) and M.free("steam-engine", engine, turned, avoid) and can_place(surface, force, "boiler", boiler, turned)
           and can_place(surface, force, "steam-engine", engine, turned) then
         -- Room for more rows further back, each a boiler and two engines long, and a lane on the boilers'
         -- far side for the fuel belt and its inserters.

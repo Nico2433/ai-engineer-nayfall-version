@@ -91,15 +91,17 @@ fn scenes() -> Vec<Scene> {
         scene(
             "a pasted plan of two kinds sharing a part that lies far, too little of it for both: the plates the take will lack are counted before it starts",
             true,
-            "fed(-139.5,-24.5,'iron-gear-wheel',9) e.insert{name='iron-plate',count=11} e.insert{name='copper-plate',count=100} for _,n in ipairs({'transport-belt','inserter','electronic-circuit','copper-cable','iron-gear-wheel'}) do f.recipes[n].enabled=true end for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end for i=0,4 do s.create_entity{name='entity-ghost',inner_name='inserter',position={11.5+i,10.5},force=f} end for i=0,9 do s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,14.5},force=f} end",
+            "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=5000} end end fed(-139.5,-24.5,'iron-gear-wheel',9) e.insert{name='iron-plate',count=11} e.insert{name='copper-plate',count=100} for _,n in ipairs({'transport-belt','inserter','electronic-circuit','copper-cable','iron-gear-wheel'}) do f.recipes[n].enabled=true end for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end for i=0,4 do s.create_entity{name='entity-ghost',inner_name='inserter',position={11.5+i,10.5},force=f} end for i=0,9 do s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,14.5},force=f} end",
             "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=12,radius=12}) T.said=serpent.line(ok and r or {no=r})",
             &["T.said:find('more iron%-plate') and true or T.said"],
         ),
+        // (Both put their own stone down: without any in reach no drill can be made, and the take says nothing of what is mined first.
+        // Alone the map's own rocks do; by here in the whole suite there are none left.)
         // (No light armor: with 45 plates in the pack it now and then starts crafting one, which takes 40 of them.)
         scene(
             "two kinds, each coverable alone by the plates in the pack and not both: the pack is spent once, and the 25 lacking are said",
             true,
-            "f.recipes['light-armor'].enabled=false e.insert{name='iron-plate',count=45} e.insert{name='copper-plate',count=100} for _,n in ipairs({'transport-belt','inserter','electronic-circuit','copper-cable','iron-gear-wheel'}) do f.recipes[n].enabled=true end for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end for i=0,9 do s.create_entity{name='entity-ghost',inner_name='inserter',position={11.5+i,10.5},force=f} s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,13.5},force=f} s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,14.5},force=f} end",
+            "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=5000} end end f.recipes['light-armor'].enabled=false e.insert{name='iron-plate',count=45} e.insert{name='copper-plate',count=100} for _,n in ipairs({'transport-belt','inserter','electronic-circuit','copper-cable','iron-gear-wheel'}) do f.recipes[n].enabled=true end for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end for i=0,9 do s.create_entity{name='entity-ghost',inner_name='inserter',position={11.5+i,10.5},force=f} s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,13.5},force=f} s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,14.5},force=f} end",
             "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=12,radius=12}) T.said=serpent.line(ok and r or {no=r})",
             &["T.said:find('25 more iron%-plate') and true or T.said"],
         ),

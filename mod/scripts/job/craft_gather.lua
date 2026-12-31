@@ -109,12 +109,13 @@ local function bring(rec, list, steps, anyway, by, row)
     end
   end
   local told = #said > 0 and table.concat(said, " ") or nil
-  if next(short) then return fetched, x.crafts, short, scanning, told end
+  -- (With something else short too: what can be smelted is, for a caller that takes the takes as far as they go, P.partly.)
   if #smelts > 0 and not making.furnace_steps(rec, smelts, steps) then
     for _, s in ipairs(smelts) do short[s.plate] = s.count end
     drop_kit()
-    return fetched, x.crafts, short, scanning, said[1] and table.concat(said, " ") or nil
+    told = said[1] and table.concat(said, " ") or nil
   end
+  if next(short) then return fetched, x.crafts, short, scanning, told end
   return fetched, x.crafts, nil, nil, told
 end
 
@@ -155,6 +156,8 @@ end
 -- owner asked for this craft, so what is still lacking is also taken from the kit chest (which supply
 -- leaves for arming otherwise). Fourth, what to tell of it: with the steps, what comes from where that
 -- wouldn't be expected; with a shortage, why the chests holding it were left. `anyway`: the base has been looked through for long enough.
+-- With a shortage, fifth and sixth: the takes and the smelting as far as they go, and what they fetch, for who digs the rest itself
+-- (kind_place).
 function P.plan(rec, recipe, count, hold, ordered, anyway, part, row)
   local steps = {}
   local fetched, _, short, scanning, told = bring(rec, ingredients(recipe, count), steps, anyway, ordered and rec.owner or ordered == false and "ai" or nil, row)
@@ -163,7 +166,7 @@ function P.plan(rec, recipe, count, hold, ordered, anyway, part, row)
     -- ("Still being looked for" is an answer only for who says so.)
     if next(scanning) and not part then supply.refuse() end
     local less = not next(scanning) and enough(rec, recipe, count, short) or nil
-    return nil, short, scanning, less and told and less .. " " .. told or less or told
+    return nil, short, scanning, less and told and less .. " " .. told or less or told, steps, fetched
   end
   if not hold then crafts.reserve(rec, "request", fetched) end
   steps[#steps + 1] = {action = "craft", recipe = recipe.name, count = count}

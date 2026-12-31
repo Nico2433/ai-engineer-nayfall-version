@@ -18,7 +18,7 @@
 flowchart TD
   place([Place a building]):::start --> can{"One to be had, and allowed at that spot?"}:::ask
   can -->|no| no([Refused, saying why]):::bad
-  can -->|yes| get["Crafts one if it holds none; digs for what that lacks"]:::act
+  can -->|yes| get["Crafts one if it holds none: what the craft lacks is fetched as for craft, what is left short is dug"]:::act
   get --> down([Puts it down, below]):::start
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
   classDef ask fill:#fff3c4,stroke:#c79a00,color:#111
@@ -29,7 +29,7 @@ flowchart TD
 
 | Box | Code | Case |
 |---|---|---|
-| `place`, `can`, `no` | `job/kind_place.lua` `start`, `tick`; `knowledge/site.lua` `tower_refusal`; `job/jobs_find.lua` `can_have` | `game/place`, `game/drill` |
+| `place`, `can`, `no` | `job/kind_place.lua` `start`, `tick`; `knowledge/site.lua` `tower_refusal`; `job/jobs_find.lua` `can_have`, `to_dig`; `job/craft_gather.lua` `plan` | `game/place`, `game/drill`, `audit/place_stored` |
 | `get` | `job/kind_place.lua` `start`, `tick`; `job/jobs_gather.lua` `start_gathering` | `game/drill` |
 | `down` | `job/kind_place.lua` `tick` | `game/place` |
 
