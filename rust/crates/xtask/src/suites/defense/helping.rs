@@ -474,12 +474,12 @@ async fn helphurt(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Helping, its escape puts no turrets down (it carries them, and would for a biter that outruns it).
+/// Helping, its escape puts no turrets down (it carries them, and would for a biter that outruns it) until something bites it.
 async fn helpnoturrets(server: &Server) -> R<()> {
     let _feed = helped(server, "defense-helpnoturrets", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface e.insert{name='gun-turret',count=6} e.insert{name='firearm-magazine',count=40} \
       f.teleport({0,0}) storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
-    modl(server, "local r=storage.engineers[0] local e=r.entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x,e.position.y-10},force='enemy'} storage.biter.disabled_by_script=true mod('defense').engaged(r,storage.biter) rcon.print(1)").await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x,e.position.y-10},force='enemy'} storage.biter.disabled_by_script=true storage.biter.destructible=false mod('defense').engaged(r,storage.biter) rcon.print(1)").await?;
     check_eq!(
         "defense/helpnoturrets",
         job_of_first(server).await?,
@@ -496,6 +496,16 @@ async fn helpnoturrets(server: &Server) -> R<()> {
         turrets.trim(),
         "0 6",
         "turrets down, turrets carried"
+    );
+    // (Bitten on that escape, it is its own life.)
+    modl(server, "local e=storage.engineers[0].entity e.damage(1,'enemy','physical',storage.biter) rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    let turrets = modl(server, "local e=storage.engineers[0].entity rcon.print(#e.surface.find_entities_filtered{name='gun-turret'}..' '..e.get_item_count('gun-turret'))").await?;
+    check_eq!(
+        "defense/helpnoturrets",
+        turrets.trim(),
+        "2 4",
+        "once bitten"
     );
     Ok(())
 }

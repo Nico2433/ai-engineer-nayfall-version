@@ -452,8 +452,9 @@ function M.engaged(rec, target)
   if now == "standing" then return end
   rec.defense = d
   M.kit_comes_on(d)
-  -- (Begun early while it helps it puts no turrets down: `dropped` says that is done with.)
-  evade(rec, {stance = now, early = true, dropped = struck.helping(rec) and 0 or nil,
+  -- (Begun early while it helps it puts no turrets down, `dropped` saying that is done with, until something bites it.)
+  local spared = struck.helping(rec) and true or nil
+  evade(rec, {stance = now, early = true, spared = spared, dropped = spared and 0,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 -- The look before the trigger, on the tick the engineer's own defence has (job/jobs.lua): `target` is what that is about to fire at.
@@ -513,6 +514,7 @@ function M.engineer_hit(character, event)
       engineer.struck(rec, event.cause)
       -- (Only on its way out of burning ground, below: a hit is a fight of its own.)
       if rec.job and rec.job.out then jobs.abandon(rec) end
+      if rec.job and rec.job.spared then rec.job.spared, rec.job.dropped = nil, nil end
       local d = rec.defense or {}
       rec.defense = d
       M.kit_comes_on(d)
