@@ -39,6 +39,7 @@ mod flee;
 mod fortify;
 mod ground;
 mod guard;
+mod helping;
 mod holds;
 mod hunt;
 mod keepout;
@@ -79,6 +80,7 @@ mod upgrades;
 pub(super) mod vehammo;
 mod vehicle;
 mod whofires;
+mod worlds;
 
 use acid::*;
 use arm::*;
@@ -581,6 +583,7 @@ pub async fn run() -> R<()> {
         armlevels::cases(session).await?;
         calm::cases(session).await?;
         trip_ways::cases(session).await?;
+        helping::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)
@@ -612,40 +615,7 @@ pub async fn run() -> R<()> {
                 .server(StartOptions::port(ports::DEFENSE_FIGHTS), fights)
                 .await?;
         }
-        if wanted("gleba") {
-            session
-                .server(planets::options("gleba", ports::DEFENSE_GLEBA)?, gleba_nest)
-                .await?;
-        }
-        if wanted("storm") {
-            session
-                .server(planets::options("fulgora", ports::DEFENSE_LOADOUT)?, storm)
-                .await?;
-        }
-        if wanted("stormunder") {
-            session
-                .server(
-                    planets::options("fulgora", ports::DEFENSE_LOADOUT)?,
-                    storm_under,
-                )
-                .await?;
-        }
-        if wanted("stormwork") {
-            session
-                .server(
-                    planets::options("fulgora", ports::DEFENSE_LOADOUT)?,
-                    storm_work,
-                )
-                .await?;
-        }
-        if wanted("lignumis") {
-            session
-                .server(
-                    planets::options("lignumis", ports::DEFENSE_LIGNUMIS)?,
-                    lignumis,
-                )
-                .await?;
-        }
+        worlds::run(session).await?;
         Ok(())
     })
     .await
@@ -668,9 +638,9 @@ pub(super) const CASES: &[&str] = &[
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
     "fighttold", "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "gearback", "heal",
     "acid", "acidstand", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "blast", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegeunder", "siegeacid", "guardacid", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "whofires", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "clearsettled", "aimparked", "aimgone", "turretgone", "pellets", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "huntfar", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunswap", "gunagain", "gunmany", "siegemet", "siegequiet", "siegeworm", "siegemove", "siegeleap", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmkept", "calmghost", "calmcloser", "calmarm", "calmbehind", "calmbeside", "calmgate", "calmcomes", "calmfetch", "calmend", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "wayback", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "armrole", "armpays", "armorder", "armsecond", "armfluid", "kitmade", "armmade", "armtwo", "armalone", "armholds", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stoprounds", "stopkit", "stoporders", "armwaiting", "armstand", "armbrings", "armtwice", "armagain", "armclaimed", "armsome", "armslow", "armready", "armworn", "armbetter", "armwithout", "withoutfight", "siegewithout", "vehbreaks", "armfed", "armfarchest", "siegeunread", "armparts", "armstray",
+    "gridoffer", "kitfuel", "blast", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegeunder", "siegeacid", "guardacid", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "whofires", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "clearsettled", "aimparked", "aimgone", "turretgone", "pellets", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "huntfar", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunswap", "gunagain", "gunmany", "siegemet", "siegequiet", "siegeworm", "siegemove", "siegeleap", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmkept", "calmghost", "calmcloser", "calmarm", "calmbehind", "calmbeside", "calmgate", "calmcomes", "calmfetch", "calmend", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "wayback", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "armrole", "armpays", "armorder", "armsecond", "armfluid", "kitmade", "armmade", "armtwo", "armalone", "armholds", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stoprounds", "stopkit", "stoporders", "armwaiting", "armstand", "armbrings", "armtwice", "armagain", "armclaimed", "armsome", "armslow", "armready", "armworn", "armbetter", "armwithout", "withoutfight", "siegewithout", "vehbreaks", "armfed", "armfarchest", "siegeunread", "clearunread", "turretdry", "armmortar", "armparts", "armstray",
     "posts",
-    "bystanders",
+    "bystanders", "struck", "helping", "evadeworm", "evadethrough",
     "flee",
     "fleeways", "runheld", "fleeworm", "wayedge", "waybehind", "waycrowd", "waylost", "wayorder", "wayblock", "waytake", "wayinsert", "waycut", "waylake", "wayagain", "wayarmor", "waybuilt", "waystep", "waybeside", "wayone", "wayleg", "waygoal", "fleewater", "fleehome",
 ];

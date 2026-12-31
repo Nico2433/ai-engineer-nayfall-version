@@ -614,13 +614,13 @@ end
 
 -- A turret weighed by the threat: its damage a second against the enemies expected - their resistances per family, taken together by
 -- time to kill -, its reach against the worms' reach, its toughness against the damage they deal, and its arc and dead zone only when
--- it can't face the threat. Its ammo is the best of what is held or can be made now (only without any, what is researched).
+-- it can't face the threat. Its ammo is the best of what is held or can be made now (only without any, what is researched: `dry`).
 -- `expect`: {enemies, bearing, reach_first}.
 local function turret_value(force, e, proto, held_of, expect)
   local ok, ap = pcall(function() return gunproto.attack(proto) end)
   if not (ok and ap) then return nil end
   local enemies = expect.enemies or {}
-  local best_v, best_ammo = 0, nil
+  local best_v, best_ammo, dry = 0, nil, nil
   if proto.type == "electric-turret" then
     best_v = threat.value_vs(force, ap, nil, enemies, proto.name)
   else
@@ -639,7 +639,7 @@ local function turret_value(force, e, proto, held_of, expect)
     for _, count in ipairs({ready, researched}) do
       ctx.count = count
       local name, v = M.pick(ctx)
-      if name and v and v > 0 then best_v, best_ammo = v, name break end
+      if name and v and v > 0 then best_v, best_ammo, dry = v, name, count == researched or nil break end
     end
   end
   if best_v <= 0 then return nil end
@@ -656,12 +656,12 @@ local function turret_value(force, e, proto, held_of, expect)
   -- (Facing the threat, a narrow arc and a dead zone cost nothing: the enemies come at it from that side. Not knowing where from, they do.)
   local arc = (narrow and not expect.bearing) and 0.5 or 1
   local zone = (dead and not expect.bearing) and 0.6 or 1
-  return {value = best_v * reach * durable * arc * zone, dps = best_v, ammo = best_ammo, range = range, tough = tough, min = ap.min_range or 0}
+  return {value = best_v * reach * durable * arc * zone, dps = best_v, ammo = best_ammo, range = range, tough = tough, min = ap.min_range or 0, dry = dry}
 end
 
 -- The candidates that place an entity of a type, from the prototypes: {item, proto, score, tier, v, held} each (an ammo turret: v the
--- turret_value, tier 3 held, 2 makeable now, 1 only researched, score = tier * 1e15 + value; a wall: by health, held and makeable now
--- first), and the reasoning lines (the best first). A turret that needs power (electric ones, and ammo ones like lens lasers) only counts
+-- turret_value, tier 3 held, 2 makeable now, 1 only researched (held with no round for it held or to be made: between), score
+-- = tier * 1e15 + value; a wall: by health, held and makeable now first), and the reasoning lines (the best first). A turret that needs power (electric ones, and ammo ones like lens lasers) only counts
 -- where `at` is supplied.
 local function candidates(force, entity_type, held_of, e, at, expect)
   local out, why = {}, {}
@@ -678,7 +678,9 @@ local function candidates(force, entity_type, held_of, e, at, expect)
           local v = turret_value(force, e, proto, held_of, expect)
           if v then
             -- (Held beats makeable now beats only researched, whatever the values: a turret that can't be had is no choice.)
+            -- (Nor is one there is no round for, beside one that has them.)
             local tier = held and 3 or ((e and handcraft.count(e, n) > 0) and 2 or 1)
+            if v.dry then tier = held and 1.5 or 1 end
             score = tier * 1e15 + v.value
             c.tier, c.v = tier, v
             why[#why + 1] = {item = n, score = score, text = n .. ": " .. string.format("%.0f", v.dps) .. " damage a second against what is expected" ..

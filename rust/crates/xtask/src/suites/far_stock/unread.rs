@@ -118,6 +118,25 @@ fn scenes() -> Vec<Scene> {
             ],
         ),
         // (With no reading of the index yet a goal's plan looked into every chest anew for each thing it asked for: a quarter of a second.)
+        // (Farther than the look goes (64): by_index doesn't reach it, so only the read says it.)
+        scene(
+            "observe: a ghost's part in a far chest isn't called missing before the base is read",
+            "fed(100.5,4.5,'transport-belt',50) s.create_entity{name='entity-ghost',inner_name='transport-belt',position={3.5,3.5},force=f}",
+            "storage.base_supply=nil rec.own_view=nil T.g=mod('tools').run(0,'observe',{radius=8}).ghosts",
+            &[
+                "T.g.still_looking==true or T.g.missing_items==nil or helpers.table_to_json(T.g)",
+                "mod('tools').run(0,'observe',{radius=8}).ghosts.missing_items==nil",
+            ],
+        ),
+        scene(
+            "a blueprint's bill: a part in a far chest isn't called short before the base is read",
+            "fed(100.5,4.5,'transport-belt',50)",
+            "storage.base_supply=nil rec.own_view=nil T.short,T.cannot,T.looking=mod('blueprint_place').bill(rec,{{name='transport-belt',count=1}})",
+            &[
+                "T.looking==true or T.short==nil or 'short, and no word that it is still looking'",
+                "mod('blueprint_place').bill(rec,{{name='transport-belt',count=1}})==nil",
+            ],
+        ),
         scene(
             "planning looks into each chest once a tick, however often it is asked",
             "for i=0,9 do fed(-20.5+i*4,20.5,'iron-plate',50) end",

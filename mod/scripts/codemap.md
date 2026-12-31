@@ -227,6 +227,7 @@ To add a job kind:
 | `knowledge/base_types.lua` | What a base is made of, by the game's types, read from its prototypes: what is watched for bites and losses |
 | `knowledge/guard_places.lua` | The places guarded (`storage.guard`): what was lost, bitten, damaged or has the cloud at it, ordered rings, what was spent |
 | `knowledge/raids.lua` | What there is of a raid: an attacker's group, what the spawners keep out, the nests of a reading that reach a spot |
+| `knowledge/struck.lua` | Who hit which nest or worm and when (told by the damage event, nothing looked for): the nests and worms round what a body or its player hit lately, which says that somebody followed is attacking |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/remnants.lua` | Remnants a character can mine (some mods give the nests' corpses products): which by the prototype, where they lie, what leaves them. No source of anything planned |
@@ -256,6 +257,7 @@ To add a job kind:
 | `knowledge/refuge.lua` | Where to run from what is on the engineer: turrets, home or open ground |
 | `knowledge/faster.lua` | Whether a unit outruns the engineer |
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
+| `knowledge/threat_first.lua` | Which enemy comes first: whoever can bite already, then what it deals and how soon it is on us (part of `threat`) |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
 | `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |
 | `knowledge/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
@@ -444,6 +446,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight; a building a vehicle of ours ran into is noted |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
+| `combat/step_pick.lua` | Which of the eight probed directions a step takes |
 | `combat/defense_vehicle.lua` | Vehicle weapons and loading |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |

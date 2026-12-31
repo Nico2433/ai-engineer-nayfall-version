@@ -1,0 +1,22 @@
+# Calls that don't take supply's "not read yet" (check/unread.rs): `<file> <call> <count> <why>`. May only shrink.
+auto/autopilot_acquire supply.find 1 stays, because "scanning" counts as a way to get it, and whoever goes for it says base_unread and waits
+auto/autopilot_acquire supply.where 2 stays, because to_hand adds the index for what isn't read, and get_items takes only its own and given here, read as they stand
+combat/clear_estimate defense.supplies 1 stays, because clear_stages.pick reads the base first where that can be waited for, and says clear_unread where it can't
+combat/clear_estimate supply.have 1 stays, because clear_stages.pick reads the base first where that can be waited for, and says clear_unread where it can't
+combat/clear_support supply.where 1 stays, because siege-far waits for the look and says support_unread, and clear_stages.pick says clear_unread where it can't wait
+combat/defense_ammo supply.where 1 stays, because it hands the answer on: its askers are counted as supplies
+combat/defense_artillery M.supplies 2 stays, because nothing is called missing before the read: no_shells refuses until supply.look_over
+combat/defense_upkeep M.supplies 1 stays, because the pass returns until supply.look_over before it says what is short
+combat/kit_fetch supply.take_steps 1 stays, because M.take's askers are fortify, which waited at job/look unless urgent, and the upkeep, which comes round again
+combat/mend M.supplies 1 stays, because it is said only after `pending` found no answer still waiting
+combat/vehicle defense.supplies 2 stays, because an empty gun takes rounds from near alone, which are read as they stand
+combat/vehicle supply.so_far 1 stays, because the dry tank that goes by these names returns unread until supply.look_over
+job/kind_ghosts M.fetch_steps 1 stays, because ghost_preflight runs only once supply.look_over
+job/obtain supply.where 1 stays, because the line above answers yes while the base isn't ready
+job/supply P.take_steps 1 open: the lines lane (before_drills drops it: the starter's give_up asks without a wait of its own)
+job/supply P.where 2 stays, because supply_decide.long reads the state of both
+job/supply_count M.plan 1 stays, because stock() says `looking` itself, to who asks count and so_far
+job/supply_count M.where 1 stays, because this is what shows so far, inside `have`'s own `looking`
+production/block_parts supply.have 1 stays, because the index stands in for what isn't read (far_stock/quality: a mend right after a load)
+production/outside supply.have 1 stays, because what would be asked of the owner is held back until supply.look_over (M.unread, yielded)
+production/research_own base_supply.have 1 stays, because it only holds back a research, silently, until the next look

@@ -26,4 +26,10 @@ M.attack = keeper("attack_parameters")
 -- A vehicle's guns in slot order (LuaEntityPrototype.indexed_guns).
 M.guns = keeper("indexed_guns")
 
+-- A turret that hits what stands next to it (no minimum range): one to be put down in a fight, or to hold a front.
+function M.holds_front(proto)
+  local ap = M.attack(proto)
+  return ap ~= nil and (ap.min_range or 0) == 0
+end
+
 return M

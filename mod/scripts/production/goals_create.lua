@@ -505,6 +505,7 @@ function P.init(M, shared)
     end
     local here = M.had_here(e.force, g.rctx, function(item) return asked[item] or (goal.outside and goal.outside.need[item]) ~= nil or has(item) end)
     import_parts(g, e.force, kit, here, blockers)
+    if M.outside then M.outside.unread(rec, goal, blockers) end
     for _, b in ipairs(blockers) do
       if b.code == "NEEDS_IMPORT" and prototypes.item[b.item] then
         goal.awaits = goal.awaits or {}

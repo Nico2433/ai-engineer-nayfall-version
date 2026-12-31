@@ -190,15 +190,11 @@ local function retarget(rec, job, v)
   local gun = guns and guns[plan.gun]
   return false, {code = "veh_held", held = gun and held_report(rec, v, gun, held_in(inv, plan.gun), alive(job.group)) or nil}
 end
-local BLAST_WAIT = 5 * 60 -- held fire this long with something of ours in the blast: called off
 -- Refused for something of ours and no other ammo swapped in: after a while, why the clear leaves; nil until then.
 local function blocked(rec, job, ammo, at)
   local ok, hit = shot.clear_to_fire(rec, ammo, at)
-  if ok or not hit then job.blocked_since = nil return nil end
-  job.blocked_since = job.blocked_since or game.tick
-  if game.tick - job.blocked_since <= BLAST_WAIT then return nil end
-  job.blocked_since = nil
-  return "your " .. hit.name .. " at " .. serpent.line(util.pos(hit.position)) .. " is within " .. ammo .. "'s blast: not fired"
+  if not shot.waited(job, not ok and hit ~= nil) then return nil end
+  return {code = "blast_held", ammo = ammo, name = hit.name, at = serpent.line(util.pos(hit.position))}
 end
 -- Swaps the vehicle's guns between area and direct ammo for the situation; the plan follows the ammo of the gun it fires, and what was done is kept for the result.
 local function tune_ammo(rec, job, v, plan, center)

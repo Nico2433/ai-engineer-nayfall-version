@@ -147,6 +147,8 @@ return function(M, H)
     if as ~= "gear" and rec.job and rec.job.auto and M.kit(rec, m) then return nil, {code = "take_kit"} end
     if role then return true end
     if M.owned(rec, m) and not M.siblings(rec, m) then
+      -- (Its own too: what a chest asks the robots for is for what it feeds. A point of the request gives it all the same, as a role does.)
+      if containers.asks(m) and not shared.facade.given(rec, m, look) then return nil, {code = "take_requested"} end
       if as then return true end
       if ledger.fuel_chest(m) then return nil, {code = "take_fuel"} end
       if not containers.is_chest(m.type) and M.reserved(m, reserving(m, look)) and not shared.facade.given(rec, m, look) then return nil, {code = "take_reserved"} end

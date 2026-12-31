@@ -12,6 +12,8 @@ local function placing(r, p, more) return "memory {\"action\":\"place\",\"name\"
 local NAMED = 8
 
 return {
+  -- Following: the way to who it follows is death for now (job/kind_walk).
+  follow_barred = function(r) return "I can't get to " .. (r.who or "you") .. " for now. " .. r.why .. ". I stay as near as is safe and catch up when the way opens." end,
   -- What an order lacks and somebody else has, or makes (job/supply.before_drills), asked before drills go up. `there`: a stock {n, who,
   -- name, at, all (with the others), why, off, chest, x, y}; else `made` {rate a minute, name, at, far}. `x`, `y`: the spot a no forbids.
   supply_ask = function(r)
@@ -32,6 +34,8 @@ return {
     return text .. ". No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. " ..
       "Yes: " .. yes .. ", then the same order again. No: call " .. placing(r, r, ",\"take\":false")
   end,
+  -- Following: its gun for the nests and worms they attack is nearly empty (job/kind_walk).
+  few_for_nests = function() return "I have few rounds left for the nests and worms: I keep them to defend myself" end,
   -- `refuelling`: the order held for a refuelling trip, else one waiting for its drills.
   order_waits = function(r) return "an order of yours waits " .. (r.refuelling and "while I refuel for it" or "for its drills") end,
   -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.

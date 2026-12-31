@@ -156,6 +156,7 @@ M.KEYS = {
   status = {"ui/gui_chat", "engineer", always = true},
   status_busy = {"ui/gui_chat", "engineer", always = true}, -- "thinking" or "working": the app's word, for the status light
   stir = {"core/util"},
+  struck = {"knowledge/struck", "*"}, -- who hit which nest or worm (bodies and players), for helping who it follows
   tasks = {"job/tasks", "engineer"},
   threats = {"core/enemies", "surface_name|*"},
   test_players = {"net/bridge_test_ops"},

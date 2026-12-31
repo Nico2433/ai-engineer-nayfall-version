@@ -227,9 +227,10 @@ pub(super) async fn claimed(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
         "local r=storage.engineers[0] rcon.print(mod('crafts').queued(r,'heavy-armor'))";
     for kit in [false, true] {
         reset(server, feed).await?;
-        modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*10}==i.amount*10) end \
-            e.character_crafting_speed_modifier=-0.9 rcon.print(1)").await?;
-        let step = modl(server, "local r=storage.engineers[0] local A=mod('autopilot') A.get_items(r,A.survey(r),{{'heavy-armor',1}},'armclaimed') rcon.print(mod('crafts').queued(r,'heavy-armor'))").await?;
+        // (In one command: between two, the engineer's own care queued the armor first, and the step's order wasn't the goal's.)
+        let step = modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*10}==i.amount*10) end \
+            e.character_crafting_speed_modifier=-0.9 \
+            local r=storage.engineers[0] local A=mod('autopilot') A.get_items(r,A.survey(r),{{'heavy-armor',1}},'armclaimed') rcon.print(mod('crafts').queued(r,'heavy-armor'))").await?;
         let answer = if kit {
             modl(server, "local r=storage.engineers[0] mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) rcon.print(1)").await?
         } else {
@@ -505,7 +506,8 @@ pub(super) async fn better(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         for _,w in ipairs({{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'processing-unit',20},{'processing-unit',20},{'steel-plate',40}}) do \
         n=n+1 local plate=w[1]=='steel-plate' local m=assert(s.create_entity{name=plate and 'steel-chest' or 'assembling-machine-3',position={-14.5+4*n,8.5},force='player'}) r.built[m.unit_number]=m \
         if not plate then e.force.recipes[w[1]].enabled=true m.set_recipe(w[1]) end \
-        assert((plate and m.get_inventory(defines.inventory.chest) or m.get_output_inventory()).insert{name=w[1],count=w[2]}==w[2],w[1]) end e.character_crafting_speed_modifier=100 rcon.print(1)").await?;
+        assert((plate and m.get_inventory(defines.inventory.chest) or m.get_output_inventory()).insert{name=w[1],count=w[2]}==w[2],w[1]) end e.character_crafting_speed_modifier=100 \
+        local q=assert(s.create_entity{name='requester-chest',position={-14.5,11.5},force='player'}) q.insert{name='power-armor-mk2'} rcon.print(1)").await?;
     let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
     idle(server, feed, "armbetter").await?;
     let text = format!("{}{}", answer, ends(feed));
@@ -530,7 +532,9 @@ pub(super) async fn better(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     )
     .await?;
     println!("read\tarmbetter\tcraft gave {} | {made}", got.trim());
-    if !line.contains("craft recipe=power-armor")
+    // (The better armor in a requester chest was asked for there: it isn't offered.)
+    if text.contains("requester-chest")
+        || !line.contains("craft recipe=power-armor")
         || line.contains("take it from there")
         || got.trim() != "1"
     {
@@ -541,6 +545,6 @@ pub(super) async fn better(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         "storage.engineers[0].entity.character_crafting_speed_modifier=0 rcon.print(1)",
     )
     .await?;
-    modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{type={'assembling-machine','container'}}) do x.destroy() end rcon.print(1)").await?;
+    modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{type={'assembling-machine','container','logistic-container'}}) do x.destroy() end rcon.print(1)").await?;
     Ok(())
 }

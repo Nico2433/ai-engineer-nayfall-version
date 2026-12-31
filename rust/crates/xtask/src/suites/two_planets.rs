@@ -317,7 +317,7 @@ async fn landed(c: &Cases<'_>) -> R<()> {
         local chest = there(nauvis, "wooden-chest", 20.5, 20.5) chest.insert{name = "iron-gear-wheel", count = 50}
         assert(G.cell_recipe(rec, furnace) == nil, "the furnace is taken for the goal's") assert(G.cell_lookup(rec)(furnace.position) == nil, "and in the survey")
         assert(A.to_hand(rec)("iron-gear-wheel") == 0, "the chest is taken for the goal's") assert(not G.in_farm_area(rec, {x = 35, y = 35}), "the ground is taken for the farm's")
-        go(old) there(old, "wooden-chest", 20.5, 20.5).insert{name = "iron-gear-wheel", count = 7}
+        go(old) local own = there(old, "wooden-chest", 20.5, 20.5) own.insert{name = "iron-gear-wheel", count = 7} rec.built[own.unit_number] = own rec.built_index = nil
         assert(G.cell_lookup(rec)(at) == "steel-plate" and A.to_hand(rec)("iron-gear-wheel") == 7 and G.in_farm_area(rec, {x = 35, y = 35}), "there they are the goal's") storage.goals = {}"#,
     )
     .await?;

@@ -289,8 +289,9 @@ end
 -- What of `name` the sweep has ready nearer than `within`.
 local function swept_ready(rec, w, spare, name, within)
   local at, sum = rec.entity.position, 0
+  local has = supply.chest_has(rec, "build")
   for _, chest in ipairs(w.plate_chests or {}) do
-    if util.distance(chest.position, at) < within then sum = sum + chest.get_item_count(name) end
+    if util.distance(chest.position, at) < within then sum = sum + has(chest, name) end
   end
   for _, furnace in ipairs(w.furnaces or {}) do
     if util.distance(furnace.position, at) < within then sum = sum + sweepable(spare, furnace, name) end
@@ -318,12 +319,12 @@ local function acquire(rec, w, raw)
     if action or why then return action, why end
   end
   if raw.stone then
-    local todo, got = {}, 0
+    local todo, got, has = {}, 0, supply.chest_has(rec, "build")
     for _, chest in ipairs(w.chests) do
-      local n = util.held(chest, "stone")
-      if n > 0 and got < raw.stone then todo[#todo + 1] = take(chest, "stone"); got = got + n end
+      local n = got < raw.stone and has(chest, "stone") or 0
+      if n > 0 then todo[#todo + 1] = take(chest, "stone", n); got = got + n end
     end
-    -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
+    -- (w.chests are the engineer's own: survey reads rec.built. What they have to spare is taken even when short;
     -- the rest is mined on the next decision.)
     if got > 0 then return round(rec, todo, "collecting stone", {collects = true}) end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
@@ -371,8 +372,9 @@ local function acquire(rec, w, raw)
       local made = not recipe and producing(w, plate)
       local todo, ready = {}, 0
       -- The ore lines' plate chests first.
+      local has = supply.chest_has(rec, "build")
       for _, chest in ipairs(w.plate_chests) do
-        local n = chest.get_item_count(plate)
+        local n = has(chest, plate)
         if n > 0 and ready < wanted then todo[#todo + 1] = take(chest, plate, n); ready = ready + n end
       end
       local spare = chest_spare.counter(rec)
@@ -472,7 +474,7 @@ function P.to_hand(rec, by)
   local look, apart = {}, P.apart(rec, by)
   return function(item, material, need)
     local n = 0
-    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, look = look, made_of = material}).lines) do
+    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, ours = not need, look = look, made_of = material}).lines) do
       if line.whose ~= "force" then n = n + line.avail end
     end
     local out = apart(item)
@@ -539,7 +541,7 @@ local function get_items(rec, w, list, label, opts)
   local function places(name, need, most, exclude)
     local out = {}
     for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
-        look = look, made_of = not parts[name], own_part = true}).lines) do
+        ours = most, look = look, made_of = not parts[name], own_part = true}).lines) do
       if line.whose ~= "force" then out[#out + 1] = line end
     end
     return out

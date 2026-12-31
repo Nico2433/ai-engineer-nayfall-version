@@ -97,6 +97,8 @@ const SCENES: &[Scene] = &[
         setup: concat!(
             "for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end ",
             "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=5000} end end ",
+            // (Coal too: with nothing that burns no drill could be fuelled, and it digs the stone by hand instead of waiting.)
+            "for x=8,12 do for y=-12,-8 do s.create_entity{name='coal',position={x+0.5,y+0.5},amount=5000} end end ",
             "for _,o in ipairs(s.find_entities_filtered{type='simple-entity'}) do o.destroy() end ",
             "chest(6.5,0.5,nil,nil,'aie-test-hold')"
         ),

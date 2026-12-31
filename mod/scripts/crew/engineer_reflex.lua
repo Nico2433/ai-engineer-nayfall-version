@@ -2,6 +2,7 @@
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
+local struck = require("scripts.knowledge.struck")
 local BADLY_HURT = require("scripts.crew.shot").BADLY_HURT
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, choose, use_capsules are read through it when called)
@@ -94,8 +95,15 @@ function M.sight(rec)
   -- (capsule.lua: grenades, poison, slowdown and combat robots thrown at what is near.)
   if F.use_capsules then F.use_capsules(rec) end
   -- (Which gun is in hand and what it fires at are one choice, crew/shot's.)
-  local purpose = rec.job and rec.job.kind == "evade" and "escape" or "defence"
-  return {target = F.choose(rec, purpose).target}
+  local job = rec.job
+  local purpose, ask = job and job.kind == "evade" and "escape" or "defence", nil
+  -- (Following somebody who attacks a nest or a worm: it helps them.)
+  local with = job and job.kind == "follow" and job.with
+  local group = with and with.valid and struck.by(with, 600)
+  if group then purpose, ask = "helping", {group = group, with = with.position, from = e.position} end
+  local got = F.choose(rec, purpose, ask)
+  if got.few then job.few = got.few end -- (following tells of it: job/kind_walk)
+  return {target = got.target}
 end
 
 -- `seen`: what `sight` answered this tick, when somebody looked in between.

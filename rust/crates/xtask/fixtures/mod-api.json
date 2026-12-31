@@ -1230,6 +1230,7 @@
     "turret": "number",
     "way": "function",
     "withdraw": "number",
+    "worms_by": "function",
     "would_help": "function"
   },
   "calm_round": {
@@ -1581,12 +1582,14 @@
     "atomic_own_inside": "function",
     "atomic_too_slow": "function",
     "atomic_unfired": "function",
+    "blast_held": "function",
     "blast_on_yours": "function",
     "blast_wider": "function",
     "capsule_no": "function",
     "capsule_nothing": "function",
     "clear_short": "function",
     "clear_stalled": "function",
+    "clear_unread": "function",
     "electric_unpowered": "function",
     "enemies_at_turret": "function",
     "errands_off": "function",
@@ -1607,6 +1610,7 @@
     "fortify_turret_there": "function",
     "gather_short": "function",
     "gather_unseen": "function",
+    "gear_swapped": "function",
     "grid_left_out": "function",
     "grid_roboport_idle": "function",
     "guards_barred": "function",
@@ -2795,6 +2799,7 @@
     "gone_from_game": "function",
     "gone_resume": "function",
     "gun_holds_off": "function",
+    "import_unread": "function",
     "lightning_too_little": "function",
     "loop_needs_burners": "function",
     "mined_out_reason": "function",
@@ -2906,6 +2911,7 @@
     "forget_engineer": "function",
     "forget_missing": "function",
     "forget_surface": "function",
+    "free_lane": "function",
     "fuel_ask": "function",
     "fuel_at_hand": "function",
     "fuel_chest": "function",
@@ -3389,7 +3395,8 @@
   },
   "gun_proto": {
     "attack": "function",
-    "guns": "function"
+    "guns": "function",
+    "holds_front": "function"
   },
   "handcraft": {
     "about": "function",
@@ -3504,7 +3511,9 @@
     "engineer_dead": "function",
     "engineer_elsewhere": "function",
     "engineer_gone": "function",
+    "few_for_nests": "function",
     "few_ore_tiles": "function",
+    "follow_barred": "function",
     "ghost_unjudged": "function",
     "ghost_unsafe": "function",
     "ghosts_by_others": "function",
@@ -4445,6 +4454,7 @@
     "on_graph": "function",
     "planned": "function",
     "rate": "function",
+    "unread": "function",
     "watch": "function"
   },
   "own_trips": {
@@ -4643,7 +4653,9 @@
     "bigger_block": "function",
     "block_items_over": "function",
     "block_most": "function",
+    "block_no_long_arm": "function",
     "block_parts_over": "function",
+    "block_too_many": "function",
     "bus_ghosts": "function",
     "bus_group_short": "function",
     "bus_lacks": "function",
@@ -4653,6 +4665,17 @@
     "bus_one_belt": "function",
     "cant_pipe": "function",
     "chain_of_rows": "function",
+    "check_arm_drops": "function",
+    "check_arm_takes": "function",
+    "check_lane_mixed": "function",
+    "check_no_belt": "function",
+    "check_no_exit": "function",
+    "check_no_input": "function",
+    "check_no_maker": "function",
+    "check_no_way_out": "function",
+    "check_overlap": "function",
+    "check_poles_apart": "function",
+    "check_unpowered": "function",
     "chest_spot_search": "function",
     "column_beside_search": "function",
     "column_fewer": "function",
@@ -5079,7 +5102,8 @@
     "reaches_from": "function",
     "select": "function",
     "slots": "function",
-    "struck": "function"
+    "struck": "function",
+    "waited": "function"
   },
   "shut_in": {
     "crowd": "function",
@@ -5210,6 +5234,11 @@
   "status": {
     "kind": "function"
   },
+  "step_pick": {
+    "by_worms": "function",
+    "choose": "function",
+    "wrap": "function"
+  },
   "steps": {
     "MAX": "number",
     "cap": "function"
@@ -5237,6 +5266,10 @@
     "strikes": "function",
     "struck": "function",
     "tick": "function"
+  },
+  "struck": {
+    "by": "function",
+    "note": "function"
   },
   "supply": {
     "by_index": "function",
@@ -5344,8 +5377,10 @@
     "armor_saves": "function",
     "attack": "function",
     "bite": "function",
+    "bite_range": "function",
     "blast": "function",
     "bomb": "function",
+    "can_bite": "function",
     "capsule": "function",
     "category": "function",
     "cloud": "function",
@@ -5382,6 +5417,9 @@
     "unit_dps": "function",
     "value_vs": "function",
     "worn": "function"
+  },
+  "threat_first": {
+    "<module>": "function"
   },
   "tips": {
     "for_surface": "function",

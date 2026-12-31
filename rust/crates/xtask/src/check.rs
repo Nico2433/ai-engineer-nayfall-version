@@ -662,6 +662,7 @@ pub fn rules() -> R<()> {
         engines::check,
         changes::check,
         reasons::check,
+        unread::check,
         one_engine::check,
         one_matter::check,
         beside::check,
@@ -744,4 +745,5 @@ pub mod reasons;
 pub mod searches;
 #[cfg(test)]
 mod tests;
+pub mod unread;
 mod unused;

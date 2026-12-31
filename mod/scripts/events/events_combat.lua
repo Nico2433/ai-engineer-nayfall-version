@@ -4,6 +4,7 @@ local containers = require("scripts.core.containers")
 local enemies = require("scripts.core.enemies")
 local kept = require("scripts.core.kept")
 local parts = require("scripts.knowledge.parts")
+local struck = require("scripts.knowledge.struck")
 local util = require("scripts.core.util")
 local jobs = require("scripts.job.jobs")
 local turret_filter = require("scripts.core.turret_filter")
@@ -121,6 +122,8 @@ end, died_filters)
 local damaged_filters = {{filter = "type", type = "wall"}, {filter = "damage-type", type = "impact"}}
 for _, t in ipairs(ATTACKED_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
 for _, t in ipairs(containers.VEHICLE_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
+-- And nests and worms, for who hit them (knowledge/struck): an enemy's, so they leave the handler at its first test.
+for _, t in ipairs({"unit-spawner", "turret"}) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
 -- Only a thing of a force one of our engineers belongs to can be a fight over ours (everything below, `defense.note_attack`,
 -- `defense.vehicle_hit` and the engineer's own checks, compares with an engineer's force): a tree or rock a car runs over (neutral), a nest
 -- or a biter under fire (enemy), another force's building leave here with one pass over the engineers.
@@ -132,7 +135,11 @@ local function engineer_force(force)
 end
 guard.on(defines.events.on_entity_damaged, function(event)
   local entity = event.entity
-  if not (entity and entity.valid and engineer_force(entity.force)) then return end
+  if not (entity and entity.valid) then return end
+  if not engineer_force(entity.force) then struck.note(entity, event.cause) return end
+  -- (A turret of ours of the worms' type is heard only as before, by the filter of impacts.)
+  local kind = entity.type
+  if (kind == "unit-spawner" or kind == "turret") and not told[kind] and not (event.damage_type and event.damage_type.name == "impact") then return end
   -- A vehicle the engineer drives hit one of its own things: remembered for repair (defense.lua).
   if event.damage_type and event.damage_type.name == "impact" then defense.vehicle_hit(entity, event) end
   -- Hostile: any force that is an enemy of the damaged thing's (the biters, a mod's natives), not just the one named `enemy`.

@@ -26,7 +26,8 @@ pub(super) const CLEAN: &str = concat!(
     // (Recipes a scene switched off or on are as the research has them again, whether it passed or not.)
     "for _,q in pairs(f.recipes) do q.enabled=q.prototype.enabled end f.reset_technology_effects() ",
     "for _,r in ipairs({rec,Z}) do pcall(J.cancel,r) end ",
-    "for _,x in pairs(s.find_entities_filtered{area={{-700,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
+    // (Out to 400: a scene's far chest stands at 300, and left there it is stone a later scene is asked about.)
+    "for _,x in pairs(s.find_entities_filtered{area={{-700,-100},{400,100}}}) do if x.type~='character' then x.destroy() end end ",
     "for _,r in ipairs({rec,Z}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked','no_drills','speaker'}) do r[k]=nil end r.entity.clear_items_inside() end ",
     "storage.base_supply=nil storage.find_index=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.fuel_for=nil storage.fuel_items=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
     // (And free of a Stop: the cases that share this world call `stop`, and what is started by `jobs.start` isn't the next thing to it.)

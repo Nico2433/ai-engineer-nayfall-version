@@ -1,6 +1,7 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local words = require("scripts.words.init")
+local shots = require("scripts.crew.shot")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local turret_filter = require("scripts.core.turret_filter")
@@ -647,7 +648,6 @@ function stages.atomic_go(rec, job)
   engineer.lock(job) -- (until the rocket is away)
   next_stage(job, "atomic_fire")
 end
-local BLAST_WAIT = 5 * 60   -- held fire with something of ours in the blast this long: called off
 local SHOT_WAIT = 90        -- ticks a shot that will leave has left by
 local ON_ME = 15            -- enemies this near a rocket still waiting are dealt with first
 -- Another loaded gun in hand and the trigger left to the reflex (crew/engineer_reflex), so the engineer defends itself while the
@@ -704,15 +704,14 @@ function stages.atomic_fire(rec, job)
   if blocked then
     if not stand_by(rec, job, plan) then cease(rec) end
     motion.step(rec, nil)
-    job.blocked_since = job.blocked_since or game.tick
-    if game.tick - job.blocked_since > BLAST_WAIT then
+    if shots.waited(job, true) then
       engineer.unlock(job)
       job.no_atomic = blocked
       return finish(rec, job, blocked .. ": not fired")
     end
     return
   end
-  job.blocked_since = nil
+  shots.waited(job, false)
   if job.armed_tick and game.tick - job.armed_tick > SHOT_WAIT and enemies.any_near(e.surface, e.force, e.position, ON_ME, enemies.ROAMING_TYPES)
       and stand_by(rec, job, plan) then
     return

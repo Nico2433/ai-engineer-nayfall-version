@@ -134,6 +134,7 @@ return {
     for _, h in ipairs(r.held) do parts[#parts + 1] = h.name .. " x" .. h.n .. (h.why and (" (not usable: " .. say(h.why, to) .. ")") or "") end
     return #parts > 0 and table.concat(parts, ", ") or "no ammo for its guns"
   end,
+  blast_held = function(r) return (r.name and ("your " .. r.name .. " at " .. r.at) or "something of ours") .. " is within " .. r.ammo .. "'s blast: not fired" end,
   -- (`ammo`: said where the ammo isn't named beside it, as it is in the list of what is held.)
   blast_on_yours = function(r) return (r.ammo and r.ammo .. "'s" or "its") .. " blast (" .. r.blast .. " tiles) reaches your " .. r.name end,
   blast_wider = function(r) return "its blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
@@ -232,6 +233,11 @@ return {
     r.gun .. " and " .. r.ammo .. (r.because and ("; and " .. say(r.because, to)) or "") end,
   guards_unloaded = function(r) return r.empty .. " turrets at " .. r.at .. " are out of magazines: they get theirs before more go up." end,
   guards_resisted = function(r) return "Raids at " .. r.at .. " are " .. r.wave .. " " .. r.resists .. ": no turret ammo I have or can make harms them." end,
+  gear_swapped = function(r)
+    local out = {}
+    for _, s in ipairs(r.swaps) do out[#out + 1] = s.item .. (s.worn and " on" or " loaded") .. " instead of " .. s.was end
+    return "Changed gear: " .. table.concat(out, ", ") .. "."
+  end,
   guards_barred = function(r, to, say) return "No turret can stand at " .. r.at .. ": " .. say(r.because, to) .. "." end,
   guards_lost_again = function(r) return "Turrets at " .. r.at .. " were put back and lost again to the same enemy, " .. r.slain .. "." end,
   guards_fortified = function(r) return "The ring at " .. r.at .. " was built by order with " .. r.ring .. " turrets; raids there now ask for " .. r.asks .. "." end,
@@ -259,6 +265,7 @@ return {
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
   -- Why a support turret that is had stays behind a siege (`item`: the turret).
+  clear_unread = function() return "I haven't read what the base's chests hold yet, so I choose this fight by what I carry and what's near" end,
   support_unread = function(r) return "the " .. r.item .. " is left out: I have too few rounds for it in my pack, and the base still isn't read for them" end,
   support_no_ground = function(r) return "the " .. r.item .. " is left out: I found no ground it could shoot the nest from in safety" end,
   support_short = function(r)

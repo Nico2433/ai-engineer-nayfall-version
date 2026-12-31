@@ -72,8 +72,9 @@ function P.init(M)
     return g.rate * share
   end
 
+  -- (`spent`: it made all that a brought pile gave, and makes no more.)
   local function makes_it(g, item)
-    return g.item == item and g.kind == "automate" and not goal_kinds.of(g).keeps_output
+    return g.item == item and g.kind == "automate" and not goal_kinds.of(g).keeps_output and not g.spent
       and (g.status == "ACTIVE" or g.status == "COMPLETE")
   end
 
@@ -145,6 +146,8 @@ function P.init(M)
     add(b and b.fluid and b.fluid.chest)
     for _, u in ipairs(b and b.direct and b.direct.units or {}) do add(u.chest) end
     for _, o in ipairs(b and b.outputs or {}) do add(o.chest) end
+    local kind = goal_kinds.of(g)
+    if kind.outputs then kind.outputs(g, add) end
     return spots
   end
 

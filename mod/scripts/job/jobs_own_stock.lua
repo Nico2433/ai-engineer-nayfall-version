@@ -30,12 +30,12 @@ local P = {}
 local OWN_TYPES = {furnace = true, ["assembling-machine"] = true, container = true, ["logistic-container"] = true}
 
 -- Whether `m` is still one of the engineer's own sources: its own building (no chest a player marked for another engineer), valid, of its
--- force and surface, not a belt line's fuel chest, and (but for chests: goals' output chests are the
+-- force and surface, not a belt line's fuel chest nor one that asks the robots for things, and (but for chests: goals' output chests are the
 -- engineer's own storage) outside goals' areas. `res`: base_supply.reservations.
 local function own_ok(rec, m, res)
   local e = rec.entity
   return m.valid and owned(rec, m) and not jobs_supply.siblings(rec, m) and not base_supply.refused(rec, m) and OWN_TYPES[m.type] and m.force == e.force and m.surface == e.surface
-    and not ledger.fuel_chest(m) and not containers.hands_off(m) and (containers.is_chest(m.type) or not base_supply.reserved(m, res))
+    and not ledger.fuel_chest(m) and not containers.hands_off(m) and not containers.asks(m) and (containers.is_chest(m.type) or not base_supply.reserved(m, res))
 end
 
 -- The engineer's own sources near it (rec.built within SUPPLY_RADIUS that own_ok): one pass

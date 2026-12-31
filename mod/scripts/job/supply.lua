@@ -286,7 +286,8 @@ end
 -- whose, far, kind and entry (the force's: base_supply's)}. The rest of `ask`: quality (default normal), exclude (a unit number or a set: never taken
 -- from), near (no farther than what is near), at (where the round starts; default: where it stands), anyway (the base has been looked through for long enough),
 -- look (a table of the asker's for many items asked in one go: what its own hold and what each chest feeds is read once),
--- made_of (it is for making the thing wanted, not the thing itself), own_part (a part of it in its own far chest is worth going for).
+-- made_of (it is for making the thing wanted, not the thing itself), own_part (a part of it in its own far chest is worth going for), ours
+-- (with `most`: the asker counts its own and given places alone; the force's, near and far, aren't weighed, each asked what it feeds).
 -- Read here in this order, each only when the row asks for it: its own near it, what was given, the force's round it; farther off only when decide asks.
 function P.where(rec, ask)
   if ask.long then return long(rec, ask) end
@@ -355,7 +356,7 @@ function P.where(rec, ask)
   local looking = false
   if row.force and on then
     local held
-    held, looking = base_supply.holders(rec, item, quality, need, skip, ask.at)
+    held, looking = base_supply.holders(rec, item, quality, need, skip, ask.at, ask.ours)
     for _, p in ipairs(forces(held)) do near[#near + 1] = p end
   end
 
@@ -384,7 +385,7 @@ function P.where(rec, ask)
       end
       -- (`own_far`: its own alone, the force's aren't looked for.)
       local far, why, no
-      if row.far then
+      if row.far and not ask.ours then
         far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
         refused = no
         for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end

@@ -10,6 +10,8 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local person, person_arg, engineer_key = jobs_policy.person, jobs_policy.person_arg, jobs_policy.engineer_key
 
 local locate = require("scripts.core.where")
+local struck = require("scripts.knowledge.struck")
+local calm = require("scripts.knowledge.calm")
 
 local P = {}
 
@@ -97,6 +99,55 @@ local function await(rec, job, label, why, doing)
   end
 end
 
+-- One leg of following, toward `goal`. A walk refused as death, or turned back and ended so, doesn't end the following: its
+-- error is handed back.
+local function toward(rec, job, goal)
+  local ok, err = pcall(approach, rec, job, goal, FOLLOW_SLACK)
+  if ok then return nil end
+  local no = util.walk_no(err)
+  if not (no and no.code == "danger") then error(err, 0) end
+  job.walk, job.turned = nil, nil
+  return err
+end
+
+local ASK_AGAIN = 90 -- ticks between asking again for a way that was death
+-- Waiting for the way to open (`job.barred`): as near to `at` as is safe (calm.short_of). Whether it is, until asked again. That
+-- spot is chosen on a tick after the refusal (two looks in one tick would cost a frame), and anew only once they have moved.
+local function barred(rec, job, at)
+  local wait = job.barred
+  if not wait or game.tick >= wait.till then return false end
+  local e = rec.entity
+  if not wait.of or util.distance(wait.of, at) > FOLLOW_MOVED then
+    wait.of, wait.spot = {x = at.x, y = at.y}, calm.short_of(e, at)
+  end
+  if wait.spot and util.distance(e.position, wait.spot) > FOLLOW_SLACK then
+    if toward(rec, job, wait.spot) then wait.spot, wait.unsafe = nil, true end
+  elseif job.walk then
+    engineer.halt(rec)
+    job.walk = nil
+  end
+  return true
+end
+
+local EDGE_TICKS = 30 -- the edge of the worms' reach is looked for this often
+-- While who it follows attacks nests or worms (knowledge/struck) it goes no nearer than where none reaches: behind them when
+-- that spot is out of reach, else as far as that on the way there. Whether it is held back there now.
+local function held_back(rec, job, at)
+  if not struck.by(job.with, 600) then job.edge = nil return false end
+  local e, edge = rec.entity, job.edge
+  if not edge or game.tick - edge.tick >= EDGE_TICKS or util.distance(edge.at, at) > FOLLOW_MOVED then
+    local spot = behind(e.surface, e.name, at, e.position)
+    edge = {tick = game.tick, at = {x = at.x, y = at.y}}
+    if not calm.may(e, spot, "reload").go then edge.spot = calm.short_of(e, spot) or {x = e.position.x, y = e.position.y} end
+    job.edge = edge
+  end
+  if not edge.spot then return false end
+  if util.distance(e.position, edge.spot) > FOLLOW_SLACK then
+    if toward(rec, job, edge.spot) then edge.spot = util.pos(e.position) end
+  elseif job.walk then engineer.halt(rec) job.walk = nil end
+  return true
+end
+
 local kind_follow = {
   endless = true, -- (never ends by itself: nothing may wait for it to, jobs_making's wait_for_drills)
   start = function(rec, args)
@@ -115,11 +166,21 @@ local kind_follow = {
     if id and loops(rec, job.player) then util.fail(job.label .. " now follows you: two engineers following each other would only circle") end
     local character, label, why = whom(rec, job.player)
     if not character then
+      job.with = nil
       await(rec, job, label, why, "following")
       return nil
     end
     job.away, job.told = nil, nil
+    job.with = character -- (who its own defence may help: crew/engineer_reflex)
+    if job.few and not job.helping_said then
+      job.helping_said = true
+      util.emit(rec.id, "goal_note", {goal = job.describe, item = job.few, result = words.say({code = "few_for_nests"})})
+    end
     local at = character.position
+    if held_back(rec, job, at) then return nil end
+    -- (Caught up: what bars the way next is told anew.)
+    if util.distance(rec.entity.position, at) <= FOLLOW_GAP + FOLLOW_SLACK then job.barred = nil end
+    if barred(rec, job, at) then return nil end
     local goal = job.walk and job.walk.target
     if not goal then
       if util.distance(rec.entity.position, at) <= FOLLOW_GAP + FOLLOW_SLACK then return nil end
@@ -127,7 +188,15 @@ local kind_follow = {
       goal = nil
     end
     goal = goal or behind(rec.entity.surface, rec.entity.name, at, rec.entity.position)
-    approach(rec, job, goal, FOLLOW_SLACK)
+    local refused = toward(rec, job, goal)
+    if refused then
+      if not job.barred then
+        util.emit(rec.id, "follow_waiting", {job = job.describe, note = words.say({code = "follow_barred", who = job.label, why = refused.message})})
+      end
+      local wait = job.barred or {}
+      if wait.unsafe then wait.of, wait.unsafe = nil, nil end
+      wait.till, job.barred = game.tick + ASK_AGAIN, wait
+    end
     return nil
   end,
 }
