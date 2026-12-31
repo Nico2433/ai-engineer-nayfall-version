@@ -185,11 +185,13 @@ function stages.combat(rec, job)
   end
   if not engaged then m.post, m.avoid = nil, nil end
   vehicle.orbit(rec, m, v, job.center or e.position, circle(plan, engaged), v.type ~= "spider-vehicle" and game.tick < (m.pressed_until or 0))
-  -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
-  local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
+  -- (The trigger asks the blast rule, crew/shot's: nothing of ours by the shot, nor the vehicle itself.)
+  local area = (plan.blast or 0) > 0 and plan.ammo or nil
   -- (Area or direct ammo by the situation, and a spidertron's own aim off only while area ammo is loaded and something is close: defense.tune_vehicle_ammo.)
   if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, engaged and engaged.position or nil) end
-  if close then engineer.aim(rec, {hold = true}) else shoot(rec, shot, v.position, plan.range) end
+  local blocked = area and shot and game.tick % 5 == 0 and clear_vehicle.blocked(rec, job, area, shot.position)
+  if blocked then return leave(blocked) end
+  shoot(rec, shot, v.position, plan.range, area)
 end
 function stages.leave(rec, job)
   local e, v, plan = rec.entity, job.plan.vehicle, job.plan
@@ -206,7 +208,7 @@ function stages.leave(rec, job)
   end
   if (not clear_of or defense.any_hostile(e, 20)) and game.tick - job.since < 15 * 60 then
     vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
-    shoot(rec, shot, v.position, plan.range)
+    shoot(rec, shot, v.position, plan.range, (plan.blast or 0) > 0 and plan.ammo or nil)
     return
   end
   -- Done with this group: another one waits (taken from the seat), or the job is over and the vehicle goes home with the engineer.

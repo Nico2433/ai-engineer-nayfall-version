@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
+local shot = require("scripts.crew.shot")
 local arms = require("scripts.knowledge.arms")
 local vehicle = require("scripts.combat.vehicle")
 local route = require("scripts.crew.vehicle_route")
@@ -26,15 +27,16 @@ end
 -- from allows, or an enemy that resists it (when the group is known).
 -- (`wreck_limit`: the part of its health a vehicle may lose before the estimate refuses it; the tests set it high to see what really happens.)
 local TUNE = {wreck_limit = 0.6}
-local function held_report(rec, v, gun, slot, group, load)
+local function held_report(rec, v, gun, slot, group, load, targets)
+  targets = targets or group
   local e, ap = rec.entity, gunproto.attack(gun)
   local cats, out = categories_of(ap), {}
   for _, a in ipairs(ammo_names()) do
     if cats[a.category] then
       local n = (load and load.left(a.name) or defense.held_for(rec, v, a.name)) + ((slot and slot.name == a.name) and slot.count or 0)
       if n > 0 then
-        local hit, blast, why = arms.blast_hit(e, a.name, v.position, v), threat.blast(a.name), nil
-        if hit then why = {code = "blast_on_yours", blast = blast, name = hit.name}
+        local hit, blast, why = targets and defense.blast_on(rec, v, ap, a.name, targets), threat.blast(a.name), nil
+        if hit then why = {code = "blast_on_yours", blast = blast, name = hit.name .. " at " .. serpent.line(util.pos(hit.position))}
         elseif blast > 0 and standoff(arms.range_with(ap, a.name), 0, ap.min_range) < blast + 2 then
           why = {code = "blast_wider", blast = blast, vehicle = route.name(v)}
         elseif group then
@@ -80,7 +82,10 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
     local gun, slot = guns[i], held_in(inv, i, load)
     -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)
     local blast = gun and slot and threat.blast(slot.name) or 0
-    if gun and slot and (blast == 0 or standoff(arms.range_with(gunproto.attack(gun), slot.name), 0, gunproto.attack(gun).min_range) >= blast + 2) then
+    local ours = gun and slot and blast > 0 and defense.blast_on(rec, v, gunproto.attack(gun), slot.name, group)
+    if ours then
+      why = {code = "blast_on_yours", blast = blast, name = ours.name .. " at " .. serpent.line(util.pos(ours.position))}
+    elseif gun and slot and (blast == 0 or standoff(arms.range_with(gunproto.attack(gun), slot.name), 0, gunproto.attack(gun).min_range) >= blast + 2) then
       local ap = gunproto.attack(gun)
       local range = arms.range_with(ap, slot.name)
       local stats = threat.shot_stats(e.force, ap, slot.name)
@@ -102,12 +107,12 @@ local function vehicle_gun(rec, group, v, fighting, load, shared)
         local loss = math.floor(incoming * seconds / 2)
         why = {code = "veh_would_die", units = units, worms = worms, worm = worm, vehicle = route.name(v), loss = loss, health = math.floor(v.health)}
       -- (Asked of one not yet in it only, as for wrecking: mid-fight it fires what is left, it doesn't quit holding it.)
-      elseif not fighting and threat.rounds_for(slot.name, seconds * rate * 1.5) > usable_rounds(held_report(rec, v, gun, slot, nil, load)) then
+      elseif not fighting and threat.rounds_for(slot.name, seconds * rate * 1.5) > usable_rounds(held_report(rec, v, gun, slot, nil, load, group)) then
         why = {code = "veh_few_rounds", ammo = slot.name, vehicle = route.name(v), held = held_report(rec, v, gun, slot, group, load)}
       elseif not best or seconds < best.seconds then
         best = {vehicle = v, range = range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
           loss = incoming * seconds / 2 / v.health, rate = rate,
-          rounds = shared and usable_rounds(held_report(rec, v, gun, slot, nil, load)) or nil}
+          rounds = shared and usable_rounds(held_report(rec, v, gun, slot, nil, load, group)) or nil}
       end
     elseif gun and slot then
       why = {code = "ammo_blast_wider", ammo = slot.name, blast = blast, vehicle = route.name(v)}
@@ -135,7 +140,6 @@ end
 -- min, rate, ammo (of each), health (the least)}, or nil and why not. Their fire adds up; each does the part of the job its ammo
 -- covers. (What it costs them is clear_fleet.lua's, from where they stand.)
 local function fleet_guns(rec, group, members)
-  local e = rec.entity
   local usable, dropped, ammo, shared = {}, {}, {}, {}
   local speed, covered, range, min, rate, health = 0, 0, nil, 0, nil, nil
   for _, m in ipairs(members) do
@@ -145,11 +149,9 @@ local function fleet_guns(rec, group, members)
     -- (Every slot fires by itself: area ammo in any of them is judged against what is ours at every nest.)
     local blast = 0
     for _, s in pairs(load.slots) do blast = math.max(blast, (threat.blast(s.name))) end
-    if blast > 0 then
-      for _, t in ipairs(group) do
-        local hit = t.valid and arms.own_near(e, t.position, blast + arms.BLAST_MARGIN, v)
-        if hit then why = {code = "rockets_on_yours", name = hit.name} break end
-      end
+    for _, s in pairs(load.slots) do
+      local hit = defense.blast_on(rec, v, gunproto.attack(gunproto.guns(v.prototype)[1]), s.name, group)
+      if hit then why = {code = "rockets_on_yours", name = hit.name .. " at " .. serpent.line(util.pos(hit.position))} break end
     end
     local plan
     if not why then plan, why = vehicle_gun(rec, group, v, true, load, shared) end
@@ -178,7 +180,7 @@ end
 -- else false and what is still held and why it isn't usable.
 local function retarget(rec, job, v)
   local e, plan = rec.entity, job.plan
-  defense.fill_vehicle(rec, v, function() return threat.enemies(e.surface, e.force, job.center or v.position, 60) end)
+  defense.fill_vehicle(rec, v, function() return threat.enemies(e.surface, e.force, job.center or v.position, 60) end, alive(job.group))
   local best = vehicle_gun(rec, alive(job.group), v, true)
   if best then
     plan.gun, plan.range, plan.ammo, plan.min, plan.blast = best.gun, best.range, best.ammo, best.min, best.blast
@@ -187,6 +189,16 @@ local function retarget(rec, job, v)
   local guns, inv = gunproto.guns(v.prototype), containers.ammo_of(v)
   local gun = guns and guns[plan.gun]
   return false, {code = "veh_held", held = gun and held_report(rec, v, gun, held_in(inv, plan.gun), alive(job.group)) or nil}
+end
+local BLAST_WAIT = 5 * 60 -- held fire this long with something of ours in the blast: called off
+-- Refused for something of ours and no other ammo swapped in: after a while, why the clear leaves; nil until then.
+local function blocked(rec, job, ammo, at)
+  local ok, hit = shot.clear_to_fire(rec, ammo, at)
+  if ok or not hit then job.blocked_since = nil return nil end
+  job.blocked_since = job.blocked_since or game.tick
+  if game.tick - job.blocked_since <= BLAST_WAIT then return nil end
+  job.blocked_since = nil
+  return "your " .. hit.name .. " at " .. serpent.line(util.pos(hit.position)) .. " is within " .. ammo .. "'s blast: not fired"
 end
 -- Loads the vehicle of `job.plan` once, as the engineer boards it, against what stands at the group; the plan follows what the gun
 -- it fires ended with.
@@ -197,7 +209,7 @@ local function board_load(rec, job)
   job.loaded = v.unit_number
   local group = alive(job.group)
   if not group[1] then return end
-  defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, group[1].position, 40))
+  defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, group[1].position, 40), group)
   local inv = containers.ammo_of(v)
   local st = plan.gun and held_in(inv, plan.gun)
   if st then plan.ammo, plan.blast = st.name, (threat.blast(st.name)) end
@@ -218,7 +230,7 @@ local function vehicle_plan(rec, group, only)
     if left and left <= 0 then why = {code = "veh_no_fuel", vehicle = route.name(v)}
     else
       -- (Judged by what it would be loaded with: nothing moves until the engineer gets into the one chosen.)
-      local plan, no = vehicle_gun(rec, group, v, false, defense.plan_load(rec, v, enemies))
+      local plan, no = vehicle_gun(rec, group, v, false, defense.plan_load(rec, v, enemies, group))
       local takes = plan and FUEL_RESERVE + util.distance(v.position, group[1].position) / DRIVE_SPEED + plan.seconds * 60
       if not plan then why = no
       elseif left and left < takes then
@@ -239,4 +251,4 @@ local function vehicle_plan(rec, group, only)
   return best, why
 end
 
-return {FUEL_RESERVE = FUEL_RESERVE, tune = TUNE, held_report = held_report, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, fleet_guns = fleet_guns, wreck_limit = TUNE, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}
+return {blocked = blocked, FUEL_RESERVE = FUEL_RESERVE, tune = TUNE, held_report = held_report, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, fleet_guns = fleet_guns, wreck_limit = TUNE, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}
