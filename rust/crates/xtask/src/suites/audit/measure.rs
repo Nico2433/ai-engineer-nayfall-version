@@ -259,6 +259,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         arm.pickup_target, arm.drop_target = chest, gears
         assert(arm.pickup_target == chest and arm.drop_target == gears, 'the scene: the arm does not take from the chest')
         local robots = counted('iron-gear-wheel')
+        chest.destroy()
+        arm.pickup_target = own{name = 'buffer-chest', position = {-27.5, -36.5}}
+        assert(counted('iron-gear-wheel') == 0, 'a buffer chest that asks for nothing counted as filled')
         local cable = own{name = 'assembling-machine-1', position = {-15.5, -39.5}, recipe = 'copper-cable'}
         own{name = 'transport-belt', position = {-19.5, -39.5}, direction = defines.direction.east}
         local loader = own{name = 'loader', position = {-18, -39.5}, direction = defines.direction.east, type = 'input'}
