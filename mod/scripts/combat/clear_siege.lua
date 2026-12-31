@@ -4,7 +4,7 @@ local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local turret_filter = require("scripts.core.turret_filter")
-local base_supply = require("scripts.job.base_supply")
+local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local crafts = require("scripts.crew.crafts")
@@ -348,16 +348,24 @@ end
 function stages.atomic_go(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then return end
-  -- The rocket is in a chest: fetched now, since this is the plan chosen.
+  -- The rocket lies somewhere: fetched now, since this is the plan chosen. (`from_chest`: a job saved before.)
   local rocket = {name = plan.ammo, quality = plan.quality}
-  if plan.from_chest and e.get_item_count(rocket) == 0 then
-    local c = plan.from_chest
-    if not c.valid or c.get_item_count(rocket) == 0 then return finish(rec, job, "the atomic rocket is no longer in the chest") end
-    local near = walk(rec, job, c.position, false, false, 3)
-    if not near then return end
-    base_supply.take_out(rec, c, plan.ammo, 1, plan.quality, "gear")
-    job.atomic_fetched = {from = util.pos(c.position), item = plan.ammo}
+  if (plan.fetch or plan.from_chest) and e.get_item_count(rocket) == 0 then
+    if not (job.current and job.current.kind == "steps") then
+      local a = defense.supplies(rec, plan.ammo, 1, plan.quality)
+      if not a.lines[1] then
+        if a.state == "wait" then return end
+        return finish(rec, job, "the atomic rocket is no longer where it was")
+      end
+      local steps = {}
+      defense.supply_takes(rec, a, plan.ammo, 1, steps, "gear", plan.quality)
+      job.current = jobs.kinds.steps.start(rec, {steps = steps, tolerant = true, describe = "getting " .. plan.ammo})
+      job.current.kind = "steps"
+      job.atomic_fetched = {from = util.pos(a.lines[1]), item = plan.ammo}
+    end
+    if not jobs.kinds.steps.tick(rec, job.current) then return end
     job.current = nil
+    if e.get_item_count(rocket) == 0 then return finish(rec, job, "the atomic rocket couldn't be had") end
   end
   local there, why = walk(rec, job, ground(e, plan.fire), true)
   if why then return finish(rec, job, why) end
