@@ -190,9 +190,20 @@ local function seen_by(rec, job)
     if util.distance(u.position, e.position) <= enemies.notice(u.prototype) then out[#out + 1] = u end
   end
   local met = out[1] == nil or match.meets(rec, out, "together") == true
-  local reached = not met and not calm.may(e, e.position, "reload").go
+  local reached = not met and not siege_spot.clear_to_lay(e, e.position, s.first, job.plan.n)
   s.seen = {tick = game.tick, list = out, met = met, reached = reached}
   return out, met, reached
+end
+local OUT_TICKS = 3 * 60 -- a spot out of reach is walked to this long at most (15 tiles take about 100 ticks)
+-- The spot out of every reach to lay the turrets from, when it stands in one; looked for at most every OUT_TICKS.
+local function step_out(rec, job)
+  local s, e = job.siege, rec.entity
+  local c = s.out
+  if not c or game.tick - c.tick >= OUT_TICKS or c.at and util.distance(c.at, e.position) < 0.5 then
+    c = {tick = game.tick, at = siege_spot.step_out(e, s.seen and s.seen.list or {}, s.first, job.plan.n)}
+    s.out = c
+  end
+  return c.at
 end
 -- The one owner of "somebody is coming" on the way to the stand (roamer_alarm isn't asked then: M.siege_answers).
 -- Nobody has it in sight: its gun is silent - a shot from here rouses the nest with the turrets still in the pack, and a long
@@ -202,12 +213,24 @@ local function on_the_way(rec, job)
   local s, e = job.siege, rec.entity
   local list, met, reached = seen_by(rec, job)
   if not list[1] then
-    s.no_ground = nil
+    s.no_ground, s.out, s.stepping = nil, nil, nil -- (the next one that comes is stepped away from anew)
     engineer.aim(rec, {hold = true})
     return false
   end
   if met then return false end
-  if reached then s.no_ground = true return false end -- (it walks on, and the alarm may call it off)
+  if reached then
+    -- (In a worm's or gun's reach: out of it first, gun silent, and the turrets go up there. No such ground near, no step
+    -- towards it, or too long on the way: it walks on, and the alarm may call it off.)
+    local out = step_out(rec, job)
+    s.stepping = s.stepping or game.tick
+    local way = out and game.tick - s.stepping < OUT_TICKS and H.step_toward(e, out.x - e.position.x, out.y - e.position.y)
+    if not way then s.no_ground = true return false end
+    job.current, job.detour = nil, nil
+    motion.step(rec, way)
+    engineer.aim(rec, {hold = true})
+    return true
+  end
+  s.stepping = nil
   local stand, at = job.stand, job.at
   engineer.halt(rec)
   job.current, job.detour = nil, nil
@@ -227,7 +250,7 @@ local function on_the_way(rec, job)
       result = words.say({code = "siege_early", tiles = math.floor(util.distance(e.position, stand))})})
   end
   job.since, job.progress = game.tick, game.tick
-  s.target, s.seen = nil, nil
+  s.target, s.seen, s.out = nil, nil, nil
   clear_walk.settle(rec, job)
   job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
@@ -235,12 +258,14 @@ local function on_the_way(rec, job)
 end
 -- Whether somebody coming is answered by `on_the_way`, so roamer_alarm isn't asked: on the way to the stand, with turrets
 -- enough in the pack to hold them (three, or all the plan's when it wants fewer), where they could go up. With fewer, no
--- ground for them where they were tried, or within reach of a worm or another's gun, the alarm is asked and may call it off
+-- ground for them where they were tried, or within reach of a worm or another's gun with no ground out of it near, the
+-- alarm is asked and may call it off
 -- while who is coming is still far (within their notice it is too late to get away).
 function M.siege_answers(rec, job)
   local e = rec.entity
   return (job.stage == "siege_muster" or job.stage == "siege_approach") and not job.siege.no_ground
-    and e.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3) and calm.may(e, e.position, "reload").go
+    and e.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3)
+    and (siege_spot.clear_to_lay(e, e.position, job.siege.first, job.plan.n) or step_out(rec, job) ~= nil)
 end
 function stages.siege_muster(rec, job)
   local up, ended = on_the_way(rec, job)
@@ -282,7 +307,11 @@ local function close_on(e, left, range)
     if d <= reach_of(t) + 1 then return nil end
     if not nd or d < nd then near, nd = t, d end
   end
-  if nd - (range - 1) <= CLOSE_TILES then return near end
+  if nd - (range - 1) > CLOSE_TILES then return nil end
+  -- (Its own group's reach isn't all there is: not where, or by where, another worm or gun reaches. Asked each tick, the
+  -- straight step goes by this too.)
+  local spot = geometry.toward(near.position, e.position, range - 3)
+  if calm.may(e, spot, "reload", {path = {e.position, spot}}).go then return near end
 end
 -- The way off burning ground under it, to the spot the siege's own rule gives (`clear_siege_spot.off_fire`), and with none
 -- away from what is left; nil: nothing burns there.
@@ -394,7 +423,7 @@ function stages.siege_fire(rec, job)
         motion.step(rec, way)
         return
       end
-      -- (Not asked whether the way is safe: a few tiles, out of every reach, and a no would end the siege.)
+      -- (close_on has asked whether the way is within anyone's reach.)
       local ok, there = pcall(walk, rec, job, geometry.toward(near.position, e.position, plan.range - 3))
       if not ok then util.unexpected("siege close walk", there) end
       if not ok or there then

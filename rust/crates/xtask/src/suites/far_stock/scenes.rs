@@ -28,7 +28,7 @@ pub(super) const CLEAN: &str = concat!(
     "for _,r in ipairs({rec,Z}) do pcall(J.cancel,r) end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-700,-100},{200,100}}}) do if x.type~='character' then x.destroy() end end ",
     "for _,r in ipairs({rec,Z}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked','no_drills','speaker'}) do r[k]=nil end r.entity.clear_items_inside() end ",
-    "storage.base_supply=nil storage.find_index=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
+    "storage.base_supply=nil storage.find_index=nil storage.pads=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.fuel_for=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil SAID='' ",
     // (And free of a Stop: the cases that share this world call `stop`, and what is started by `jobs.start` isn't the next thing to it.)
     "for _,r in ipairs({rec,Z}) do mod('stopped').let_go(r) end ",
     // (Every engineer: the ones a case made for itself, 770 and 771, stay, and went for a stack of plates to restock their kit in the

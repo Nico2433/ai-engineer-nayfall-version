@@ -116,12 +116,15 @@ local function ghost_refusal(rec, job, ghost, grounded)
     direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
 end
 
--- What planning a ghost's making counts as stocked (`stocked`'s shape, for jobs_making): what the take and "can't be had" go by
--- (jobs.to_hand), so what a chest keeps isn't there. All but `item` itself is what it is made of.
-local function makings(rec, by, item)
-  local to_hand, memo = M.to_hand(rec, by), {}
+-- What planning the making of `bill` ({[item] = n}) counts as stocked (`stocked`'s shape, for jobs_making): what a chest keeps
+-- isn't there (jobs.to_hand), and a raw thing is asked for in the amount the bill takes, so a chest too far off for so little
+-- isn't stock. All not in the bill is what it is made of.
+local function makings(rec, by, bill)
+  local to_hand, memo, want = M.to_hand(rec, by), {}, {}
+  for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
+  local raw = handcraft.expand(rec.entity, want, {depth = 9}).raw
   return function(name, used)
-    local n = (memo[name] or to_hand(name, name ~= item)) - (used or 0)
+    local n = (memo[name] or to_hand(name, not bill[name], raw[name] and math.ceil(raw[name]))) - (used or 0)
     memo[name] = n
     return n
   end

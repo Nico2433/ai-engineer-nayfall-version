@@ -563,6 +563,9 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     if wanted("armwithout") {
         without::without(server, feed, bad).await?;
     }
+    if wanted("withoutfight") {
+        without::fight(server, feed, bad).await?;
+    }
     if wanted("armsome") {
         making::some(server, feed, bad).await?;
     }

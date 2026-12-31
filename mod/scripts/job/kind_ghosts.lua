@@ -209,7 +209,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     need[item] = left > 0 and left or nil
   end
   local function had()
-    local stock = jobs_ghost_rules.makings(rec, by)
+    local stock = jobs_ghost_rules.makings(rec, by, need)
     return function(name, used)
       if not parts[name] then return stock(name, used) end
       if not used then return 0 end
@@ -632,11 +632,10 @@ local kind_ghosts = {
         job.cant[key] = why .. (not job.left_aside[key] and M.far_note and M.far_note(rec, g.item, want - have) or "")
         return nil
       end
-      -- Plates aren't fetched while a goal saves them up to build with (cells' saving_plates), unless what's
-      -- stocked covers it.
-      local patch = patch_raw(rec, {[g.item] = want - have}, stocked(rec, nil, true))
-      local plates = {}
-      for _, o in pairs(patch) do if o.plate then plates[o.plate] = true end end
+      -- What is left to dig, by the take's own count. Plates aren't fetched while a goal saves them up to build with (cells'
+      -- saving_plates) unless given chests cover it: what the force holds is what is saved, so it doesn't count for that.
+      local patch, plates = patch_raw(rec, {[g.item] = want - have}, jobs_ghost_rules.makings(rec, by, {[g.item] = want - have})), {}
+      for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stocked(rec, nil, true))) do if o.plate then plates[o.plate] = true end end
       -- (More than is mined by hand, and by now no drill is on its way: what the base has or makes, or what is missing is said.)
       for _, ore in ipairs(not by_itself(rec) and sorted.keys(patch) or {}) do
         local o = patch[ore]
@@ -650,7 +649,7 @@ local kind_ghosts = {
       end
       if job.cant[key] then return nil end
       if M.saving_plates and M.saving_plates(rec) then
-        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, jobs_ghost_rules.makings(rec, by, g.item))) do
+        for _, o in pairs(patch) do
           if o.plate then
             job.retry_at = game.tick + GHOST_RETRY
             job.waiting_since = job.waiting_since or game.tick
@@ -661,7 +660,7 @@ local kind_ghosts = {
       end
       job.tries[key] = (job.tries[key] or 0) + 1
       if job.tries[key] > GHOST_TRIES then
-        local raw, short = raw_for(e, g.item, want - have, jobs_ghost_rules.makings(rec, by, g.item)), {}
+        local raw, short = raw_for(e, g.item, want - have, jobs_ghost_rules.makings(rec, by, {[g.item] = want - have})), {}
         for _, name in ipairs(sorted.keys(raw)) do short[#short + 1] = math.ceil(raw[name]) .. " more " .. name end
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil
@@ -673,8 +672,9 @@ local kind_ghosts = {
         return nil
       end
       -- Hand-mining from an ore patch: HAND_MAX of each at most over the whole job; the base's drills
-      -- (built first when needed, see start) make the rest, so past that it waits for them.
-      if action and action.kind == "mine" and patch[action.args.name] then
+      -- (built first when needed, see start) make the rest, so past that it waits for them. (Of what it digs, whatever is stocked.)
+      local digs = action and action.kind == "mine" and from_patch(action.args.name, rec)
+      if digs then
         local ore = action.args.name
         local allowed = HAND_MAX - (job.mined[ore] or 0)
         if allowed <= 0 then
@@ -697,7 +697,7 @@ local kind_ghosts = {
           return nil
         end
         sub.kind = action.kind
-        job.dig = action.kind == "mine" and patch[action.args.name] and {ore = action.args.name, had = e.get_item_count(action.args.name)} or nil
+        job.dig = digs and action and {ore = action.args.name, had = e.get_item_count(action.args.name)} or nil
         -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
         if action.collects then job.tries[key] = job.tries[key] - 1 end
         job.making, job.making_since, job.walk, job.waiting_since, job.before = sub, game.tick, nil, nil, nil

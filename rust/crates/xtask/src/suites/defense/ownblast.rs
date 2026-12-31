@@ -108,9 +108,9 @@ pub(super) async fn own_blast(server: &Server) -> R<()> {
                         Ok((q["stage"] == json!("drive")).then_some(()))
                     })
                     .await?;
-                modl(server, &format!("local r = storage.engineers[0] local e = r.entity local s = e.surface \
-                    for k = 0, 11 do local a = k * math.pi / 6 storage.walls[#storage.walls + 1] = s.create_entity{{name = 'stone-wall', \
-                    position = {{90 + 5 * math.cos(a), 5 * math.sin(a)}}, force = e.force}} end game.speed = 5 rcon.print(1)")).await?;
+                modl(server, "local r = storage.engineers[0] local e = r.entity local s = e.surface \
+                    for k = 0, 11 do local a = k * math.pi / 6 storage.walls[#storage.walls + 1] = s.create_entity{name = 'stone-wall', \
+                    position = {90 + 5 * math.cos(a), 5 * math.sin(a)}, force = e.force} end game.speed = 5 rcon.print(1)").await?;
             }
             feed.until(server, name, 120.0, |f| {
                 f.count("job_done") + f.count("job_failed") > 0
