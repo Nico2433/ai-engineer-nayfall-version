@@ -106,6 +106,105 @@ async fn events(server: &Server, id: i64, kind: &str) -> R<Vec<Value>> {
     Ok(v["list"].as_array().cloned().unwrap_or_default())
 }
 
+/// 45 biters round (x, y), standing still.
+async fn crowd(server: &Server, x: i64, y: i64) -> R<()> {
+    lua(server, &format!("local s = storage.engineers[191].entity.surface for i = 0, 44 do local u = s.create_entity{{name = 'medium-biter', position = {{{x} - 8 + (i % 9) * 2, {y} - 8 + math.floor(i / 9) * 4}}, force = 'enemy'}} u.disabled_by_script = true end rcon.print('{{}}')")).await?;
+    Ok(())
+}
+
+async fn no_crowd(server: &Server) -> R<()> {
+    lua(server, "for _, u in pairs(storage.engineers[191].entity.surface.find_entities_filtered{type = 'unit', force = 'enemy'}) do u.destroy() end rcon.print('{}')").await?;
+    Ok(())
+}
+
+/// Who it follows stands where going is sure death: it stays a follow, no nearer than is safe, says so once until it has caught
+/// up again, and catches up by itself when the way opens.
+async fn way_to_death(server: &Server) -> R<()> {
+    no_crowd(server).await?;
+    // (The roster's world is peaceful: its biters would be after nobody.)
+    lua(
+        server,
+        "storage.engineers[191].entity.surface.peaceful_mode = false rcon.print('{}')",
+    )
+    .await?;
+    lua(server, "for _, id in ipairs{191, 193} do local e = storage.engineers[id].entity e.clear_items_inside() e.health = e.max_health storage.engineers[id].defense = {kit_on = false} end rcon.print('{}')").await?;
+    to(server, 191, 0.0, 0.0).await?;
+    to(server, 193, 80.0, 0.0).await?;
+    crowd(server, 80, 0).await?;
+    let told = events(server, 191, "follow_waiting").await?.len();
+    ok_call(server, 191, "follow_me", json!({"engineer": "193"})).await?;
+    let stays = |what: &'static str, said: usize| async move {
+        waits_tick(server, 600).await?;
+        check_eq!(
+            T,
+            job_of(server, 191).await?["kind"].clone(),
+            json!("follow"),
+            "{what}: still following"
+        );
+        check!(
+            T,
+            apart(server, 191, 193).await? > 15.0,
+            "{what}: not walking to its death"
+        );
+        let now = events(server, 191, "follow_waiting").await?;
+        check_eq!(
+            T,
+            now.len(),
+            said,
+            "{what}: why it isn't beside them, once: {now:?}"
+        );
+        Ok::<(), String>(())
+    };
+    stays("they stand among biters", told + 1).await?;
+    to(server, 193, 0.0, 40.0).await?;
+    waits(server, "to catch up when they walk out", 191, 193, 5.0).await?;
+    to(server, 193, 80.0, 0.0).await?;
+    stays("back among them", told + 2).await?;
+    // The way closing while it is on it: turned back, and still a follow.
+    no_crowd(server).await?;
+    waits(server, "to catch up when they are gone", 191, 193, 5.0).await?;
+    // (Caught up is nearer than `waits` asks: a moment more.)
+    waits_tick(server, 120).await?;
+    to(server, 193, -90.0, 0.0).await?;
+    waits_tick(server, 120).await?;
+    crowd(server, -90, 0).await?;
+    // (A long way: it is turned back well along it.)
+    waits_tick(server, 1500).await?;
+    stays("turned back on the way", told + 3).await?;
+    // They die there: waited for as any death is, and a removed engineer ends the follow as ever.
+    lua(
+        server,
+        "storage.engineers[193].entity.destroy() rcon.print('{}')",
+    )
+    .await?;
+    waits_tick(server, 700).await?;
+    check_eq!(
+        T,
+        job_of(server, 191).await?["kind"].clone(),
+        json!("follow"),
+        "dead: still following"
+    );
+    lua(
+        server,
+        "assert(mod('roster').remove_engineer(193)) rcon.print('{}')",
+    )
+    .await?;
+    server
+        .until(
+            "the follow of a removed engineer to end",
+            30.0,
+            async || Ok((job_of(server, 191).await?["kind"].is_null()).then_some(())),
+        )
+        .await?;
+    lua(
+        server,
+        "storage.engineers[191].entity.surface.peaceful_mode = true rcon.print('{}')",
+    )
+    .await?;
+    no_crowd(server).await?;
+    Ok(())
+}
+
 pub async fn run(server: &Server) -> R<()> {
     // Eve (181) owns #191 "Eve's engineer", #193 "Eve Scout" and two called Twin (#194, #195); Fay (182) owns #192 "Fay's engineer"; Gil (183)
     // has no engineer and stands at (-25, 0). The access setting stays Owner: only the owner's own are the players' to use.
@@ -682,6 +781,7 @@ pub async fn run(server: &Server) -> R<()> {
     check!(T, r["replaced"].is_string(), "a replaced job is named: {r}");
     ok_call(server, 191, "stop", json!({})).await?;
     lua(server, "game.speed = 1 rcon.print('{}')").await?;
+    way_to_death(server).await?;
     println!("Follow and people checks passed.");
     Ok(())
 }
