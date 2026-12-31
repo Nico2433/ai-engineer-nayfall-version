@@ -5,7 +5,7 @@
 3 job combat/defense_upkeep: stays, because loading the turrets is its own round; what it fetches is supply's answer
 2 tell combat/defense_reaction: it says what the body does about the bite; whether it is said is crew/deaths'
 1 tell combat/mend: the missing pack is its own answer: once, until there is one
-2 tell combat/kit_stock: only it knows what found no chest
+3 tell combat/kit_stock: only it knows what found no chest, and what its own pass swapped
 4 job combat/kit_stock: stays, because putting gear away and restocking are the kit's own errands; where from is supply's answer
 4 tell crew/engineer_body: a body's end and return happen here
 4 job combat/defense_artillery: stays, because an artillery order is a procedure of its own; its shells are supply's answer, its ring is fortify's
