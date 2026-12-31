@@ -548,6 +548,39 @@ async fn helpcreep(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// An escape begun while helping keeps that count when the followed one stops hitting: a biter 30 off doesn't hold it.
+async fn helplapse(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helplapse", "local f=storage.engineers[1].entity storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    modl(server, "local e=storage.engineers[0].entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x,e.position.y-8},force='enemy'} storage.biter.disabled_by_script=true storage.biter.destructible=false e.damage(1,'enemy','physical',storage.biter) rcon.print(1)").await?;
+    check_eq!(
+        "defense/helplapse",
+        job_of_first(server).await?,
+        "evade",
+        "a hit"
+    );
+    // (Kept at its heels for longer than a hit of theirs counts as attacking.)
+    for _ in 0..48 {
+        modl(server, "local e=storage.engineers[0].entity storage.biter.teleport({e.position.x,e.position.y-8}) rcon.print(1)").await?;
+        wait_ticks(server, 15).await?;
+    }
+    check_eq!(
+        "defense/helplapse",
+        job_of_first(server).await?,
+        "evade",
+        "it is at its heels"
+    );
+    modl(server, "local e=storage.engineers[0].entity storage.biter.teleport({e.position.x,e.position.y-30}) rcon.print(1)").await?;
+    wait_ticks(server, 260).await?;
+    check_eq!(
+        "defense/helplapse",
+        job_of_first(server).await?,
+        "follow",
+        "30 off and not after it"
+    );
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpevade") {
         session
@@ -577,6 +610,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpcreep") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpcreep)
+            .await?;
+    }
+    if wanted("helplapse") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helplapse)
             .await?;
     }
     if wanted("helping") {

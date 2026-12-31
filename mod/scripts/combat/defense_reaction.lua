@@ -412,6 +412,8 @@ local function evade(rec, job, tag)
   job.kind = "evade"
   job.defense = "evade"
   job.started, job.last_seen = game.tick, game.tick
+  -- (Begun while it helps, it keeps helping's count when they stop hitting: those about are no more after it than before.)
+  job.helped = struck.helping(rec) and true or nil
   jobs.over(rec, tag or "evade", job)
 end
 -- Whether `en` is after `e` or what it sits in: what distracts it says before what it was told.
@@ -425,7 +427,7 @@ end
 -- IT: within a second anything, in the second after only what is after it, and the worms and guns that have it in reach. Biters on
 -- them are no attack on it (one that turns round counts from a second off). How it flees counts all.
 local function counted(rec, list)
-  if not struck.helping(rec) then return list end
+  if not (struck.helping(rec) or rec.job and rec.job.helped) then return list end
   local e, out = rec.entity, {}
   for _, en in ipairs(list) do
     local at = e.position

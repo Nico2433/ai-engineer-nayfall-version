@@ -26,6 +26,8 @@ defense text combat/ammo_upgrade combat/arm combat/clear_stages combat/defense_a
 hold_gun flag crew/engineer_reflex
 few text crew/engineer_reflex
 held_till number crew/engineer_reflex
+# (An escape begun while helping: it holds by helping's count to its end.)
+helped flag combat/defense_reaction
 # Stepping out of burning ground: a hit, whatever job it is at, ends that one (engineer_hit).
 out flag combat/defense_reaction
 # The ground burns under it in a fight of its own (a clear), which steps off by itself: noted at a hit, gone once it is off.
