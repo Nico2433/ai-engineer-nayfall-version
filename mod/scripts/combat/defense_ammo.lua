@@ -101,11 +101,11 @@ local function surplus_ok(rec, name, way)
   return crafts.spare(rec, name, 2, way) == 2
 end
 -- Orders hand-crafting (crew/crafts.lua). `quiet`: its end doesn't wake the AI. `by`: upkeep (default) or kit.
-local function craft(rec, name, count, quiet, by)
+local function craft(rec, name, count, quiet, by, worn)
   by = by or "upkeep"
-  local n = math.min(count, crafts.available(rec, name, by, count))
+  local n = math.min(count, crafts.available(rec, name, by, count, worn))
   if n <= 0 then return 0 end
-  local _, started = crafts.order(rec, {recipe = name, count = n, by = by, quiet = quiet})
+  local _, started = crafts.order(rec, {recipe = name, count = n, by = by, quiet = quiet, worn = worn})
   return started
 end
 
