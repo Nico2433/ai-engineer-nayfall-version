@@ -178,6 +178,32 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ),
     )
     .await?;
+    // With the only engineer dead, what biters do to its team's things is still noted: the chest's note and the attack.
+    case(
+        server,
+        "dead_bites",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-50, 30}, {-30, 50}}}) do if x ~= e then x.destroy() end end
+        e.teleport({0, 0}) s.peaceful_mode = false
+        local chest, wall = put('wooden-chest', -39.5, 40.5), put('stone-wall', -38.5, 40.5)
+        mod('memory').designate(rec, chest, 'kit')
+        local biter = s.create_entity{name = 'small-biter', position = {-36, 40}, force = 'enemy'}
+        biter.commandable.set_command{type = defines.command.stop, ticks_to_wait = 3600}
+        rec.defense = nil
+        local log = mod('gui_state').log_of(rec.id)
+        for i = #log, 1, -1 do log[i] = nil end
+        e.die()
+        wall.damage(5, game.forces.enemy, 'physical', biter)
+        local last = rec.defense and rec.defense.last
+        chest.die(game.forces.enemy, biter)
+        local noted = false
+        for _, l in ipairs(log) do noted = noted or (l.text or ''):find('chest of yours was destroyed', 1, true) ~= nil end
+        biter.destroy() wall.destroy() s.peaceful_mode = true
+        for _, x in pairs(s.find_entities_filtered{type = 'character-corpse'}) do x.destroy() end
+        mod('engineer_body').respawn({index = 1, name = 'P', connected = true, valid = true, surface = s, force = f, color = {1, 1, 1}}, rec)
+        rec.defense = nil
+        assert(last and last.what == 'stone-wall' and noted, 'attack ' .. serpent.line(last) .. ', chest noted ' .. tostring(noted))"#,
+    )
+    .await?;
     if wanted("danger_words") {
         danger_words(server).await?;
     }

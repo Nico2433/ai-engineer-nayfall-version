@@ -328,6 +328,7 @@ Date: 26. 12. 2026
     - Power from a plant far away is seen: with the engines over 256 tiles off it used burner drills, said there was no power, and left laser turrets out.
     - A science pack your own machines already make is no longer suggested as the next thing to automate.
     - What it says about enemies follows each one's own range: a peaceful biter is no longer "in attack range", a long-range worm is, and another team's turrets are listed.
+    - Attacks on your base are still noted while the engineer is dead.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

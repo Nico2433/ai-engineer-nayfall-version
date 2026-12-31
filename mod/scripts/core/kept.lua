@@ -284,7 +284,7 @@ end
 function M.forget_body(unit) return all({body = unit}) end
 
 -- A record's fields that hold the name of a surface or a team, wherever they stand in the save.
-local FIELDS = {surface_name = {"surface", "auto_at", "died_on", "at", "from"}, force_name = {"force"}}
+local FIELDS = {surface_name = {"surface", "auto_at", "died_on", "at", "from"}, force_name = {"force", "died_force"}}
 
 local function rename_fields(kind, old, new)
   local seen, fields = {}, FIELDS[kind]

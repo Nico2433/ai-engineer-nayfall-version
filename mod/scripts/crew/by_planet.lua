@@ -13,7 +13,7 @@ local DEFENSE_STAYS = [[better_at broke choice clear_refused evo_mark clear_targ
 -- The engineer's own (or with its surface written in it, and looked at before use).
 local REC_ALONG = [[adopted aim aimed ammo_swap app_cheats armor_again asked ate_at blueprint_view built built_index built_info capsule_clouds close_by
   capsule_last capsule_next capsule_sent capsule_thrown chart chat_gen color corpse corpse_forgotten corpses craft_mark crafting crafting_quiet
-  crafts cut_turrets deaths deciding_goal died_on discharge_next discharged dying dying_told engage entity escape given_view healed held_order held_stock history id
+  crafts cut_turrets deaths deciding_goal died_force died_on discharge_next discharged dying dying_told engage entity escape given_view healed held_order held_stock history id
   job keep_at keeping_out kit_given kit_told label last_end led left_behind legacy lines looking machine_waits marker marker_name memory model name number outside_chests marked own_research shown
   owner owner_wrote paused_told pins place_told put_away queued recall_token remind respawn_note rests ride shooting speaker speaker_next starter stay_in still storm struck_by swap task_asker
   travel turn_stamp unlock_short unmade unlocked velocity world_surface]]
