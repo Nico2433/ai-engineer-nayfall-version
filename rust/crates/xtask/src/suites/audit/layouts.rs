@@ -156,6 +156,34 @@ const SORT_AGAIN: &str = r#"for _, x in pairs(s.find_entities_filtered{name = 's
   o = h.state(rec).sort[s.name]
   assert(o.patch, 'the patch was not looked at again: the cell stays at ' .. o.x .. ',' .. o.y)"#;
 
+/// Runs what follows with made-up prototypes beside the game's: no mod of the audit has a building of such a size.
+const FAKES: &str = r#"local real = prototypes
+  local fakes = {['fake-2x2'] = {tile_width = 2, tile_height = 2, type = 'assembling-machine', name = 'fake-2x2', crafting_categories = {}},
+    ['fake-pump'] = {tile_width = 7, tile_height = 7}}
+  prototypes = setmetatable({entity = setmetatable(fakes, {__index = function(_, k) return real.entity[k] end})}, {__index = function(_, k) return real[k] end})
+  local ok, err = pcall(function()
+"#;
+
+const FAKES_END: &str = r#"
+  end) prototypes = real assert(ok, err)"#;
+
+/// Every inserter of a column's parts belt meets its machine, also a 2x2's, which covers one row above its middle.
+const PARTS_ARMS: &str = r#"local sh, goals = {}, mod('goals') mod('cells_geometry').init({}, sh)
+  local c = {recipes = {'copper-cable', 'electronic-circuit'}, machines = {'fake-2x2', 'fake-2x2'}, cells = {{x = 0.5, y = 0.5}, {x = 0.5, y = 4.5}},
+    product = 'electronic-circuit', outputs = {}, kit = {inserter = 'inserter', long = 'long-handed-inserter', chest = 'iron-chest', pole = 'small-electric-pole'}}
+  sh.settle(c, false, true, true, true)
+  local places = sh.parts_places(c)
+  for _, pl in ipairs(places) do
+    if pl[1] == 'inserter' then
+      local p, met = pl[2].position, false
+      for i in ipairs(c.recipes) do
+        local at = goals.machine_pos(c, i)
+        met = met or (math.abs(p.x - 1 - at.x) < 1 and math.abs(p.y - at.y) < 1)
+      end
+      assert(met, 'an inserter off the parts belt meets no machine at ' .. p.x .. ',' .. p.y)
+    end
+  end"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("block_sizes") {
         if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
@@ -181,6 +209,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     if wanted("late_block") {
         super::case(server, "late_block", &[RUN, LATE_BLOCK].concat()).await?;
+    }
+    for (name, code) in [("parts_arms", PARTS_ARMS)] {
+        if wanted(name) {
+            super::case(server, name, &[FAKES, code, FAKES_END].concat()).await?;
+        }
     }
     Ok(())
 }

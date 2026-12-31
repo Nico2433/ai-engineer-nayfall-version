@@ -169,8 +169,9 @@ function P.init(M, shared)
       for j, name in ipairs(b.recipes) do
         local r = recipe_facts(name)
         local machine = b.machines and b.machines[j]
+        -- (on_machine: an even-sized machine covers one row above its middle, where this inserter takes from it.)
         if j > producers[1] and r and r.uses[item] and not linked[j .. ":" .. item]
-            and (not machine or machine_facts(machine).assembles) then
+            and (not machine or machine_facts(machine).assembles) and on_machine(b, j, off(b, b.cells[j], 1, -1)) then
           consumers[#consumers + 1] = j
         end
       end
