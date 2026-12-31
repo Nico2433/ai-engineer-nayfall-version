@@ -283,6 +283,7 @@ async fn body(server: &Server) -> R<()> {
     waits::long_wait(server).await?;
     waits::other_fuel(server).await?;
     nest_force::cases(server).await?;
+    waits::what_stands(server).await?;
     waits::not_yet(server).await?;
     place::plan_poles(server).await?;
     owners::block_bonus(server).await?;

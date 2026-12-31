@@ -58,6 +58,7 @@ local radar = ap_defend.radar
 local scout = ap_defend.scout
 local rebuild = require("scripts.auto.autopilot_rebuild").rebuild
 local block_goal = require("scripts.production.block_goal")
+local parts = require("scripts.knowledge.parts")
 local H = ap_helpers.H
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
@@ -67,11 +68,6 @@ local AUTO_RATE = 10
 
 -- Ticks between looks for a technology while there is none to research.
 local PICK_EVERY = 600
-
--- Whether something of `goal`'s has been built.
-local function stands(goal)
-  return (goal.block and goal.block.placed) or (goal.farm and goal.farm.site) or (goal.outpost and (goal.outpost.drills_built or 0) > 0)
-end
 
 -- The next job for goals from `origin`, or nil and what the first of them waits for.
 local function goal_work(rec, w, origin, keep_busy)
@@ -101,7 +97,7 @@ local function goal_work(rec, w, origin, keep_busy)
       local unmade = not action and rec.unmade
       -- (With a plan, what is asked is what still has to go up of it, as when it is taken up again: goals.take_again.)
       local bill = unmade and unmade.tick == game.tick and unmade.bill and (goals.parts_left(rec, goal) or unmade.bill)
-      if bill and goal.status == "ACTIVE" and not stands(goal)
+      if bill and goal.status == "ACTIVE" and not parts.stands(goal)
           and waiting and classes.mentions(waiting, unmade.text)
           and not goals.can_have(rec, bill, H.gathers, M.search_center(rec)) then
         goals.block_bill(rec, goal, waiting, bill)

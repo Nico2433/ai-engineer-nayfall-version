@@ -653,3 +653,32 @@ pub(super) async fn sent_for(server: &Server) -> R<()> {
     )
     .await
 }
+
+/// A goal is blocked with the bill of what can't be had only while nothing of it stands, and what stands is its parts': a column
+/// half built waits, a farm with only its site chosen is blocked.
+pub(super) async fn what_stands(server: &Server) -> R<()> {
+    case(
+        server,
+        "what_stands",
+        r#"mod('jobs').stop(rec) e.clear_items_inside()
+        local G, C, D = mod('goals'), mod('cells'), mod('autopilot_decide')
+        local was = {C.decide, G.hurt, G.runnable, G.can_have, G.block_bill, G.parts_left, G.note_waiting, rec.auto, rec.starter}
+        local ok, err = pcall(function()
+          rec.auto, rec.starter = {fails = {}, skip = {}, skipped = {}}, nil
+          local goal, blocked
+          G.hurt = function() return {} end G.runnable = function() return {goal} end G.can_have = function() return false end
+          G.parts_left = function() return nil end G.note_waiting = function() end G.block_bill = function() blocked = true end
+          C.decide = function(r) r.unmade = {tick = game.tick, text = "probe", bill = {["iron-gear-wheel"] = 5}} return nil, "needs probe" end
+          local function asked(g) goal, blocked = g, false D.decide(rec, mod('autopilot').survey(rec), false) return blocked end
+          local function g(more) local out = {id = "g1", item = "iron-plate", status = "ACTIVE", origin = "PLAYER", surface = s.name, parts = {}}
+            for k, v in pairs(more) do out[k] = v end return out end
+          assert(asked(g({})), "a goal with nothing of it standing isn't blocked")
+          assert(not asked(g({parts = {{name = "assembling-machine-1", unit = 1}}, block = {}})), "a column half built is blocked as if nothing stood")
+          assert(asked(g({farm = {site = {}}})), "a farm with only its site waits as if something stood")
+        end)
+        C.decide, G.hurt, G.runnable, G.can_have, G.block_bill, G.parts_left, G.note_waiting, rec.auto, rec.starter = table.unpack(was, 1, 9)
+        rec.unmade = nil
+        assert(ok, err)"#,
+    )
+    .await
+}
