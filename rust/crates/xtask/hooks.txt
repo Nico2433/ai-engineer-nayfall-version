@@ -1,7 +1,7 @@
 # Fields of a module's table set by a file of another folder (layers.rs): <table's file>.<field> <the one file that sets it>.
-# It may only shrink; only a new job kind in a file of its own is added (job/jobs.kinds.<kind>). More than one file on a line: arguments
-# passed through the table for the length of a call, from before the rule.
-# Each line says after a `#` why it may stay ("open": not mended yet).
+# It may only shrink; only a new job kind in a file of its own is added (job/jobs.kinds.<kind>).
+# Every line stays, because the table's folder can't require the setter's (layers.txt's order), or, where the line names
+# more than one file, because it is an argument handed through the table for the length of one call. After `#`, which.
 core/handcraft.had_here knowledge/reach # core can't require knowledge
 core/kept.owners events/events_boot # core can't require who has more to do when something goes; events may, in one list
 core/util.keep_out compat/loader # a compat pack adds its names; core can't require compat

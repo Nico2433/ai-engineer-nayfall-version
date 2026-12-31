@@ -1,28 +1,28 @@
 # Sentences still returned, read or taken either way (check/reasons.rs), a file a line: <times> <what> <file under mod/scripts>: <why>.
 # It may only shrink: `cargo xtask reasons --write` lowers the numbers; a new line is written by hand. `either` ends at 0.
-# A why that begins "stays:" is closed: it is counted by form, and says why it is no work to do.
+# A why that begins "stays, because" is closed: it is counted by form, and says why it is no work to do.
 1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
-1 said auto/autopilot_core: stays: what a set-aside job says, only told
+1 said auto/autopilot_core: stays, because what a set-aside job says, only told
 2 said combat/clear_walk: held by another lane
-1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody
-1 said job/jobs_policy: stays: a label (who it is), beside the code
-1 said job/kind_deconstruct: stays: reply field (the skipped list of the answer), read by nobody
-1 said job/kind_fetch_craft: stays: a note of the answer and a thrown message
-2 said job/kind_mine: stays: a note of the answer and a thrown message, read by nobody
-1 said job/kind_pickup: stays: a thrown message
-1 said job/kind_place: stays: a note of the answer
-2 said job/kind_steps: stays: a job's failure message, kept as the skipped step's text and only told
-1 said job/obtain: stays: a note of the answer (leaves_without)
-1 said job/shut_in: stays: the notes of the answer
-1 said job/tasks: stays: a queued task's failure text, only shown
-1 said production/block_goal: stays: the words of a tell, read by nobody
-2 said production/block_plan: stays: a note's words, read by nobody
-1 said production/bus_meter: stays: a field of what a meter reports, read by nobody
-1 said production/goals_create: stays: a piece of a blocker's text, beside its code
-2 said production/goals_index: stays: reply field, read by nobody
-3 said production/goals_shared: stays: a plan's notes, words at once
-1 said production/goals_view: stays: reply field, read by nobody
-3 said production/group_read: stays: the group check's answer, read by nobody
-1 said production/outpost_run: stays: a prefix taken off a sentence, no reason made
-6 said production/outside: stays: a note's and a status line's words, read by nobody
-1 said production/supply_goals: stays: the goal's status line, read by nobody
+1 said job/blueprint_place: stays, because reply field (a short row of the answer), read by nobody
+1 said job/jobs_policy: stays, because a label (who it is), beside the code
+1 said job/kind_deconstruct: stays, because reply field (the skipped list of the answer), read by nobody
+1 said job/kind_fetch_craft: stays, because a note of the answer and a thrown message
+2 said job/kind_mine: stays, because a note of the answer and a thrown message, read by nobody
+1 said job/kind_pickup: stays, because a thrown message
+1 said job/kind_place: stays, because a note of the answer
+2 said job/kind_steps: stays, because a job's failure message, kept as the skipped step's text and only told
+1 said job/obtain: stays, because a note of the answer (leaves_without)
+1 said job/shut_in: stays, because the notes of the answer
+1 said job/tasks: stays, because a queued task's failure text, only shown
+1 said production/block_goal: stays, because the words of a tell, read by nobody
+2 said production/block_plan: stays, because a note's words, read by nobody
+1 said production/bus_meter: stays, because a field of what a meter reports, read by nobody
+1 said production/goals_create: stays, because a piece of a blocker's text, beside its code
+2 said production/goals_index: stays, because reply field, read by nobody
+3 said production/goals_shared: stays, because a plan's notes, words at once
+1 said production/goals_view: stays, because reply field, read by nobody
+3 said production/group_read: stays, because the group check's answer, read by nobody
+1 said production/outpost_run: stays, because a prefix taken off a sentence, no reason made
+6 said production/outside: stays, because a note's and a status line's words, read by nobody
+1 said production/supply_goals: stays, because the goal's status line, read by nobody

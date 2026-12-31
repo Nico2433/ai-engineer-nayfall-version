@@ -1,8 +1,10 @@
 # Copies under other names and sums written twice that stand (check/alike.rs): <times> block <hash> <file> <file>: <why>,
-# or <times> formula <hash>: <why>. It may only shrink, and is written by hand.
+# or <times> formula <hash>: <what it is>. It may only shrink, and is written by hand.
+# A formula line stays, because it is plain arithmetic of the map (a squared distance, a point between two, a decimal, the
+# middle of the game's chunk) with no number or choice of ours in it: no rule would have to change in both places.
 1 block 056e33aca3f19731 ui/gui_window ui/gui_window: the window is rebuilt the same way in two places
-1 block 2412fe9900b75981 tool/tool_args tool/tools: the same copy-the-steps-on-first-change
-1 block 2eda58b06de0fe8f job/working_stock production/goals_farms: two memo tables of different questions: not one rule
+1 block 2412fe9900b75981 tool/tool_args tool/tools: stays, because it is Lua's copy on the first change, round two different edits of a step list (the schema's check, a place's coordinates): an idiom, with no rule to own
+1 block 2eda58b06de0fe8f job/working_stock production/goals_farms: stays, because these are two memo tables of different questions: not one rule
 1 block 457fbeb2fc6f771f job/kind_deconstruct job/kind_deconstruct: giving up on a target, written for both ways it fails
 1 block 795efbac1317a635 auto/autopilot_belts auto/autopilot_coal: marking the tiles a box covers
 1 block b270e04c1f13c93c production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
