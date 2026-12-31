@@ -316,7 +316,7 @@ function P.init(M, shared)
     if building then
       local extra
       local ins = prototypes.entity[kits.of(O).inserter]
-      local f = ins and ins.burner_prototype and goals.fuel_item(surface, e.force)
+      local f = ins and ins.burner_prototype and goals.work_fuel(e, util.PRIME_FUEL)
       if f and prototypes.item[f] then
         local missing = 0
         for _, pl in ipairs(O.places) do

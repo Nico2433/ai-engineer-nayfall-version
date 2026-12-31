@@ -272,6 +272,27 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // An outpost's burner inserters are primed with what the engineer works with: the coal held, where the world's wood isn't.
+    case(
+        server,
+        "outpost_fuel",
+        r#"local R, goals = mod('outpost'), mod('goals')
+        e.clear_items_inside() e.insert{name = 'coal', count = 200}
+        local was, running = goals.fuel_item, goals.running
+        goals.fuel_item = function() return 'wood' end
+        local goal = {id = 'm7', kind = 'automate', item = 'iron-ore', rate = 30, surface = s.name, origin = 'PLAYER', status = 'ACTIVE', made = 0,
+          tasks = {{kind = 'VERIFY', target = 'iron-ore', rate = 30, status = 'AVAILABLE'}}, trace = {}, samples = {}, units = {}, outpost = {resource = 'iron-ore', drills = {}, units = {}, drill = {entity = 'burner-mining-drill'}, chest = {x = 42.5, y = 40.5}, product = 'iron-ore', area = {{40, 40}, {41, 41}},
+          kit = {inserter = 'burner-inserter', chest = 'wooden-chest', pole = 'small-electric-pole', long = 'long-handed-inserter'}, places = {{'burner-inserter', {position = {x = 40.5, y = 40.5}}}}}}
+        local extra
+        local h = setmetatable({stage = function(_, _, o) extra = o.extra return 'wait' end}, {__index = mod('autopilot_helpers').H})
+        local ok, err = pcall(R.decide, rec, {}, goal, h, {})
+        goals.fuel_item, goals.running = was, running
+        e.clear_items_inside()
+        assert(ok, err)
+        assert(extra and extra[1][1] == 'coal', 'primed with ' .. serpent.line(extra))"#,
+    )
+    .await?;
+
     // No well anywhere: asking for less doesn't help, and isn't offered.
     step(
         server,

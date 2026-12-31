@@ -128,6 +128,7 @@ Date: 26. 12. 2026
     - It no longer asks your leave for one chest when it may take the same thing from another.
     - A chest whose arm feeds a machine gives the same to every job now: it keeps half, a stack at least. Some jobs left it whole and others took half.
     - When all it could use lies in a chest that keeps it for the machine it feeds, it says so, how many and where, instead of that none is left.
+    - An outpost's burner inserters are started with the fuel the engineer carries, not the planet's own that it would have to gather.
     - A recipe you change in a machine of a goal fed by hand no longer stops the goal with an error.
     - Moving a mod's turret out of a build's way no longer fails when its item is named differently.
     - A mod's burner drill that feeds a furnace is now refueled.
