@@ -10,6 +10,8 @@ local jobs_chests = require("scripts.job.jobs_chests")
 local base_supply = require("scripts.job.base_supply")
 local index = require("scripts.knowledge.index")
 local gear = require("scripts.crew.gear_swap")
+local gather = require("scripts.job.craft_gather")
+local sorted = require("scripts.core.sorted")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_equipment = require("scripts.combat.defense_equipment")
@@ -58,30 +60,44 @@ local function better(rec, args)
   local look = {}
   -- What to do for what stands in `x`: take it, or why that isn't its to do and the cure (base_supply.left_alone).
   local function get(x) return base_supply.left_alone(rec, x, look) or "take it from there" end
+  -- What must be taken by hand: how many, and the nearest place holding it with what that place holds.
+  local function there(item, n)
+    local from = base[item]
+    return n .. " " .. item .. " (" .. from.n .. " in the " .. place(from.entity) .. ": " .. get(from.entity) .. ")"
+  end
   -- How to get `name`: from where it stands, else crafted; nil when neither.
   local function how(name)
     local t = base[name]
     if t then
       return name .. " x" .. t.n .. " in the " .. place(t.entity) .. ": " .. get(t.entity) .. ", then defense arm"
     end
-    -- (Made out of what it wears: the same answer `craft` gives.)
-    local worn_takes = handcraft.count(e, name) == 0 and gear.ask(rec, name, 1)
-    if worn_takes then
-      if worn_takes.why then return name .. ": " .. gear.said(worn_takes) end
-      return name .. ": craft it (craft recipe=" .. name .. "), you have what it takes: " .. gear.said(worn_takes) ..
-        ", which comes off for it, and " .. name .. " goes on"
-    end
-    local plan = handcraft.expand(e, {{name, 1}}, {stock = function(item) return base[item] and base[item].total or 0 end})
-    if next(plan.raw) or #plan.crafts == 0 then return nil end
-    local takes = {}
-    for item, n in pairs(plan.used) do
-      local from = base[item]
-      takes[#takes + 1] = n .. " " .. item .. " (" .. from.total .. " there, " .. place(from.entity) .. ": " .. get(from.entity) .. ")"
-    end
-    table.sort(takes)
-    local craft = "craft recipe=" .. plan.crafts[#plan.crafts][1]
-    if #takes == 0 then return name .. ": craft it (" .. craft .. "), you have what it takes" end
-    return name .. ": it takes " .. table.concat(takes, ", ") .. ", then " .. craft
+    return gear.lending(rec, name, 1, true, function(lent)
+      local plan = handcraft.expand(e, {{name, 1}}, {stock = function(item) return base[item] and base[item].total or 0 end})
+      if next(plan.raw) or #plan.crafts == 0 then
+        -- (Made out of what it wears, which may not come off: the same answer `craft` gives.)
+        local kept = gear.ask(rec, name, 1, true)
+        return kept and kept.why and (name .. ": " .. gear.said(kept)) or nil
+      end
+      local recipe = e.force.recipes[plan.crafts[#plan.crafts][1]]
+      local craft = "craft recipe=" .. recipe.name .. (next(lent) and " worn=true" or "")
+      -- (What `craft` would fetch, asked of who fetches it.)
+      local steps, short, scanning = gather.plan(rec, recipe, 1, true, select(2, util.asking(rec)) == "owner", nil, true)
+      if short and not next(scanning) then
+        local takes = {}
+        for _, item in ipairs(sorted.keys(short)) do
+          if base[item] then takes[#takes + 1] = there(item, short[item]) end
+        end
+        if #takes > 0 then return name .. ": it takes " .. table.concat(takes, ", ") .. ", then " .. craft end
+      end
+      local totals, list = {}, {}
+      for _, s in ipairs(steps or {}) do
+        if s.action == "take" then totals[s.item] = (totals[s.item] or 0) + s.count end
+      end
+      for _, item in ipairs(sorted.keys(totals)) do list[#list + 1] = totals[item] .. " " .. item end
+      if #list > 0 then return name .. ": " .. craft .. ", it fetches the rest (" .. table.concat(list, ", ") .. ")" end
+      if next(plan.used) then return name .. ": " .. craft .. ", it fetches the rest" end
+      return name .. ": craft it (" .. craft .. "), you have what it takes"
+    end)
   end
   local out = {}
   -- The best of `names` above `than` by `score` that stands somewhere, else the best that can be crafted.
