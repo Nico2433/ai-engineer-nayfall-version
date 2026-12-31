@@ -504,6 +504,13 @@ local function natural(rec, args)
     kinds[t] = kinds[t] or {}
     table.insert(kinds[t], name)
   end
+  -- (Remnants that give the item asked for are named beside whatever else gives it.)
+  local left = prototypes.item[args.name] and remnants.giving(args.name) or {}
+  if left[1] then kinds.corpse = left end
+  local function nothing(why)
+    if not left[1] then util.fail(why) end
+    util.fail({code = "nor_remnants", because = why, other = remnants.none(left)})
+  end
   local found = {}
   -- (Once per call: the farming path for an item living things give, from reach's tables.)
   local note = plant_note(rec, args.name)
@@ -518,8 +525,8 @@ local function natural(rec, args)
   end
   kinds.resource = nil
   -- (Remnants are few and lie where their nests stood: looked for wherever they are, as mine does.)
-  for _, c in ipairs(kinds.corpse and remnants.nearest_first(e.surface, kinds.corpse, e.position) or {}) do
-    if #found >= (args.limit or 3) then break end
+  for i, c in ipairs(kinds.corpse and remnants.nearest_first(e.surface, kinds.corpse, e.position) or {}) do
+    if i > (args.limit or 3) then break end
     found[#found + 1] = {name = c.name, position = util.pos(c.position), distance = math.floor(util.distance(e.position, c.position))}
   end
   local only_left = kinds.corpse and remnants.minable(prototypes.entity[all[1]])
@@ -548,11 +555,11 @@ local function natural(rec, args)
     end
     -- An item this planet never gives (Lignumis's iron ore): who can bring it, not "none found".
     local away = off_world(rec, args.name)
-    if away then util.fail(away) end
+    if away then nothing(away) end
     -- (What this planet's map never places won't be found by exploring.)
     local never = none_here(rec, args.name, all)
-    if never then util.fail(never) end
-    util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
+    if never then nothing(never) end
+    nothing("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
   return {found = found, note = note}
