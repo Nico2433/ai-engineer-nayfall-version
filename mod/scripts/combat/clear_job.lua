@@ -372,7 +372,8 @@ local function roamer_alarm(rec, job)
       for _, t in ipairs(job.all or {}) do if t.valid then nests[#nests + 1] = t.position end end
     end
     local at = u.position
-    local theirs = job.first ~= nil and util.distance(job.first, at) < 60
+    -- (A siege stands as far off as its gun reaches: what comes from as far is the nest's.)
+    local theirs = job.first ~= nil and util.distance(job.first, at) < math.max(60, job.siege and job.plan.range + 30 or 0)
     for _, p in ipairs(nests) do
       if theirs or util.distance(p, at) < 40 then theirs = true break end
     end

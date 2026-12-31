@@ -1482,10 +1482,15 @@
     "summary": "function",
     "tool": "function"
   },
+  "clear_siege_leap": {
+    "bring": "function",
+    "ready": "function"
+  },
   "clear_siege_spot": {
     "OFF_FIRE": "number",
     "clear_to_lay": "function",
     "gap": "function",
+    "leap_spot": "function",
     "off_fire": "function",
     "positions": "function",
     "safe_names": "function",

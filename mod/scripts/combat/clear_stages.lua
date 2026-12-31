@@ -417,9 +417,24 @@ function stages.recover(rec, job)
   elseif hurt(rec, job) then return end
   -- (Within its hands' reach of them, not on the stand: its own turrets can stand on that very spot, and no path is no reason to
   -- leave them there.)
+  -- (A siege of several stands: each is walked to, the nearest first, for what it holds.)
+  local stands, at = not job.over and job.siege and job.siege.stands, nil
+  if stands and #stands > 1 then
+    for i, stand in ipairs(stands) do
+      if not at or util.distance(rec.entity.position, stand.at) < util.distance(rec.entity.position, stands[at].at) then at = i end
+    end
+    job.stand = stands[at].at
+  end
   local there, why = walk(rec, job, job.stand, true, true, 4, true)
   if why then return finish(rec, job, why) end
   if not there then return end
+  if at then
+    clear_walk.tally(job)
+    clear_walk.pick_up(rec, job, true, stands[at].turrets)
+    table.remove(stands, at)
+    return
+  end
+  if job.siege then job.siege.stands = nil end
   local plan = job.plan
   clear_walk.tally(job)
   clear_walk.pick_up(rec, job)

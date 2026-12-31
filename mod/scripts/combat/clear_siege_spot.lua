@@ -23,6 +23,8 @@ local WALK_SHORT = 3 -- a walk ends up to 2 tiles short of the stand, and a targ
 local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
 local COVER = 10   -- a body this near a turret of its siege is covered by it
 local OFF_FIRE = 8 -- tiles looked over for ground that doesn't burn
+-- A gun that reaches this far past what the group reaches stands at its full reach and leaps on from there; a shorter one as ever.
+local LEAP, LEAP_PAST, LEAP_COVER = 20, 3, 5
 
 -- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
 local function takes(e, proto, at)
@@ -108,6 +110,38 @@ function M.step_out(e, comers, first, n)
       end
     end
     if best then return best end
+  end
+end
+-- The next stand of a siege by leaps, on from `from` (where its turrets are): straight at the nearest of `group`, else 45 degrees
+-- to a side; as far as the turrets there still cover (`cover`: their reach) and LEAP at most, less when that reaches all of
+-- `group`; never within a reach, on ground that takes `proto`, and with one of them in `range` of it. Nil: there is none.
+function M.leap_spot(e, group, from, proto, range, cover, n)
+  local first
+  for _, t in ipairs(group) do
+    if not first or util.distance(from, t.position) < util.distance(from, first.position) then first = t end
+  end
+  local f, keep, types = first.position, compat.keep_out()
+  local function all_from(p)
+    for _, t in ipairs(group) do if util.distance(p, t.position) > range - 1 then return false end end
+    return true
+  end
+  local heading = math.atan2(f.y - from.y, f.x - from.x)
+  for _, turn in ipairs({0, 45, -45}) do
+    local a, p = heading + math.rad(turn), nil
+    local most = math.min(LEAP, cover - LEAP_COVER)
+    for d = 1, most do
+      local q = {x = from.x + d * math.cos(a), y = from.y + d * math.sin(a)}
+      local out = util.distance(f, q)
+      if out < depth_along(group, f, (q.x - f.x) / out, (q.y - f.y) / out, keep, types) then break end
+      p = q
+      if all_from(q) then break end
+    end
+    if p and util.distance(p, from) >= 1 then
+      local reaches = false
+      for _, t in ipairs(group) do reaches = reaches or util.distance(p, t.position) <= range - 1 end
+      local at = geometry.toward(p, f, SIEGE_FRONT)
+      if reaches and stands(e, p, 3) and takes(e, proto, at) and M.clear_to_lay(e, p, f, n) then return {stand = p, at = at, first = f} end
+    end
   end
 end
 -- The nearest ground off the fire under a body in a siege, by the stand's rule (`depth_along`, seen from the nearest of `group`) and
@@ -241,12 +275,13 @@ function M.positions(e, group, opts)
     local dist, short = must, 0
     if opts.range and not again then
       local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - WALK_SHORT))
+      if opts.leap and opts.range - must >= LEAP then want = opts.range - LEAP_PAST end
       dist = want
       while dist > must and not stands(e, geometry.toward(f, side, dist), 1) do dist = math.max(dist - 1, must) end
       short = want - dist
     end
     far = math.max(far, dist)
-    ways[#ways + 1] = {turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
+    ways[#ways + 1] = {leaps = opts.leap and opts.range - must >= LEAP, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
   end
   if opts.again then add(true, opts.again.x, opts.again.y, true) end
   for _, turn in ipairs(TURNS) do
@@ -273,7 +308,7 @@ function M.positions(e, group, opts)
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
     local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
-      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, must = way.must, short = way.short, way = way.way}
+      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, leaps = way.leaps, must = way.must, short = way.short, way = way.way}
     local ok = not opts.proto or takes(e, opts.proto, pos.at)
     if opts.range then
       if not opts.proto and (not least or pos.must < least.must) then least = pos end
