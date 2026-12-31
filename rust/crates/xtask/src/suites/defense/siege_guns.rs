@@ -34,6 +34,12 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegeshut") {
         session.server(options(), siege_shut).await?;
     }
+    if wanted("siegeacid") {
+        session.server(options(), siege_acid).await?;
+    }
+    if wanted("guardacid") {
+        session.server(options(), guard_acid).await?;
+    }
     if wanted("siegeunder") {
         session.server(options(), siege_under).await?;
     }
@@ -464,7 +470,11 @@ pub(super) async fn siege_over(server: &Server) -> R<()> {
 
 /// A siege that is firing, its scene laid over by `set` (which answers nothing until it has), played to the job's end: what is
 /// left standing of its turrets and of the last nest (`storage.last`), and the scene as `set` told it.
-async fn laid_over(server: &Server, case: &str, set: &str) -> R<(bool, f64, String, String)> {
+pub(super) async fn laid_over(
+    server: &Server,
+    case: &str,
+    set: &str,
+) -> R<(bool, f64, String, String)> {
     let mut feed = kitnext::world(server).await?;
     let nest = NEST.replace("{E}", E);
     gear(server, 60, 100).await?;

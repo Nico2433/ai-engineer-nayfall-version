@@ -7,13 +7,11 @@
 2 said combat/clear_walk: held by another lane
 1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody
 1 said job/jobs_policy: stays: a label (who it is), beside the code
-4 said job/jobs_walking: held by way (its next piece turns them to codes)
 1 said job/kind_deconstruct: stays: reply field (the skipped list of the answer), read by nobody
 1 said job/kind_fetch_craft: stays: a note of the answer and a thrown message
 2 said job/kind_mine: stays: a note of the answer and a thrown message, read by nobody
 1 said job/kind_pickup: stays: a thrown message
 1 said job/kind_place: stays: a note of the answer
-2 said job/kind_recover: held by way: it is made of knowledge/calm's words
 2 said job/kind_steps: stays: a job's failure message, kept as the skipped step's text and only told
 1 said job/obtain: stays: a note of the answer (leaves_without)
 1 said job/shut_in: stays: the notes of the answer

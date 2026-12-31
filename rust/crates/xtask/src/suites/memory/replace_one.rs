@@ -59,6 +59,20 @@ pub(super) async fn run(server: &Server, app: &Game) -> R<()> {
         "M.replacing(rec) == nil and M.vehicle(rec, 'my car') ~= nil and M.vehicle(rec, 'my car').entity.name == 'tank'",
     )
     .await?;
+    // What isn't the vehicle asked for leaves the order standing: a car beside the order for a new tank, and a tank put up on another
+    // planet than the one it was lost on.
+    check_eq!(
+        case,
+        json_of(server, "(function() M.add(rec, 'order', 'the same again', 'my car', 'same') rec.entity.remove_item{name = 'tank', count = 10} rec.entity.force.recipes['tank'].enabled = false M.vehicle(rec, 'my car').entity.die() local R = mod('replace') local car = s.create_entity{name = 'car', position = {50, 50}, force = 'player'} R.placed(rec, car) local after_car = M.replacing(rec) ~= nil car.destroy() local far = game.surfaces.elsewhere or game.create_surface('elsewhere') far.request_to_generate_chunks({0, 0}, 1) far.force_generate_chunk_requests() local tank = far.create_entity{name = 'tank', position = {0, 0}, force = 'player'} R.placed(rec, tank) local after_tank = M.replacing(rec) ~= nil tank.destroy() rec.entity.force.recipes['tank'].enabled = true rec.entity.insert{name = 'tank', count = 1} storage.ai_turn = {} return {car = after_car, elsewhere = after_tank} end)()").await?,
+        json!({"car": true, "elsewhere": true}),
+        "neither a car nor a tank elsewhere ends the order for the tank"
+    );
+    until(
+        server,
+        "the tank after all",
+        "M.replacing(rec) == nil and M.vehicle(rec, 'my car') ~= nil and M.vehicle(rec, 'my car').entity.name == 'tank'",
+    )
+    .await?;
     check_eq!(
         case,
         json_of(server, "(function() for i = #rec.memory.entries, 1, -1 do if rec.memory.entries[i].replace then table.remove(rec.memory.entries, i) end end local _, a = M.add(rec, 'order', 'a new one please', 'my car', 'same', 'Ann') local _, b = M.add(rec, 'order', 'the best please', 'my car', 'best', 'Bo') local e, c = M.add(rec, 'order', 'just the same', 'my car', 'same') local n = 0 for _, x in ipairs(rec.memory.entries) do if x.replace then n = n + 1 end end M.forget(rec, e.id) return {first = a, guest = b, owner = c, left = n} end)()").await?,

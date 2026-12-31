@@ -10,7 +10,7 @@
 2 block d95b46b50025ccae production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
 1 block ffbe58e56f1d47d9 production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
 3 formula 312c0c584424597a: a squared distance from a tile's middle
-12 formula 3b74d994249e30fd: a point part way between two
+10 formula 3b74d994249e30fd: a point part way between two
 4 formula 52c54c1d813535ca: a squared distance to a point
 19 formula 760bfdbb8b5866be: a squared distance beside core/geometry
 3 formula 93bcdfacade26808: where an outpost's second row lies

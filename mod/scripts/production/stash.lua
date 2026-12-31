@@ -67,6 +67,14 @@ function M.mark_old(rec)
   end
 end
 
+-- A save from before the mark knew who put a thing there: it also went on what the engineer put into a chest by itself, and nothing
+-- tells those from an order's own. So every mark on a chest with a role goes, once.
+function M.unmark_roles(rec)
+  for unit, at in pairs(rec.put_away or {}) do -- (only removals: the order is no decision)
+    if at.chest.valid and memory.role_of(rec, at.chest) then rec.put_away[unit] = nil end
+  end
+end
+
 local function most_first(a, b)
   if a[2] ~= b[2] then return a[2] > b[2] end
   return a[1] < b[1]

@@ -45,11 +45,21 @@ local function fill(rec, v)
   if v.grid then defense.h.grid_fill(v.grid, e.get_main_inventory(), true) end
 end
 
+-- Whether a placed vehicle is what the order waits for: on the surface the old one was lost on, and the same one, or for `best` one no
+-- weaker than what it would build. (Whatever else the engineer places comes by here too, and a car is of a tank's type.)
+local function asked_for(rec, order, entity)
+  local lost = order.pending
+  if lost.type ~= entity.type or (lost.surface and lost.surface ~= entity.surface.name) then return false end
+  if order.replace ~= "best" then return entity.name == lost.name end
+  local item = item_for(rec, order)
+  return item ~= nil and entity.prototype.get_max_health() >= prototypes.item[item].place_result.get_max_health()
+end
+
 -- A building of the engineer's was placed (jobs' on_placed): the vehicle a pending order asked for.
 function M.placed(rec, entity)
   if not (entity.valid and containers.is_vehicle(entity.type)) then return end
   local order = memory.replacing(rec)
-  if not order or order.pending.type ~= entity.type then return end
+  if not order or not asked_for(rec, order, entity) then return end
   fill(rec, entity)
   memory.replaced(rec, order, entity)
 end
