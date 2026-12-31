@@ -19,7 +19,7 @@ fn scenes() -> Vec<Scene> {
             on: true,
             setup: "fed(66.5,0.5,'iron-plate',80)",
             act: "T.ask=true",
-            meanwhile: "if T.ask and rec.job==nil and e.get_item_count('iron-plate')<12 then local a,why=J.get_items(rec,{{'iron-plate',12}},'plates') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            meanwhile: "if T.ask and rec.job==nil and e.get_item_count('iron-plate')<12 then local a,why=J.get_items(rec,{{'iron-plate',12}},'plates') why=why and mod('words.init').say(why) T.why=why T.looking=why~=nil and why:find('looking',1,true)~=nil if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
             want: &["e.get_item_count('iron-plate')>=12 or tostring(T.why)"],
         },
         scene(
@@ -51,7 +51,7 @@ fn scenes() -> Vec<Scene> {
             on: true,
             setup: "fed(-139.5,-24.5,'inserter',60) f.recipes['inserter'].enabled=true",
             act: "T.lack=J.bill_lacks(rec,{['inserter']=10})",
-            meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('inserter')<10 then local a,why=J.get_items(rec,{{'inserter',10}},'the bill') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('inserter')<10 then local a,why=J.get_items(rec,{{'inserter',10}},'the bill') why=why and mod('words.init').say(why) T.why=why T.looking=why~=nil and why:find('looking',1,true)~=nil if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
             want: &[
                 "e.get_item_count('inserter')>=10 or tostring(T.why)",
                 "T.lack==nil or T.lack",
@@ -62,7 +62,7 @@ fn scenes() -> Vec<Scene> {
             on: true,
             setup: "fed(-139.5,-24.5,'iron-gear-wheel',80) e.insert{name='iron-plate',count=5} f.recipes['transport-belt'].enabled=true",
             act: "T.lack=J.bill_lacks(rec,{['transport-belt']=10})",
-            meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('transport-belt')<10 then local a,why=J.get_items(rec,{{'transport-belt',10}},'the bill') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('transport-belt')<10 then local a,why=J.get_items(rec,{{'transport-belt',10}},'the bill') why=why and mod('words.init').say(why) T.why=why T.looking=why~=nil and why:find('looking',1,true)~=nil if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
             want: &[
                 "e.get_item_count('transport-belt')>=10 or tostring(T.why)",
                 "T.lack==nil or T.lack",
@@ -73,7 +73,7 @@ fn scenes() -> Vec<Scene> {
             on: true,
             setup: "fed(-139.5,-24.5,'iron-gear-wheel',80) e.insert{name='iron-plate',count=110} e.insert{name='copper-plate',count=40} for _,n in ipairs({'transport-belt','inserter','assembling-machine-1','electronic-circuit','copper-cable'}) do f.recipes[n].enabled=true end",
             act: "T.list={{'transport-belt',30},{'inserter',5},{'assembling-machine-1',3}} T.lack=J.bill_lacks(rec,{['transport-belt']=30,inserter=5,['assembling-machine-1']=3}) T.walks=0",
-            meanwhile: "local short=false for _,x in ipairs(T.list) do short=short or e.get_item_count(x[1])<x[2] end if short and rec.job==nil and e.crafting_queue_size==0 then local had=e.get_item_count('iron-gear-wheel') local a,why=J.get_items(rec,T.list,'the bill') T.why=why and mod('words.init').say(why) if a then if a.describe:find('chests') or a.describe:find('from the base') then T.walks=T.walks+1 end J.start(rec,a.kind,a.args,{what=a.describe}) end end T.done=not short",
+            meanwhile: "local short=false for _,x in ipairs(T.list) do short=short or e.get_item_count(x[1])<x[2] end if short and rec.job==nil and e.crafting_queue_size==0 then local had=e.get_item_count('iron-gear-wheel') local a,why=J.get_items(rec,T.list,'the bill') why=why and mod('words.init').say(why) T.why=why T.looking=why~=nil and why:find('looking',1,true)~=nil if a then if a.describe:find('chests') or a.describe:find('from the base') then T.walks=T.walks+1 end J.start(rec,a.kind,a.args,{what=a.describe}) end end T.done=not short",
             want: &[
                 "T.done or tostring(T.why)",
                 "T.lack==nil or T.lack",
