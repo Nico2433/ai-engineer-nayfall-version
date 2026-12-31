@@ -130,9 +130,6 @@ pub(super) async fn helping(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-helping"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(120, true)).await?;
-    server
-        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
-        .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.game
         .test_engineer(1, 1, Some("Second"), Some((6.0, 0.0)))
