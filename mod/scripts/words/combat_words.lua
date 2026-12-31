@@ -133,7 +133,8 @@ return {
     return #parts > 0 and table.concat(parts, ", ") or "no ammo for its guns"
   end,
   blast_held = function(r) return (r.name and ("your " .. r.name .. " at " .. r.at) or "something of ours") .. " is within " .. r.ammo .. "'s blast: not fired" end,
-  blast_on_yours = function(r) return "its blast (" .. r.blast .. " tiles) reaches your " .. r.name end,
+  -- (`ammo`: said where the ammo isn't named beside it, as it is in the list of what is held.)
+  blast_on_yours = function(r) return (r.ammo and r.ammo .. "'s" or "its") .. " blast (" .. r.blast .. " tiles) reaches your " .. r.name end,
   blast_wider = function(r) return "its blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
   ammo_blast_wider = function(r) return r.ammo .. "'s blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
   resisted_by = function(r) return r.by .. " resists it" end,
@@ -262,6 +263,7 @@ return {
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
   -- Why a support turret that is had stays behind a siege (`item`: the turret).
+  support_unread = function(r) return "the " .. r.item .. " is left out: I have too few rounds for it in my pack, and the base still isn't read for them" end,
   support_no_ground = function(r) return "the " .. r.item .. " is left out: I found no ground it could shoot the nest from in safety" end,
   support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
   support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than it saves" end,

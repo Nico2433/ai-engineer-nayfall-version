@@ -251,7 +251,7 @@ async fn helping(server: &Server) -> R<()> {
     modl(server, "for _,u in pairs(game.surfaces[1].find_entities_filtered{type={'unit','turret'},force='enemy'}) do u.destroy() end rcon.print(1)").await?;
     wait_ticks(server, 600).await?;
     // Few rockets left: they are its own, and it says so.
-    modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
+    modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end if not storage.worm.valid then storage.worm=e.surface.create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
     modl(server, THEY_HIT).await?;
     wait_ticks(server, 60).await?;
     let said = modl(

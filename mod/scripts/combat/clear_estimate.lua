@@ -453,7 +453,7 @@ local function siege_short(e, plan, left)
   return {code = "siege_ran_short", ammo = plan.ammo, left = siege_left(left), shots = shots, more = math.max(more, 1)}
 end
 -- `ban_said`: the assault's reason already tells the map's ban on building near nests.
-local function siege_plan(rec, group, ban_said, by, fetch)
+local function siege_plan(rec, group, ban_said, by, fetch, waits)
   local e = rec.entity
   local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
   local gun = long_gun(rec, pos.depth + 1, expect_of(e, group).enemies, by)
@@ -514,8 +514,8 @@ local function siege_plan(rec, group, ban_said, by, fetch)
     n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
   -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
-  result.support, result.support_note, result.support_left = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds,
-    gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult}, short = result.may_end_short ~= nil, fetch = fetch, by = by})
+  result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds,
+    gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult}, short = result.may_end_short ~= nil, fetch = fetch, waits = waits, by = by})
   if result.support then result.seconds = seconds - result.support.saves end
   return result
 end
@@ -641,8 +641,9 @@ local function choose(rec, job, group)
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
   -- takes a crowd of turrets; the estimate of both goes with the plan.
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
+  local fetch = not (job.sally or job.support_fetched or defense.kit.chased(rec))
   local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil,
-    not (job.sally or job.support_fetched or defense.kit.chased(rec)))
+    fetch, fetch and (job.placed or 0) == 0) -- (with a turret already up it stands by the nests: no waiting there)
   if siege then
     local assault = plan and {code = "assault_summary", n = plan.n, turret = plan.turret, seconds = math.floor(plan.seconds),
       dash = (plan.cost or 0) > 0 and math.floor(plan.cost) or nil} or {code = "assault_not_possible", because = no}

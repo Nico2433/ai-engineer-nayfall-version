@@ -193,7 +193,7 @@
 1 count combat/defense_fortify: door fortify: in a hurry it takes what shows so far
 1 count combat/defense_upkeep: pass: nothing is made or called missing before the look
 1 count combat/defense_vehicle: door arm: the report claims nothing while unread
-6 count combat/kit_fetch: door arm: the door is in front; its report and an urgent call use so_far
+7 count combat/kit_fetch: door arm: the door is in front; its report and an urgent call use so_far
 1 count combat/kit_stock: pass: the restock ends without resting while unread
 1 count job/craft_gather: part: the craft's asker goes on with what is still looked for
 2 count job/kind_ghosts: part: a ghost of another quality waits while it is still looked for; the preflight runs only once it is (look_over)

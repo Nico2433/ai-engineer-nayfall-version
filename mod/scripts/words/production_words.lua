@@ -779,4 +779,18 @@ return {
   feed_stocked = function(r) return "enough " .. r.item .. " in stock for research" end,
   feed_crafting = function(r) return "waiting for crafting for the " .. r.item .. " machines" end,
   feed_waiting = function(r) return "waiting for " .. table.concat(r.items, ", ") .. " for the " .. r.item .. " machines" end,
+  -- (A drawn block that can't work: block_check's and block_shape's. x,y: a tile of the block; a standing one's, of the map.)
+  check_no_exit = function(r) return "the underground at (" .. r.x .. "," .. r.y .. ") never comes up" end,
+  check_arm_takes = function(r) return "the inserter at (" .. r.x .. "," .. r.y .. ") takes from nothing" end,
+  check_arm_drops = function(r) return "the inserter at (" .. r.x .. "," .. r.y .. ") drops onto nothing" end,
+  check_unpowered = function(r) return "no pole supplies the " .. r.kind .. " at (" .. r.x .. "," .. r.y .. ")" end,
+  check_poles_apart = function() return "the poles aren't all wired together" end,
+  check_no_input = function(r) return "nothing brings " .. r.item .. " to the " .. r.of .. " machine at (" .. r.x .. "," .. r.y .. ")" end,
+  check_no_way_out = function(r) return "the " .. r.item .. " machine at (" .. r.x .. "," .. r.y .. ") has no way out" end,
+  check_overlap = function(r) return "two things stand on (" .. r.at .. ")" end,
+  check_no_belt = function(r) return "no belt takes the " .. r.item .. " line at (" .. r.x .. "," .. r.y .. ")" end,
+  check_lane_mixed = function(r) return "a lane carries " .. table.concat(r.items, " and ") .. " at (" .. r.at .. ")" end,
+  check_no_maker = function(r) return "nothing here makes " .. r.item end,
+  block_no_long_arm = function() return "its items come on two belts, which takes a long-handed inserter: none can be made yet" end,
+  block_too_many = function(r) return r.machines .. " machines are more than a block takes" end,
 }

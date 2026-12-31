@@ -84,12 +84,6 @@ function P.init(M, shared)
     return m.type == "furnace" or m.type == "assembling-machine"
   end
 
-  -- Whether robots fill this chest.
-  local function robot_filled(chest)
-    local mode = chest.type == "logistic-container" and chest.prototype.logistic_mode
-    return mode == "requester" or mode == "buffer"
-  end
-
   -- Whether all `recipe` takes is fluid, and `m` holds each: fed by pipe, with nothing for an arm to bring.
   local function piped(m, recipe)
     for _, i in ipairs(recipe.ingredients) do
@@ -140,7 +134,7 @@ function P.init(M, shared)
     for _, f in ipairs(feeds) do
       local from = f.from
       -- (A chest counts when machines fill it: one the engineer fills is its hands.)
-      if from.valid and (BELTS[from.type] or crafting(from) or (from.unit_number and filled[from.unit_number]) or robot_filled(from)) then
+      if from.valid and (BELTS[from.type] or crafting(from) or (from.unit_number and filled[from.unit_number]) or containers.asks(from)) then
         fed[f.to] = true
       end
     end

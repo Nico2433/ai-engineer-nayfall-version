@@ -149,16 +149,26 @@ function P.init(M, shared)
   end
 
   -- Compact lines for observe.
-  -- item -> the recipe a standing goal chose for it (its trace's "item: recipe name" lines), on the engineer's surface: its own
-  -- goals first, then those of its force's other engineers. A blocked or cancelled goal's choice doesn't count.
+  -- Whether `recipe` is one and makes `item` (a farm's or a recycler's BUILD task names its machine, which is a recipe too).
+  local function makes(recipe, item)
+    local r = prototypes.recipe[recipe]
+    for _, p in ipairs(r and r.products or {}) do
+      if p.name == item then return true end
+    end
+    return false
+  end
+
+  -- item -> the recipe a standing goal chose for it (its BUILD tasks), on the engineer's surface: its own goals first, then those
+  -- of its force's other engineers. A blocked or cancelled goal's choice doesn't count, nor what a block hung from a bus chose.
   function M.chosen_recipes(rec)
     local e, out = rec.entity, {}
     local function read(id)
       for _, goal in ipairs(M.list(id)) do
         if goal.status ~= "BLOCKED" and goal.status ~= "CANCELLED" and goal.surface == e.surface.name then
-          for _, line in ipairs(goal.trace or {}) do
-            local item, recipe = line:match("^([^:]+): recipe ([^ ,]+)")
-            if item and not out[item] then out[item] = recipe end
+          for _, t in ipairs(goal.tasks or {}) do
+            if t.kind == "BUILD" and t.executor ~= "hung" and t.item and not out[t.item] and makes(t.target, t.item) then
+              out[t.item] = t.target
+            end
           end
         end
       end

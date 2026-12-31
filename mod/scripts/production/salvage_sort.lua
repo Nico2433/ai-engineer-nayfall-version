@@ -203,7 +203,13 @@ function P.init(M, shared)
       end
       return true
     end
-    if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity) or fits(old, {patch = old.patch})) then return old end
+    -- (No room for a drill at the patch once says nothing of later: a nest killed, ground freed. Looked at again after ten
+    -- minutes, unless the cell stands.)
+    local drill = scrap_drill()
+    -- (Only once a drill can really be had: before that the cell stays near home, where a fresh start builds and feeds it fastest.)
+    local patch_due = drill and drill_now(e) and game.tick >= (s.sort_patch_again or 0)
+    if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity)
+        or (old.patch or not patch_due) and fits(old, {patch = old.patch})) then return old end
     if game.tick < (s.sort_none or 0) then return nil end
     local W = walk_cursor(c, s, "sort_walk")
     if not W then return nil, true end
@@ -214,9 +220,7 @@ function P.init(M, shared)
     end
     -- On the nearest scrap patch (the first spot from its nearest tile with scrap under the drill south of the input chest, which
     -- the drill then fills) when a drill can stand there: the input chest is then drill-fed.
-    local drill = scrap_drill()
-    -- (Only once a drill can really be had: before that the cell stays near home, where a fresh start builds and feeds it fastest.)
-    if drill and drill_now(e) and not s.sort_no_patch then
+    if patch_due then
       if not W.best then
         local best = rings.step(e.surface, "scrap", home, SCRAP_RADII, W, avoid)
         if best == false then return nil, true end
@@ -241,7 +245,7 @@ function P.init(M, shared)
         end
         W.i = 1
       end
-      s.sort_no_patch = true
+      s.sort_patch_again = game.tick + 36000
     end
     local offs = h.offsets()
     while W.i <= #offs do

@@ -431,6 +431,17 @@ function M.planned(rec, goal, p)
   return {code = "NEEDS_IMPORT", what = short.item, item = short.item, text = refusal(short) .. M.far_note(rec, short.item)}
 end
 
+-- The plan's `blockers` while the base isn't read: what is asked to be brought may lie there, so nothing is asked for yet; said
+-- instead, and `goal` is planned again once it is read (`waiting`).
+function M.unread(rec, goal, blockers)
+  if supply.look_over(rec) then return end
+  for _, b in ipairs(blockers) do
+    if b.code == "NEEDS_IMPORT" then
+      b.text, goal.unread, goal.ask_owner = words.say({code = "import_unread", item = b.item or b.what}), true, nil
+    end
+  end
+end
+
 -- Which of what a sustained line stands on has stopped coming, and why, or nil.
 local function lost(rec, goal)
   for _, item in ipairs(sorted.keys(goal.outside.need)) do
@@ -440,6 +451,10 @@ local function lost(rec, goal)
 end
 
 local function waiting(rec, book, goal)
+  if goal.unread then
+    if supply.look_over(rec) then goal.unread = nil goals.replan_now(rec, book) end
+    return
+  end
   local all, coming, more = true, true, false
   for _, item in ipairs(goal.awaits) do
     local have, locked = M.have(rec, item)
@@ -481,6 +496,7 @@ end
 -- A helper planned before the goal it feeds was there took what is that goal's: weighed again, and stopped when nothing
 -- is left to it. True when it was.
 local function yielded(rec, goal)
+  if not supply.look_over(rec) then return false end -- (what it has of a pile isn't said by a base that isn't read)
   local claims = false
   for _, item in ipairs(sorted.keys(goal.outside.need)) do
     local pile, rate = claimed(rec, goal, item)

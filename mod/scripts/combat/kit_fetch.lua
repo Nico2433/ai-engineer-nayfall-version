@@ -54,12 +54,15 @@ M.chests_near = chests_near
 -- `part`: for who may not wait for the look: what shows so far (`looking`: not all is read). `waits`: for an order, which may wait at
 -- its own machine that is making a thing: counted, and taken so.
 -- `near`: only what lies within supply's reach of where it stands, the gear chests too: a long walk is an order's.
+-- `near` "base": the gear chests wherever they are, of the rest of the base only what is near (a clear's arming: what the
+-- fight lacks is judged after it, and gone for however far).
 local WAIT = 60 * 60 -- ticks from its plan on that an order waits at its own machines, for all it waits for together
 function M.at_hand(rec, part, waits, near)
-  local chests, opts = chests_near(rec), {row = near and "gear_near" or "gear", exclude = {}, waits = waits and game.tick + WAIT or nil, near = near, made = {}}
+  local close = near and true
+  local chests, opts = chests_near(rec), {row = close and "gear_near" or "gear", exclude = {}, waits = waits and game.tick + WAIT or nil, near = close, made = {}}
   local has = supply.gear_has(rec)
   for _, c in ipairs(chests) do opts.exclude[c.unit_number] = true end
-  for i = near and #chests or 0, 1, -1 do
+  for i = near == true and #chests or 0, 1, -1 do
     if util.distance(chests[i].position, rec.entity.position) > jobs_supply.SUPPLY_RADIUS then table.remove(chests, i) end
   end
   local stock, names, looking
@@ -118,7 +121,8 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
   local main = e.get_main_inventory()
   local standing = named == false -- (the kit's own refill: near only, waited for nowhere)
   -- (With a clear behind it, it stands at no machine either: docs/decisions.md, Arming. `chosen` is only ever a waiting clear's.)
-  local hand = not from and M.at_hand(rec, standing, not (standing or more or chosen), standing) or nil
+  local clears = more ~= nil or chosen ~= nil -- (as it is called: below, an order's `arm` by a nest is given a `more` of its own)
+  local hand = not from and M.at_hand(rec, standing, not (standing or clears), standing or clears and "base") or nil
   local chests = from or hand.chests
   local total = {}
   for _, s in ipairs((supply_given.holdings(chests))) do
@@ -363,6 +367,24 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
     if pick_name then need(pick_name, target - e.get_item_count(pick_name)) end
     return pick_name
   end
+  -- (With no turret, or no round for one, held or near, a clear's arming takes the base's however far: what the fight lacks is
+  -- judged from what is carried and can be made, so it would ask for a turret nobody has.)
+  local far, faraway = nil, {}
+  local function beyond(fits)
+    if not clears or not hand then return end
+    for _, name in ipairs(sorted.keys(total)) do if fits(name) and has(name) then return end end
+    for _, s in ipairs(main.get_contents()) do if fits(s.name) then return end end
+    far = far or M.at_hand(rec)
+    for _, name in ipairs(sorted.keys(far.names)) do
+      local n = fits(name) and far.stock(name) or 0
+      if n > 0 then total[name], faraway[name] = n, true end
+    end
+  end
+  local function is_turret(name)
+    local placed = prototypes.item[name].place_result
+    return placed ~= nil and placed.type == "ammo-turret" and gunproto.holds_front(placed) -- (mortars alone hold no front)
+  end
+  beyond(is_turret)
   -- The turrets first: a job's size is theirs (how many, the rounds each takes, the damage they will take: what repair packs are for).
   -- (Weighed against the enemies of the job when there is one - the nests' worms and units - not against what is near the engineer.)
   local turret = arms.item_for(e.force, "ammo-turret", have, e, sizer and at or nil, sizer and sizer.expect or nil)
@@ -375,6 +397,11 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
       return arms.pick{holder = {get_item_count = count}, cats = arms.categories(gunproto.attack(tproto)),
         force = e.force, ap = gunproto.attack(tproto), turret = tproto.name, enemies = sizer and sizer.expect and sizer.expect.enemies or {}, e = e, at = e.position}
     end
+    local cats = arms.categories(gunproto.attack(tproto))
+    beyond(function(name)
+      local p = prototypes.item[name]
+      return p.type == "ammo" and cats[p.ammo_category.name] == true
+    end)
     turret_ammo = best(have)
     size = sizer and turret_ammo and sizer.turrets(prototypes.item[turret].place_result, turret_ammo) or nil
     if size then
@@ -436,7 +463,7 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
   -- (Then what no gear chest has, wherever supply goes for it.)
   if hand then
     local steps = {}
-    for _, name in ipairs(order) do supply.take_steps(rec, name, want[name], steps, hand.opts) end
+    for _, name in ipairs(order) do supply.take_steps(rec, name, want[name], steps, faraway[name] and far.opts or hand.opts) end
     for _, waits in ipairs({false, true}) do -- (what it stands and waits for: last)
       for _, s in ipairs(steps) do
         if (s.wait == true) == waits then

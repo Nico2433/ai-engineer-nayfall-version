@@ -675,8 +675,9 @@ function P.init(M, shared)
   -- With nothing being researched, the next technology the base's science pays for is queued. Returns it, or nil (none, or no lab).
   function M.pick_research(rec, w, h)
     local tech = hand_lab(rec, w, h) and next_tech(rec.entity.force, made_by_machines(rec))
-    if tech and research_own.queue(rec, tech) then h.tell(rec, "Researching " .. tech.name .. ".") end
-    return tech or nil
+    if not (tech and research_own.queue(rec, tech)) then return nil end
+    h.tell(rec, "Researching " .. tech.name .. ".")
+    return tech
   end
 
   -- Keeps the lab researching the next technology the base's science can pay for, and keeps it stocked

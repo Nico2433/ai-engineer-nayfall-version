@@ -254,7 +254,7 @@ pub(crate) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
     // Starved wait: an ACTIVE goal with no job and a material nothing gives says so (its status), and turns BLOCKED after ten minutes.
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
     let starved = w.lua(&format!(
-        r##"{ai}local G = mod('goals') local g = {{id = "gx", item = "iron-plate", status = "ACTIVE", origin = "PLAYER", rate = 6, tasks = {{}}, trace = {{}}}} G.note_waiting(rec, g, nil, "needs iron-rock-bacteria to smelt iron-plate, and there's none within 256 tiles") local first = G.describe(g).waiting g.waiting.since = game.tick - G.WAIT_BLOCK_TICKS - 1 G.note_waiting(rec, g, nil, "needs iron-rock-bacteria to smelt iron-plate, and there's none within 256 tiles") rcon.print(helpers.table_to_json({{first = first, status = g.status, reason = g.reason}}))"##
+        r##"{ai}local G = mod('goals') local g = {{id = "gx", item = "iron-plate", surface = e.surface.name, status = "ACTIVE", origin = "PLAYER", rate = 6, tasks = {{}}, trace = {{}}}} G.note_waiting(rec, g, nil, "needs iron-rock-bacteria to smelt iron-plate, and there's none within 256 tiles") local first = G.describe(g).waiting g.waiting.since = game.tick - G.WAIT_BLOCK_TICKS - 1 G.note_waiting(rec, g, nil, "needs iron-rock-bacteria to smelt iron-plate, and there's none within 256 tiles") rcon.print(helpers.table_to_json({{first = first, status = g.status, reason = g.reason}}))"##
     )).await?;
     let sv = parse(&starved)?;
     check!(
