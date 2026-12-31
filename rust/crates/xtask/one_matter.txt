@@ -16,7 +16,7 @@
 2 tell crew/ship: one loss is two facts, the job and the body, read in one turn
 2 tell job/kind_travel: the wait is the trip's own answer, once a trip
 1 craft job/kind_travel: emptying a pack for good is its procedure, and what the queue holds must be back in it first
-9 job combat/defense_reaction: stays, because danger starts these, no order; whether a job may be broken is jobs.may_break's
+6 job combat/defense_reaction: stays, because danger starts these, no order; whether a job may be broken is jobs.may_break's
 1 tell job/jobs_ghost_rules: it says what it leaves to the robots, once until they are done
 1 craft job/jobs_ghost_rules: stays, because crafts says which craft gives way; it is asked only when the part can't be had otherwise
 1 job combat/defense_status: stays, because arming is this job; what it fetches is the kit's and supply's answer
