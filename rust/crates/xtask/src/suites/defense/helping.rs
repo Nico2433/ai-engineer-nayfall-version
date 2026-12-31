@@ -246,9 +246,10 @@ async fn helping(server: &Server) -> R<()> {
         spat["rockets"] == before["rockets"],
         "a spitter that can bite comes first: {before} then {spat}"
     );
-    // (What bites it also sends it off to keep its distance: the spitter gone, it comes back to following first.)
-    modl(server, "for _,u in pairs(game.surfaces[1].find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end rcon.print(1)").await?;
-    wait_ticks(server, 900).await?;
+    // (What bites it also sends it off to keep its distance: the spitter gone, and the worm that would hold that escape up, it
+    // comes back to following.)
+    modl(server, "for _,u in pairs(game.surfaces[1].find_entities_filtered{type={'unit','turret'},force='enemy'}) do u.destroy() end rcon.print(1)").await?;
+    wait_ticks(server, 600).await?;
     // Few rockets left: they are its own, and it says so.
     modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
     modl(server, THEY_HIT).await?;
@@ -260,7 +261,7 @@ async fn helping(server: &Server) -> R<()> {
     .await?;
     check_eq!("defense/helping", said.trim(), "true", "few rockets, told");
     // They walk away: it stops helping and follows.
-    modl(server, "storage.worm.destroy() storage.worm=game.surfaces[1].create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true \
+    modl(server, "if storage.worm.valid then storage.worm.destroy() end storage.worm=game.surfaces[1].create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true \
       for _,u in pairs(game.surfaces[1].find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end storage.engineers[1].entity.teleport({-50,0}) rcon.print(1)").await?;
     wait_ticks(server, 660).await?;
     let left = state(server).await?;
