@@ -269,7 +269,7 @@ pub(super) async fn build_list(server: &Server) -> R<()> {
             "{HEAD} mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() \
              e.insert{{name = 'iron-plate', count = 100}} e.character_crafting_speed_modifier = 100 \
              local _, why = mod('autopilot_acquire').get_items(rec, {{count = {{}}}}, {{{{'pipe', 1}}, {{'steam-engine', 1}}}}, 'test') \
-             rcon.print(why or (e.crafting_queue_size > 0 and 'ok' or 'nothing queued'))"
+             rcon.print(why and mod('words.init').say(why) or (e.crafting_queue_size > 0 and 'ok' or 'nothing queued'))"
         ),
     )
     .await?;

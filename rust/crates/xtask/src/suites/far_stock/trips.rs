@@ -140,7 +140,7 @@ async fn steel(server: &Server) -> R<()> {
         server.lua(&format!("{field}{chest}")).await?;
         wait_ticks(server, 300).await?;
         let seen = server
-            .lua_json("__ai-engineer-nayfall__ local rec=storage.engineers[0] local ap=mod('autopilot') local can=ap.can_gather(rec,'steel-plate',20) local a,why=ap.H.get_items(rec,ap.survey(rec),{{'steel-plate',20}},'case') rcon.print(helpers.table_to_json({can=can,kind=a and a.kind,why=why}))")
+            .lua_json("__ai-engineer-nayfall__ local rec=storage.engineers[0] local ap=mod('autopilot') local can=ap.can_gather(rec,'steel-plate',20) local a,why=ap.H.get_items(rec,ap.survey(rec),{{'steel-plate',20}},'case') rcon.print(helpers.table_to_json({can=can,kind=a and a.kind,why=why and mod('words.init').say(why)}))")
             .await?;
         println!("trips, steel {far} tiles off: {seen}");
         check!(

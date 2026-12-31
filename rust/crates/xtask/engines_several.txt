@@ -1,22 +1,22 @@
 # Rows of engines.rs and changes.rs that name several engines, or none yet (check/one_engine.rs): <row> <mend>: <why>.
 # The mend is its number in the two-deciders audit, `none` where none is written. It may only shrink: nothing writes it.
 setting none: a union, each setting has its one reader
-job-chain L15: written by job/jobs, walked by core/job_chain: one engine in two files by layer
+job-chain L15: stays, because job/jobs alone writes the chain and core/job_chain alone walks it: two layers, and the writer decides what waits
 steps none: not an engine: who may choose a step of its own (the walk, the way out of a box, the fights, halt); crew/motion writes it
-free L3: job/jobs_break has the order, crew/crafts says whether the hands are free
-set-recipe L6: core/smelter sets a furnace's without core/proto
-platform none: the trip in job/kind_travel, the body and the sweeping in crew/ship
-first-product none: core/handcraft by hand, core/proto for machines
-fuel-kind none: knowledge/reach and core/proto, two layers of one question
-coal L7: the Nauvis opening names coal by itself in auto/, gone with the opening
-print none: events/ and ui/ each tell players, util.say is the third way
-filters none: each builder filters its own arms, shut_in puts them back
-chest-bar none: each builder bars its own chest, shut_in puts it back
-splitter none: block_parts and block_taps each set the side
-insert none: everyone puts items into things itself
-spill none: smelter, roster, parts and the lignumis pack each drop what doesn't fit
-part combat/clear_fleet combat/vehicle_remote L4: the fleet drives by the remote's own functions
-part combat/clear_job combat/vehicle_remote L4: a clear drives by the remote's own functions
+free L3: stays, because two questions: who may have the engineer (job/jobs_break decides) and whether its hands are free to craft (crew/crafts)
+set-recipe L6: stays, because core/smelter chooses which recipe a fed furnace gets and core/proto sets it, which smelter calls
+platform none: stays, because job/kind_travel chooses where to go and where to land, and crew/ship only carries the body there
+first-product none: stays, because core/proto says what a recipe is for (core/handcraft hands it on); core/group asks it for a machine and adds what an idle one holds
+fuel-kind none: stays, because a seed is worth more planted than burned: core/proto.burns is what the game's slot takes, reach.burns what we choose to burn
+coal L7: stays, because the opening runs only where goals_capabilities' fuel is coal (autopilot_routes asks it), so that one decides
+print none: stays, because each line answers one player's own command or news: events/ and ui/ tell, util.say says who hears an engineer
+filters none: stays, because it is an act on the builder's own arm, by its plan; job/shut_in only puts back what it saved
+chest-bar none: stays, because each builder bars its own kind of chest (a mall's by production/mall_stock), and job/shut_in puts back what it saved
+splitter none: stays, because both set the side the block's plan holds: the plan decides
+insert none: stays, because putting items in is an act: what goes where is decided by the caller's own engine
+spill none: stays, because dropping what doesn't fit is an act: every one of them keeps it off belts
+part combat/clear_fleet combat/vehicle_remote L4: stays, because combat/vehicle_remote says which vehicle may be sent; the fleet drives its own to a fight by crew/motion
+part combat/clear_job combat/vehicle_remote L4: stays, because combat/vehicle_remote says whether the call is for several and which they are; the clear drives by crew/motion
 where-from none: stays, because job/supply chooses; the others hold what it chooses from (its own, the given, the force's, what a chest can spare, the walk's worth)
 supply-table none: stays, because job/supply owns the table; base_supply_view asks the same choice for an errand's next stop among the force's places
 gear-choice none: stays, because combat/gear says what is worn and loaded, by the figures knowledge/arms holds

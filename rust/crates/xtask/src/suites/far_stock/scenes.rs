@@ -23,6 +23,8 @@ pub(super) const PRE: &str = concat!(
 );
 
 pub(super) const CLEAN: &str = concat!(
+    // (Recipes a scene switched off or on are as the research has them again, whether it passed or not.)
+    "for _,q in pairs(f.recipes) do q.enabled=q.prototype.enabled end f.reset_technology_effects() ",
     "for _,r in ipairs({rec,Z}) do pcall(J.cancel,r) end ",
     "for _,x in pairs(s.find_entities_filtered{area={{-160,-70},{160,71}}}) do if x.type~='character' then x.destroy() end end ",
     "for _,r in ipairs({rec,Z}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked','no_drills','speaker'}) do r[k]=nil end r.entity.clear_items_inside() end ",
