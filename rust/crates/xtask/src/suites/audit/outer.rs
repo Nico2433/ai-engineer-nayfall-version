@@ -228,6 +228,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "stale_had",
         r#"local H = mod('handcraft')
         game.speed = 1
+        -- (The map's own answers expire by themselves, 30 to 45 s after: it is the square's memo that is asked about.)
+        storage.sources_seen = nil
         local had for _ = 1, 100 do storage.had_budget = nil had = H.had_here(e)('stone') end
         storage.had_here, storage.had_open, storage.sources_seen = nil, nil, nil
         assert(had == false, 'the ore is gone and it still says ' .. tostring(had))"#,
