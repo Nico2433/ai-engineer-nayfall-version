@@ -2,6 +2,7 @@
 Version: 0.2.80
 Date: 26. 12. 2026
   Features:
+    - Tell it not to use something, like a kind of ammo or a turret: it takes it off and leaves it alone until you say so.
     - Ping your main bus and ask it to make an item. It sizes the block of machines by what the belts seem to have to spare.
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
     - A bus block with one final machine puts its product straight into the chest.
@@ -127,6 +128,7 @@ Date: 26. 12. 2026
     - It no longer asks your leave for one chest when it may take the same thing from another.
     - A chest whose arm feeds a machine gives the same to every job now: it keeps half, a stack at least. Some jobs left it whole and others took half.
     - When all it could use lies in a chest that keeps it for the machine it feeds, it says so, how many and where, instead of that none is left.
+    - A recipe you change in a machine of a goal fed by hand no longer stops the goal with an error.
     - Moving a mod's turret out of a build's way no longer fails when its item is named differently.
     - A mod's burner drill that feeds a furnace is now refueled.
     - A replacement vehicle is now taken up even when it already remembers six vehicles.
@@ -136,6 +138,7 @@ Date: 26. 12. 2026
     - A car it put up no longer passes for the new tank you ordered (or the other way about), and nor does one built on another planet than the lost one's.
     - A farm whose harvest chest filled up with what the harvest spoils into no longer stays stopped: it carries that to storage.
     - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
+    - A siege no longer walks into a roused nest with its turrets in the pack: it holds its fire on the way in, and puts them up where it stands when something it can't meet comes.
     - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.

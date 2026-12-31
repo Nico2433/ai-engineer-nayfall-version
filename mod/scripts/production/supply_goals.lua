@@ -18,6 +18,11 @@ local function built(g)
   return false
 end
 
+-- Whether a goal is paused, by whoever: by its owner, the autopilot's switch, or for parts they took.
+local function paused(g)
+  return g ~= nil and (g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER")
+end
+
 -- The newest goal giving `item` here that says something about it: one still to be built or blocked, else the newest supply
 -- goal; and how many supply goals there were.
 local function standing(rec, item, surface)
@@ -26,7 +31,7 @@ local function standing(rec, item, surface)
     if g.item == item and g.surface == surface then
       if goals.is_supply(g) then n, last = n + 1, g end
       -- (One of somebody else's that is paused or blocked isn't counted on: this need gets its own.)
-      local idle = not goals.is_supply(g) and (g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER" or g.status == "BLOCKED")
+      local idle = not goals.is_supply(g) and (paused(g) or g.status == "BLOCKED")
       if g.status ~= "CANCELLED" and g.status ~= "COMPLETE" and not idle and not built(g) and not goals.takes_supply(g) then pending = g end
     end
   end
@@ -57,9 +62,11 @@ local function raise(rec, goal, short, tell)
     rec.supply_tried = nil
     pending = nil
   end
+  -- (A paused line is waited for, built or not: none goes up beside it.)
+  local held = pending or last
+  if paused(held) then return head, "cannot", held.id .. ", which makes it, is paused" end
   if pending then
     if pending.status == "BLOCKED" then return head, "cannot", pending.id .. " is blocked: " .. tostring(pending.reason) end
-    if pending.status == "PAUSED" then return head, "cannot", pending.id .. ", which makes it, is paused" end
     return head, "building", pending.id
   end
   if last and last.owner_cancelled then return head, "cannot", "you cancelled " .. last.id .. ", which was to make it" end
@@ -132,7 +139,7 @@ end
 function M.release(rec)
   local needed = {}
   for _, g in ipairs(goals.list(rec.id)) do
-    if goals.takes_supply(g) and (goals.running(g) or g.status == "PAUSED" and g.paused_from ~= "BLOCKED") then
+    if goals.takes_supply(g) and (goals.running(g) or paused(g) and g.paused_from ~= "BLOCKED") then
       for _, t in ipairs(g.tasks) do
         if t.kind == "SUPPLY" then needed[g.surface .. "|" .. t.target] = true end
       end

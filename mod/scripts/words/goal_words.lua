@@ -121,6 +121,9 @@ return {
   loop_needs_burners = function(r) return "it needs a 3x3 tower and a one-tile burner inserter that both burn " .. r.fuel end,
   no_seed_assembler = function(r) return "no burner assembler for " .. r.seed .. " can be had here" end,
   no_loop_room = function() return "no room around the tower for the assembler, its arms and fuel chests with a cell left to plant" end,
+  recipe_changed = function(r)
+    return r.n .. " of its machines " .. (r.n == 1 and "is" or "are") .. " set to another recipe than the goal's: left alone"
+  end,
   mined_out_reason = function(r) return "MINED_OUT: " .. r.text end,
 
   no_patch_at = function(r) return "no " .. r.name .. " within " .. r.tiles .. " tiles of (" .. r.x .. "," .. r.y .. ")" end,

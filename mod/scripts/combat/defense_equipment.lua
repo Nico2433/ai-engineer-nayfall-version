@@ -1,6 +1,7 @@
 -- Defense equipment grids (armor and vehicles): the power model, the layout planner, grid fill and refuel, `equipment`, and equipment
 -- inserted into a vehicle's grid.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local gunproto = require("scripts.core.gun_proto")
 local jobs = require("scripts.job.jobs")
@@ -406,7 +407,7 @@ end
 local function pool_add(pool, item, quality, count, fitted)
   local proto = prototypes.item[item]
   local eq = proto and proto.place_as_equipment_result
-  if not (eq and KINDS[eq.type] and count > 0) then return end
+  if not (eq and KINDS[eq.type] and count > 0) or barred.has(item) then return end
   for _, p in ipairs(pool) do
     if p.item == item and p.quality == quality then
       p.count = p.count + count

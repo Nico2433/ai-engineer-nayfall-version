@@ -16,7 +16,7 @@ pub(super) async fn check_gleba(w: &World<'_>) -> R<String> {
             r#"{PRE}e.clear_items_inside() for n, c in pairs({{wood = 40, ["electric-mining-drill"] = 1, ["stone-furnace"] = 1, ["small-electric-pole"] = 1}}) do e.insert{{name = n, count = c}} end
             local p = e.position local plan = {{line = {{}}, pole = {{x = p.x + 4.5, y = p.y + 4.5}}, drill = {{x = p.x + 6.5, y = p.y + 4.5}}, furnace = {{x = p.x + 6, y = p.y + 7}}}}
             local a, why, steps = mod('autopilot_electric').epair_build(rec, seen(), plan, "probe") local last = steps and steps[#steps]
-            rcon.print(tostring(last and last.item or why) .. " " .. tostring(mod('goals').carried_fuel and mod('goals').carried_fuel(prototypes.entity["boiler"], e, p, 20)))"#
+            rcon.print(tostring(last and last.item or why) .. " " .. tostring(mod('goals').carried_fuel and mod('goals').carried_fuel(prototypes.entity["boiler"], rec, p, 20)))"#
         ))
         .await?;
     check_eq!(

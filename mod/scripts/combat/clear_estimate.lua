@@ -1,5 +1,6 @@
 -- Clear plans: the estimates and the turret, vehicle, foot, siege and atomic plans, and the route's threat.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local barred = require("scripts.core.barred")
 local gunproto = require("scripts.core.gun_proto")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
@@ -60,7 +61,7 @@ end
 -- turret is out-ranged, since they need a power supply at the nest and the engineer carries none that far ("nothing portable").
 local function electric_note(rec, reach)
   local e = rec.entity
-  local names = arms.electric_turret_items()
+  local names = barred.of(arms.electric_turret_items())
   local have = {}
   for _, st in ipairs((supply_given.holdings(jobs.allowed_chests(rec, nil, nil, true)))) do have[st.name] = true end
   local out = {}
@@ -564,7 +565,7 @@ local function atomic_plan(rec, group)
   for _, st in ipairs(held) do
     local item = prototypes.item[st.name]
     local own = item.type == "ammo" and threat.blast(st.name) or 0
-    if own and own > BIG_BLAST and not (ammo and own >= radius) then
+    if own and own > BIG_BLAST and not barred.has(st.name) and not (ammo and own >= radius) then
       -- (Of the launchers that take it, the one that reaches farthest; the first on a tie. Not the last one found.)
       local pick, pick_range = arms.launcher(guns, st.name)
       if pick then gun, ammo, quality, radius, fetch, range = pick, st.name, st.quality, own, st.fetch, pick_range end

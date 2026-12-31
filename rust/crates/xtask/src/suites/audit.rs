@@ -17,6 +17,7 @@ mod loops;
 mod mall;
 mod measure;
 pub(super) mod names;
+mod nest_force;
 mod nests;
 mod outer;
 mod outside_auto;
@@ -286,6 +287,8 @@ async fn body(server: &Server) -> R<()> {
     waits::held_plate(server).await?;
     waits::long_wait(server).await?;
     waits::other_fuel(server).await?;
+    nest_force::cases(server).await?;
+    waits::what_stands(server).await?;
     waits::not_yet(server).await?;
     place::plan_poles(server).await?;
     owners::block_bonus(server).await?;

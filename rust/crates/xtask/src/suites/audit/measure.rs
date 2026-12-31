@@ -235,6 +235,43 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A machine counts as making whichever way the game feeds it: a pipe, an arm out of a chest robots fill, a loader.
+    case(
+        server,
+        "fed_any_way",
+        r#"local B = mod('built')
+        for _, x in pairs(s.find_entities_filtered{area = {{-45, -52}, {-5, -30}}}) do if x ~= e then x.destroy() end end
+        local function own(c)
+          c.force, c.raise_built = f, false
+          local m = assert(s.create_entity(c), c.name)
+          B.add(rec, m)
+          return m
+        end
+        local function counted(item) storage.hands_off = nil return G.hands_off(rec)[item] or 0 end
+        f.recipes['sulfur'].enabled = true
+        local chem = own{name = 'chemical-plant', position = {-35.5, -39.5}, recipe = 'sulfur'}
+        local before = counted('sulfur')
+        chem.insert_fluid{name = 'water', amount = 200} chem.insert_fluid{name = 'petroleum-gas', amount = 200}
+        local piped = counted('sulfur')
+        local gears = own{name = 'assembling-machine-1', position = {-27.5, -39.5}, recipe = 'iron-gear-wheel'}
+        local chest = own{name = 'requester-chest', position = {-27.5, -36.5}}
+        local arm = own{name = 'inserter', position = {-27.5, -37.5}, direction = defines.direction.south}
+        arm.pickup_target, arm.drop_target = chest, gears
+        assert(arm.pickup_target == chest and arm.drop_target == gears, 'the scene: the arm does not take from the chest')
+        local robots = counted('iron-gear-wheel')
+        local cable = own{name = 'assembling-machine-1', position = {-15.5, -39.5}, recipe = 'copper-cable'}
+        own{name = 'transport-belt', position = {-19.5, -39.5}, direction = defines.direction.east}
+        local loader = own{name = 'loader', position = {-18, -39.5}, direction = defines.direction.east, type = 'input'}
+        loader.update_connections()
+        assert(loader.loader_container == cable, 'the scene: the loader does not feed the machine')
+        local loaded = counted('copper-cable')
+        storage.hands_off = nil
+        for _, x in pairs(s.find_entities_filtered{area = {{-45, -52}, {-5, -30}}}) do if x ~= e then x.destroy() end end
+        rec.built = {}
+        assert(before == 0 and piped > 0 and robots > 0 and loaded > 0, serpent.line({before = before, piped = piped, robots = robots, loaded = loaded}))"#,
+    )
+    .await?;
+
     // No well anywhere: asking for less doesn't help, and isn't offered.
     step(
         server,

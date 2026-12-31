@@ -1,5 +1,6 @@
 -- Defense tool entry points: status, arm_up, run, fortify_tool.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local copies = require("scripts.core.copy")
 local jobs = require("scripts.job.jobs")
@@ -17,6 +18,8 @@ local defense_ammo = require("scripts.combat.defense_ammo")
 local defense_arm = require("scripts.combat.defense_arm")
 local defense_artillery = require("scripts.combat.defense_artillery")
 local gear = require("scripts.combat.gear")
+local grid = require("scripts.core.grid")
+local worn = require("scripts.crew.worn")
 local look = require("scripts.job.look")
 local words = require("scripts.words.init")
 local AMMO_LOW = defense_ammo.AMMO_LOW
@@ -69,7 +72,7 @@ function M.status(rec)
   for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
   local robots = robots_count(rec)
   return {
-    weapons = weapons_text(e), worn = M.equipment(rec),
+    weapons = weapons_text(e), worn = M.equipment(rec), without = barred.list(),
     nests = M.nests and M.nests(rec) or nil,
     turrets = {mine = #turrets, loaded = loaded, low = low, ammo_in_turrets = total,
       guarding = posts.guarding, in_the_open = posts.in_the_open, others = posts.others},
@@ -84,6 +87,37 @@ function M.status(rec)
     automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",
   }
 end
+-- What it wears or has loaded of what it isn't to use (core/barred) comes off into the pack; arm then gives it back to a kit
+-- chest with the rest it doesn't keep. Armor isn't taken off here: another goes on over it, or it stays (said, `equip_all`).
+local function take_off(rec)
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #guns do
+    if guns[i].valid_for_read and barred.has(guns[i].name) then worn.take_off(main, guns, ammo, i)
+    elseif ammo[i].valid_for_read and barred.has(ammo[i].name) then arms.unload(ammo[i], main) end
+  end
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  local pieces = armor.valid_for_read and armor.grid
+  for _, q in ipairs(pieces and pieces.equipment or {}) do
+    local item = q.prototype.take_result and q.prototype.take_result.name or q.name
+    if barred.has(item) and main.can_insert({name = item, count = 1, quality = q.quality}) then
+      grid.take_to(pieces, q, main)
+    end
+  end
+end
+-- `defense arm` without: and with: change the list (`rec.defense.without`).
+local function bar(rec, without, with)
+  local list = copies.shallow(rec.defense.without or {})
+  for _, given in ipairs({{names = without, on = true}, {names = with}}) do
+    if given.names ~= nil and type(given.names) ~= "table" then util.fail("without and with are lists of item names") end
+    for _, name in ipairs(given.names or {}) do
+      if type(name) ~= "string" or not prototypes.item[name] then util.fail("no item named " .. tostring(name)) end
+      list[name] = given.on
+    end
+  end
+  rec.defense.without = next(list) and list or nil
+end
 -- arm with everything in hand: the best armor, its grid, and a gun of each role with ammo (kit.lua's roles).
 local function equip_all(rec, args)
   local result = M.arm(rec, args)
@@ -97,6 +131,11 @@ local function equip_all(rec, args)
   end
   -- (`args.unread`: the caller takes nothing back, so none of the report is worked out.)
   if args.unread then return {}, to_make end
+  result.without = barred.list()
+  local worn = e.get_inventory(defines.inventory.character_armor)[1]
+  if worn.valid_for_read and barred.has(worn.name) then
+    result.note = result.note .. " " .. worn.name .. " stays on: I have no other armor to wear."
+  end
   local roles = {}
   for _, s in ipairs(M.kit.slot_roles(e)) do
     roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or unloaded_text(e, s.gun)}
@@ -133,6 +172,7 @@ end
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
 function M.arm_up(rec, args)
+  take_off(rec)
   -- `held_only` (a caller that starts its own job at once: clear) and enemies within 40 tiles (a trip to the chests, a swap, a give-back or a
   -- walk to a vehicle would lead them there): no fetch, swap, give-back, ride or vehicle trip - straight to equipping with what is carried.
   local chased = M.kit.chased(rec)
@@ -155,7 +195,7 @@ function M.arm_up(rec, args)
   if #wants == 0 and #swap == 0 and free and M.kit.chests_near(rec)[1] then
     -- (Ammo only: guns, armor and equipment held may be what a vehicle or the next step of this very arm is about to use.)
     for _, st in ipairs(M.kit.surplus(rec, wants.feeds, wants.holds)) do
-      if prototypes.item[st.item].type == "ammo" then spare = true break end
+      if prototypes.item[st.item].type == "ammo" or barred.has(st.item) then spare = true break end
     end
   end
   -- A vehicle in the loadout (the one arm equips: vehicle.lua's search, the nearest free one of ours with an equipment grid) farther than
@@ -388,7 +428,12 @@ function M.run(rec, args)
   if action == "arm" then
     local call = copies.shallow(args)
     call.tell = true
-    return M.arm_up(rec, call)
+    if args.without or args.with then bar(rec, args.without, args.with) end
+    return barred.during(rec, function()
+      local result = M.arm_up(rec, call)
+      result.without = barred.list()
+      return result
+    end)
   end
   -- (Only the tool's own call brings a gun or tops guns up: `clear`'s artillery stage and the finish of a loading job fire as they stand.)
   if action == "artillery" then

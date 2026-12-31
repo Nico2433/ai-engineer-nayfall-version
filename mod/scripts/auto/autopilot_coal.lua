@@ -125,7 +125,7 @@ local function coal_grid(e, w, S, room, lane, avoid)
     local dx, dy = rotate(drop, d)
     if dx * side[1] + dy * side[2] > 0.5 then ins_dir = d end
   end
-  local bases = util.enemy_bases(surface, boiler.position, 200 + util.NEST_CLEARANCE)
+  local bases = util.enemy_bases(surface, boiler.position, 200 + util.NEST_CLEARANCE, e.force)
   local coal = jobs.nearest(surface, {"coal"}, boiler.position, nil, 200, bases)
   if not coal then return nil, {code = "no_safe_coal", reach = 200} end
 
