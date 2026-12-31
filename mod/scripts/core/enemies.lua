@@ -99,16 +99,16 @@ local function held_to(spawner, reach, force)
   return reach
 end
 
--- Positions of enemy nests and worms within `radius` of `position`, with the `reach` each holds against `force` (nil: the vanilla
--- enemy): those that would attack it unprovoked (M.attackers). `all`: every hostile one, for who goes to destroy them.
+-- Positions of enemy nests and worms within `radius` of `position`, with the `reach` each holds against `force`: those that would attack it unprovoked (M.attackers). `all`: every hostile one, for who goes to destroy them.
 function M.enemy_bases(surface, position, radius, force, all)
+  assert(force, "enemy_bases: whose engineer asks?") -- (left out, only the force named `enemy` was seen)
   local bases = {}
   local hostile = all and M.forces(force) or M.attackers(surface, force)
   if #hostile == 0 then return bases end
   for _, entity in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = hostile,
     type = M.BASE_TYPES}) do
     local reach = M.keeps_off(entity)
-    if force and not all and entity.type == "unit-spawner" then reach = held_to(entity, reach, force) end
+    if not all and entity.type == "unit-spawner" then reach = held_to(entity, reach, force) end
     bases[#bases + 1] = {name = entity.name, position = entity.position, reach = reach}
   end
   return bases

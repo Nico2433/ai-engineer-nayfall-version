@@ -27,6 +27,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "raid_spot",
             r#"ore("iron-ore", 20, -4) ore("iron-ore", -70, -4) nest(40, 0)
             run(function()
+              assert(not pcall(mod('enemies').enemy_bases, s, {x = 0, y = 0}, 8), "asked for nests without saying whose engineer asks")
               local p, why = mod('autopilot_layout').find_spot(rec, {first = {}}, PAIR)
               for _ = 1, 100 do if p then break end p, why = mod('autopilot_layout').find_spot(rec, {first = {}}, PAIR) end
               assert(p and not near(p, 40, 0), "a pair by the nest: " .. serpent.line({p, why}))
