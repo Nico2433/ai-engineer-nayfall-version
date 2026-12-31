@@ -446,6 +446,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight; a building a vehicle of ours ran into is noted |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
+| `combat/step_pick.lua` | Which of the eight probed directions a step takes |
 | `combat/defense_vehicle.lua` | Vehicle weapons and loading |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |

@@ -13,6 +13,8 @@ local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
+local step_pick = require("scripts.combat.step_pick")
+local wrap, choose = step_pick.wrap, step_pick.choose
 local reload_safety = require("scripts.combat.reload_safety")
 local arms = require("scripts.knowledge.arms")
 local flight = require("scripts.knowledge.refuge")
@@ -279,31 +281,6 @@ local function probe(e, fires)
     out[i] = entry
   end
   return out
-end
-local function wrap(a)
-  while a > math.pi do a = a - 2 * math.pi end
-  while a <= -math.pi do a = a + 2 * math.pi end
-  return a
-end
--- The best of the probed directions toward the angle `want`; and, when that angle falls between it and the next free one, that
--- neighbour with the share of the ticks to walk it (a player's heading is no eight-way snap: alternating the two gives the angle).
-local function choose(dirs, want)
-  local best, best_score
-  for i, d in ipairs(dirs) do
-    if d.free then
-      local score = math.cos(d.a - want) - d.cost
-      if not best_score or score > best_score then best, best_score = i, score end
-    end
-  end
-  if not best then return nil end
-  local delta = wrap(want - dirs[best].a)
-  if math.abs(delta) > 0.05 and math.abs(delta) <= math.pi / 4 + 0.1 then
-    local next = (best - 1 + (delta > 0 and 1 or -1)) % 8 + 1
-    if dirs[next].free and dirs[next].cost <= dirs[best].cost + 0.25 then
-      return dirs[best].dir, dirs[next].dir, math.min(1, math.abs(delta) / (math.pi / 4))
-    end
-  end
-  return dirs[best].dir
 end
 -- The best of the eight directions toward (dx, dy) whose next step is ground to stand on, keeping off burning ground.
 local function step_toward(e, dx, dy, fires)

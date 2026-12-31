@@ -5202,6 +5202,10 @@
   "status": {
     "kind": "function"
   },
+  "step_pick": {
+    "choose": "function",
+    "wrap": "function"
+  },
   "steps": {
     "MAX": "number",
     "cap": "function"
