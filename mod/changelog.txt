@@ -72,7 +72,7 @@ Date: 26. 12. 2026
     - With that setting on, it takes from the base's chests, farm harvests and belts before chopping or digging by hand.
     - With that setting on, it also uses chests your belts or machines draw from, without asking, and leaves them half.
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
-    - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
+    - It leaves what you asked it to store in a chest alone, one item or everything, unless a drill, inserter or loader fills that chest. What it puts away by itself stays its to use.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
     - Before building drills for an order it uses what the base has or makes. If that isn't its to take, it asks you.
     - Tell it "no drills, take it from the base" and it keeps to that for the order, saying what is missing and where.
