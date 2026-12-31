@@ -5,10 +5,33 @@ local function building(r) return "the " .. r.name .. " at " .. serpent.line(r.a
 -- Where the engine's `no` (job/supply.lua) says `item` lies.
 local function lies(r) return r.have .. " " .. r.item .. " in the " .. r.at.name .. string.format(" at (%g,%g): ", r.at.x, r.at.y) end
 
+-- The memory call that places `item` at p (supply_ask).
+local function placing(r, p, more) return "memory {\"action\":\"place\",\"name\":\"" .. r.item .. "\",\"x\":" .. p.x .. ",\"y\":" .. p.y .. more .. "}" end
+
 -- How many of the things destroyed are named.
 local NAMED = 8
 
 return {
+  -- What an order lacks and somebody else has, or makes (job/supply.before_drills), asked before drills go up. `there`: a stock {n, who,
+  -- name, at, all (with the others), why, off, chest, x, y}; else `made` {rate a minute, name, at, far}. `x`, `y`: the spot a no forbids.
+  supply_ask = function(r)
+    local t, m = r.there, r.made
+    local text = "for " .. (r.what or "the order") .. " you lack " .. r.n .. " more " .. r.item .. " (you hold " .. r.held .. "): "
+    local yes
+    if t then
+      text = text .. t.n .. " " .. r.item .. " in " .. (t.who and (t.who .. "'s ") or "the ") .. t.name .. " at " .. t.at ..
+        (t.all and (", " .. t.all .. " with the others") or "") .. ": " ..
+        (t.why or t.off and (t.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
+      yes = t.chest and "call " .. placing(r, t, "")
+        or "call take {\"x\":" .. t.x .. ",\"y\":" .. t.y .. ",\"item\":\"" .. r.item .. "\",\"count\":" .. r.n .. "}"
+    else
+      text = text .. "the base makes about " .. m.rate .. " a minute of it (" .. (m.name and (m.name .. " at " .. m.at) or "round here") .. "), but " ..
+        (m.far and "that is farther than you go by yourself for this" or "it goes off on belts, and you take none from those")
+      yes = "a memory place call like the next one, without take, at a chest that gets it, or the map setting turned on"
+    end
+    return text .. ". No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. " ..
+      "Yes: " .. yes .. ", then the same order again. No: call " .. placing(r, r, ",\"take\":false")
+  end,
   -- `refuelling`: the order held for a refuelling trip, else one waiting for its drills.
   order_waits = function(r) return "an order of yours waits " .. (r.refuelling and "while I refuel for it" or "for its drills") end,
   -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.
