@@ -1,5 +1,5 @@
 -- What it fires at and with which gun (`engineer.choose`, one row an asker: by itself on foot and from a seat, in an escape,
--- cutting into a job's shot); and the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
+-- cutting into a job's shot, a siege, a rocket waiting); and the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
@@ -335,11 +335,46 @@ local function other(rec, row, ask)
   end
   return {held = held}
 end
+-- Who counts in a clear: a list the asker already has.
+local function group(_, _, _, ask) return ask.group end -- what is left of the siege's nest
+local function about(_, _, _, ask) return ask.about end -- who is on it
+-- Of the siege's group in the gun's reach: one no tree or rock is in the way of first, then a worm (they decide where the
+-- position can be), else the nest feeding the waves; the nearest.
+local function line_worm_nearest(rec, row, ask)
+  local e, info = rec.entity, threat.ammo(ask.ammo)
+  local best, bd, bk
+  local list = row.who(rec, ask.from, ask.range, ask)
+  for _, t in ipairs(list) do
+    local d = util.distance(e.position, t.position)
+    if d <= ask.range - 1 then
+      local k = (arms_line.blocked(rec, t, info) and 0 or 2) + (t.type == "turret" and 1 or 0)
+      if not best or k > bk or (k == bk and d < bd) then best, bd, bk = t, d, k end
+    end
+  end
+  -- (A nest or worm standing before it takes the round: that one first.)
+  return best and arms_line.first_hit(rec, best, list, info)
+end
+-- The first of the list, not the nearest.
+local function first(rec, row, ask) return row.who(rec, ask.from, ask.range, ask)[1] end
+-- The plan's gun (`ask.slot`): only what to fire at.
+local function given(rec, row, ask) return {target = row.order(rec, row, ask), slot = ask.slot, range = ask.range} end
+-- The first other loaded gun than `ask.slot` that blasts nothing; nothing to fire at.
+local function spare(rec, _, ask)
+  local slots = rec.entity.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #slots do
+    if i ~= ask.slot and slots[i].valid_for_read and threat.blast(slots[i].name) == 0 then return {slot = i} end
+  end
+  return {}
+end
 local ROWS = {
   defence = {who = roaming, order = engaged, gun = best}, -- on foot, by itself
   escape = {who = escaping, order = engaged, gun = best}, -- the same, in an escape
   seat = {who = roaming, order = priority, gun = seated}, -- by itself, from a vehicle
   cut_in = {who = moving, order = nearest, gun = other}, -- into a job's shot
+  siege = {who = group, order = line_worm_nearest, gun = given}, -- a siege's nest
+  -- (Who is on it is a fact of the siege, kept by it for its steps and counts too: which of them is shot, and with what, is said here.)
+  siege_off = {who = about, order = first, gun = given}, -- a siege with nothing of the nest in reach
+  stand_by = {gun = spare}, -- the atomic rocket waiting to leave
 }
 -- {target, slot, range, held} for `purpose` (a row of ROWS); `target` nil: nothing to fire at. `ask`: facts and the plan's gun
 -- (from, range, slot), never an order. `held`: what was chosen last; it goes in and comes back, and the asker keeps it (on foot
