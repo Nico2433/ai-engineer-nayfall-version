@@ -9,6 +9,7 @@ local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
 local site = require("scripts.knowledge.site")
 local remnants = require("scripts.knowledge.remnants")
+local sorted = require("scripts.core.sorted")
 local words = require("scripts.words.init")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
@@ -142,7 +143,7 @@ local kind_mine = {
     local left = only and names or named and remnants.giving(item)
     if left and left[1] then
       if only and not remnants.nearest_first(surface, left, here)[1] then util.fail(remnants.none(left)) end
-      job.left, job.taken = left, 0
+      job.left, job.taken, job.took = left, 0, {}
       if only or next_remnant(rec.entity, job, bases) then
         -- (With a count they don't reach, on only to a source that gives it for sure: a farm isn't felled for one in a hundred.)
         local sure = args.count and not only and sure_of(item, names)
@@ -150,7 +151,7 @@ local kind_mine = {
         else only, job.names = true, left end
         if not args.count then job.every, job.wanted = true, EVERY end
         job.only = only or nil
-      else job.left, job.taken = nil, nil end
+      else job.left, job.taken, job.took = nil, nil, nil end
     end
     -- Sources giving the item only now and then (peat's wood) are mined only when no sure one is in reach.
     if item and #job.names > 1 and not job.left then job.first, job.rest = sources.by_yield(item, job.names) end
@@ -162,7 +163,7 @@ local kind_mine = {
     -- after the job sees.)
     -- (A remnant gone: taken by this one only if the pack gained; else its time was up.)
     if job.had and job.target and not job.target.valid then
-      if e.get_item_count(job.item) > job.had then job.taken = job.taken + 1 end
+      if e.get_item_count(job.item) > job.had then job.taken, job.took[job.aim] = job.taken + 1, true end
       job.target, job.had = nil, nil
     end
     if job.direct and M.direct_tick(rec, job, job, job.start_count + job.wanted) then return nil end
@@ -249,7 +250,8 @@ local kind_mine = {
         local note = "nothing left nearby"
         if job.left then
           local lie = #remnants.around(e.surface, job.left, e.position)
-          local of_them = lie > 0 and {code = "remnants_left", n = lie} or remnants.over(job.left)
+          local of_them = lie > 0 and {code = "remnants_left", n = lie}
+            or next(job.took) and remnants.over(sorted.keys(job.took)) or remnants.none(job.left)
           note = words.say(job.only and of_them or {code = "nor_remnants", because = note, other = of_them})
         end
         if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = note}, job) end
@@ -297,6 +299,7 @@ local kind_mine = {
       util.fail("Inventory full after mining " .. progress)
     end
     job.had = target.type == "corpse" and job.left and e.get_item_count(job.item) or nil
+    job.aim = job.had and target.name -- (a mined one can't be asked its name)
     engineer.mine(e, target)
     -- Give up on a target that isn't being mined (e.g. something in the way), and try another.
     local mining = e.character_mining_progress

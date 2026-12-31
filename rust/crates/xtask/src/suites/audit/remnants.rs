@@ -361,6 +361,13 @@ async fn modded(server: &Server) -> R<()> {
         done["ok"] == json!(true) && done["left"] == json!(0) && left == "0 3",
         "remnants: first, then done: {done} {left} {err}"
     );
+    // Spitters' remnants give it as well, and none of theirs was taken: the end names what left the ones that were.
+    let said = told().await?;
+    check!(
+        "audit",
+        said.contains("destroyed biter-spawner") && !said.contains("spitter-spawner"),
+        "remnants: named what wasn't mined: {said}"
+    );
     // A count they don't reach, and only now-and-then sources: it ends with what it got.
     lay(server, &two).await?;
     plant(&farm).await?;
@@ -421,7 +428,7 @@ async fn modded(server: &Server) -> R<()> {
     let why = format!("{err} {}", done["why"]);
     check!(
         "audit",
-        why.contains("None found within") && why.contains("destroyed biter-spawner"),
+        why.contains("None found within") && why.contains("some destroyed nests and worms"),
         "remnants: nothing of either: {why}"
     );
     let found = game
@@ -429,7 +436,7 @@ async fn modded(server: &Server) -> R<()> {
         .await?;
     check!(
         "audit",
-        !found.ok && found.error.contains("destroyed biter-spawner"),
+        !found.ok && found.error.contains("some destroyed nests and worms"),
         "remnants: find nothing of either: {} {}",
         found.result,
         found.error

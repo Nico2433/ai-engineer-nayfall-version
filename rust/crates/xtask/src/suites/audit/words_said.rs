@@ -67,7 +67,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "atomic_unfired", off = 55.5, reach = 36, wanted = 3}, "the atomic rocket wasn't fired: 56 tiles from the impact (the launcher's reach 36), gun none in hand (slot nil, wanted 3), nothing in its slot, nearest hostile none"},
           {{code = "atomic_chosen", because = "assault: no"}, "no other way beat this group: assault: no"},
           {{code = "atomic_chosen"}, "no other way beat this group: "},
-          {{code = "remnants_none", left_by = {"biter-spawner", "spitter-spawner"}, minutes = 5}, "none left to mine: they are what a destroyed biter-spawner or spitter-spawner leaves, gone after 5 minutes"},
+          {{code = "remnants_none", minutes = 5}, "none left to mine: they are what some destroyed nests and worms leave, gone after 5 minutes"},
           {{code = "remnants_over", left_by = {}, minutes = 5}, "that was all of them: they are what something destroyed leaves, gone after 5 minutes"},
           {{code = "remnants_left", n = 1}, "1 more lies where I don't go (by enemy nests, or out of reach): left there"},
           {{code = "remnants_left", n = 2}, "2 more lie where I don't go (by enemy nests, or out of reach): left there"},

@@ -21,10 +21,9 @@ return {
     return "The vehicle destroyed buildings of yours on the way: " .. table.concat(said, ", ") ..
       (#r.things > NAMED and (" and " .. (#r.things - NAMED) .. " more") or "")
   end,
-  -- Remnants a character can mine (knowledge/remnants): `left_by`, what leaves them when destroyed; `minutes`, how long they last.
+  -- Remnants a character can mine (knowledge/remnants): `left_by`, what leaves those taken when destroyed; `minutes`, how long they last.
   remnants_none = function(r)
-    return "none left to mine: they are what " .. (r.left_by[1] and ("a destroyed " .. table.concat(r.left_by, " or ")) or "something destroyed") ..
-      " leaves, gone after " .. r.minutes .. " minutes"
+    return "none left to mine: they are what some destroyed nests and worms leave, gone after " .. r.minutes .. " minutes"
   end,
   remnants_over = function(r)
     return "that was all of them: they are what " .. (r.left_by[1] and ("a destroyed " .. table.concat(r.left_by, " or ")) or "something destroyed") ..
