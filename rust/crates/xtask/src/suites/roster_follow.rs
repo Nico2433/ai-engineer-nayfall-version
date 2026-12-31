@@ -4,6 +4,8 @@
 //! they go to whoever asked (a guest's message), else the owner; two engineers can't follow each other; a followed engineer's death and
 //! respawn is waited out and said once; `follow_me` right after an arming job waits for it. Made-up players with a position
 //! (`test_player` with x, y) stand in for people who are here.
+mod held;
+
 use super::multi_engineer::RUN;
 use super::roster::{raw_ok, setting};
 use super::util::modj;
@@ -782,6 +784,7 @@ pub async fn run(server: &Server) -> R<()> {
     ok_call(server, 191, "stop", json!({})).await?;
     lua(server, "game.speed = 1 rcon.print('{}')").await?;
     way_to_death(server).await?;
+    held::fires_after_turn_back(server).await?;
     println!("Follow and people checks passed.");
     Ok(())
 }
