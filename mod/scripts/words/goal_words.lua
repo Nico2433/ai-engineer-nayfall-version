@@ -58,6 +58,7 @@ return {
   gone_from_game = function(r)
     return r.name .. " isn't in this game any more: the mod it came from was removed or changed" .. (r.replanned and ". The goal is planned again without it" or "")
   end,
+  import_unread = function(r) return "I'm still looking through the base for " .. r.item .. ": I plan this again once I've read it" end,
   which_main_bus = function(r)
     local each = {}
     for _, b in ipairs(r.buses) do each[#each + 1] = "one by (" .. b.x .. "," .. b.y .. ") carrying " .. table.concat(b.items, ", ") end

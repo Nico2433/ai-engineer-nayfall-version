@@ -54,6 +54,16 @@ const SCENES: &[Scene] = &[
         meanwhile: "",
         want: &["T.q=='rare' or T.q", "T.none=='rare' or T.none"],
     },
+    // (The mend pass of a block right after a load: the index stands in for the base not yet read. Farther off than a look
+    // goes, a rare one isn't found read or not.)
+    Scene {
+        name: "a mend right after a load puts the rare part back rare, the rare one in a chest 20 tiles off",
+        on: true,
+        setup: "fed(20.5,4.5,'transport-belt',1) thing(20.5,4.5).clear_items_inside() thing(20.5,4.5).insert{name='inserter',count=40,quality='rare'}",
+        act: "T.g={id='gq',surface='nauvis'} local P=mod('parts') local m=s.create_entity{name='inserter',position={6.5,6.5},force=f,quality='rare'} P.bind(rec.id,T.g,m) P.died(m) m.destroy() T.b={id='bq',goal='iron-plate',goal_id='gq',todo={{name='inserter',position={x=6.5,y=6.5},dir=0}}} storage.base_supply=nil rec.own_view=nil mod('block_parts').mend(T.b,rec,T.g)",
+        meanwhile: "if T.b.mend==nil or not T.b.mend.ghosts then mod('block_parts').mend(T.b,rec,T.g) end if T.b.mend and T.b.mend.ghosts and not T.q then T.q=T.b.mend.ghosts[1].valid and T.b.mend.ghosts[1].quality.name or nil end",
+        want: &["T.q=='rare' or tostring(T.q)"],
+    },
     Scene {
         name: "observe names item and quality apart",
         on: true,

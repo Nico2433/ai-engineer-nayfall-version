@@ -611,7 +611,7 @@ function P.init(M, shared)
         new.status = "CANCELLED"
         M.touch(new, rec.id)
         old.status, old.reason, old.blockers, old.ask_owner, old.awaits, old.ground_taken = "BLOCKED", new.reason, new.blockers, new.ask_owner, new.awaits
-        old.outside, old.short_of = new.outside, new.short_of
+        old.outside, old.short_of, old.unread = new.outside, new.short_of, new.unread
         -- (An old version's plan is given up even so: what the new one waits for is what it is built of.)
         if stale then old.block, old.kit = new.block, new.kit end
         -- (A player's asking doesn't lengthen the pause before the next look of its own.)
