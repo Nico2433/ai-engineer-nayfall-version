@@ -2,6 +2,7 @@
 local by_hand = require("scripts.words.by_hand")
 local pos_text = require("scripts.words.pos_text")
 local bounded = require("scripts.words.bounded").bounded
+local next_step = require("scripts.words.bounded").next_step
 
 local function at(p) return pos_text.short(p) end
 
@@ -180,7 +181,7 @@ return {
       (r.leaks > 0 and ("; " .. r.leaks .. " would be fed or drained by buildings beside them, e.g. " .. r.leak) or "") .. ")"
   end,
   field_bounded = function(r, to, say)
-    return say(r.because, to) .. bounded(r.tried, r.total, r.resource, to ~= "player" and "mine_patch again with x, y on a free part of it" or nil)
+    return say(r.because, to) .. bounded(r.tried, r.total, r.resource, next_step(to, "mine_patch again with x, y on a free part of it", "ping a free part of the patch and tell me to use it"))
   end,
   tech_beyond_me = function(r, to, say) return "I can't do " .. r.tech .. " by myself here: " .. say(r.because, to) end,
   tech_needs_recycling = function(r) return "I can't do " .. r.tech .. " by myself here (" .. r.want .. " needs a recycler step I can't run)" end,
