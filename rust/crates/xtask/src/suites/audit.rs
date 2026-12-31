@@ -625,6 +625,7 @@ async fn body(server: &Server) -> R<()> {
     layouts::cases(server).await?;
     walks::walks(server).await?;
     outside_auto::run(server).await?;
+    outside_auto::at_hand(server).await?;
     words_said::cases(server).await?;
     // Last: their far ground adds hundreds of chunks to the surface, and they leave teams and trees behind.
     outer::cases(server).await

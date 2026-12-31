@@ -299,7 +299,8 @@ end
 -- What the force's place `entry` gives of the item by now, past what is held back: a view is of when it was made.
 function M.now(entry, item, quality)
   local have = entry.entity.valid and stock(entry, item, quality) or 0
-  return have > 0 and have - keep(entry, item_key(item, quality), have) or 0
+  -- (Less than is held back is nothing to give, not less than nothing: it went off what other places give.)
+  return have > 0 and math.max(0, have - keep(entry, item_key(item, quality), have)) or 0
 end
 
 -- The choice among `list` for `need` (decide.choose), the force's places of it read again.

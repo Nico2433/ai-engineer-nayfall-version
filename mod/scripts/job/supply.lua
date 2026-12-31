@@ -630,7 +630,7 @@ function P.take_steps(rec, item, left, steps, opts)
   end
   if kit == "first" then from_kit() end
   if left <= 0 then return left, fetched, false end
-  local a = P.where(rec, {item = item, need = left, quality = quality, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway, most = opts.most, look = opts.look, by = opts.by, made_of = opts.made_of, feeds = opts.feeds})
+  local a = P.where(rec, {item = item, need = left, quality = quality, row = row, exclude = opts.exclude, at = at, anyway = opts.anyway, most = opts.most, look = opts.look, by = opts.by, made_of = opts.made_of, feeds = opts.feeds, own_part = opts.own_part})
   if a.state == "wait" then
     -- (Nothing brought is not "none": only who says so (`opts.part`) may go on with it.)
     if not opts.part then refuse() end

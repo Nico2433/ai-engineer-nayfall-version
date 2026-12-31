@@ -257,7 +257,7 @@ end
 -- What `list` ({{item, n}, ...}) takes, walked down the hand recipes (M.recipe_for): held first (surplus of a craft counts too), then
 -- `opts.stock`, then crafted, else raw. Returns {raw = {[item] = n}, crafts = {{recipe, times, depth, other}, ...} (ingredients before
 -- what they go into), mid = {{item, n}, ...} (hand-craftable intermediates, as met), used = {[item] = n} (from stock)}.
--- opts: avail (what is held, kept across calls), stock(item) -> how many, stock(item, n) takes them, leaf(item, n, depth) ->
+-- opts: avail (what is held, kept across calls), stock(item, nil, want) -> how many (`want`: how many are lacked), stock(item, n) takes them, leaf(item, n, depth) ->
 -- true ends a branch its own way, fresh (ignore what is held and left over), depth (deeper is raw), at (depth of `list`),
 -- crafts (a list to add to).
 function M.expand(e, list, opts)
@@ -278,7 +278,7 @@ function M.expand(e, list, opts)
       lends[name], n = lends[name] - use, n - use
     end
     if n > 0 and opts.stock then
-      if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name) or 0 end
+      if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name, nil, n) or 0 end
       local take = math.min(extra[name], n)
       if take > 0 then
         extra[name], n = extra[name] - take, n - take

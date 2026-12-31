@@ -121,6 +121,7 @@ return {
   -- `item`, `have`, `at` {name, x, y}: it lies there and isn't fetched.
   may_well_kill = function() return "the way there may well kill me" end,
   take_it_first = function() return "take it from there first" end,
+  far = function(r, to, say) return lies(r) .. r.tiles .. " tiles off, farther than I go by myself for " .. r.n .. ": " .. say("take_it_first", to) end,
   death = function(r, to, say) return lies(r) .. say("may_well_kill", to) end,
   put_away = function(r, to, say) return lies(r) .. "an order had it put there, so I leave it: " .. say("take_it_first", to) end,
   kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it out yourself if you want it used here" end,

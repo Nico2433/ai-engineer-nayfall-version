@@ -194,11 +194,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local function said() local n = 0 for _, l in ipairs(a.log or {}) do if l.text:find("is left within reach", 1, true) then n = n + 1 end end return n end
         local function nothing() return nil end
         with(A, "minable_near", function() return near end, function() with(A, "outlet_productive", function() return false end, function()
-        with(A, "from_chests", nothing, function() with(A, "from_base", nothing, function() with(A, "feeder_fuel", nothing, function()
+        with(A, "from_chests", nothing, function() with(A, "feeder_fuel", nothing, function()
           local function look(is) near = is i = i + 1 mod('autopilot_core').tell(rec, "something else " .. i) return U.maintenance(rec, w) end
           look(false) look(false) assert(said() == 1, "said " .. said() .. ": " .. serpent.line(a.log))
           look(true) assert(said() == 1) look(false) look(false) assert(said() == 2, "gone anew, said " .. said() .. ": " .. serpent.line(a.log))
-        end) end) end) end) end)"#,
+        end) end) end) end)"#,
     )
     .await?;
     // No ground for turrets at one place: another guard is still a reason to guard first, and that place is one again after a while.

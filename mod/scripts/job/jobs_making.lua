@@ -35,8 +35,8 @@ local stocked = jobs_own_stock.stocked
 local P = {}
 
 -- How many of `item` there are without gathering any: in the pack, and what can be had of it (`stock`: stocked, a plan's own).
-local function in_store(rec, item, stock)
-  return rec.entity.get_item_count(item) + math.max((stock or stocked(rec))(item), 0)
+local function in_store(rec, item, stock, want)
+  return rec.entity.get_item_count(item) + math.max((stock or stocked(rec))(item, nil, want), 0)
 end
 
 -- The smelting recipe making `item` from something there is in store, else mined by hand near home (iron-plate from
@@ -61,7 +61,7 @@ local function smelted_from(rec, item, stock)
   end
   for _, r in ipairs(lit[1] and lit or all) do
     local ore = r.ingredients[1].name
-    if in_store(rec, ore, stock) > 0 then return r end
+    if in_store(rec, ore, stock, 1) > 0 then return r end
     near = near or (sources.hand_near(e.surface, ore, home_of(rec)) and r or nil)
   end
   return near
@@ -78,7 +78,7 @@ local function raw_source(rec, name, n, stock)
   local ore, ore_n, runs = name, n, nil
   if recipe then ore, ore_n, runs = handcraft.ore_for(recipe.prototype, name, n) end
   -- (The raw material's own stock is off `n` already: raw_for took it.)
-  local dig = recipe and math.max(ore_n - in_store(rec, ore, stock), 0) or n
+  local dig = recipe and math.max(ore_n - in_store(rec, ore, stock, ore_n), 0) or n
   if recipe and not sources.hand_near(e.surface, ore, home_of(rec)) and dig > 0 then recipe, minable = nil, false end
   return {recipe = recipe, minable = minable, ore = ore, ore_n = ore_n, runs = runs, dig = dig}
 end

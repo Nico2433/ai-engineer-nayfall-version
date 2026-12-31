@@ -145,7 +145,7 @@ function M.have(rec, row, opts)
   return function(item, need, quality)
     local most = not need
     need = need or ALL
-    local _, n, looking = M.take_steps(rec, item, need, nil, {row = row, by = opts.by, quality = quality, exclude = out, most = most, look = look, made_of = opts.made_of, part = true})
+    local _, n, looking = M.take_steps(rec, item, need, nil, {row = row, by = opts.by, quality = quality, exclude = out, most = most, look = look, made_of = opts.made_of, own_part = opts.own_part, part = true})
     if not looking then return n, false end
     local seen = skipped(out)
     for _, line in ipairs(M.where(rec, {item = item, need = need - n, quality = quality, row = row, exclude = out, most = most, look = look, by = opts.by, made_of = opts.made_of}).lines) do n, seen[line.unit] = n + line.avail, true end
