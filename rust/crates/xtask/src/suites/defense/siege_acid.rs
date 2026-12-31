@@ -158,12 +158,16 @@ async fn acid_wide(server: &Server) -> R<()> {
          local a={t=0,pools=#f,hits=0,late=0,unit=tostring(fed.unit_number)} storage.wide=a local was=e.health \
          local function in_it(pool,dx) local p={x=pool.position.x+dx,y=pool.position.y} return H.burning(H.hazards_at(s,p,4,r.job.pool_reach),p) end \
          script.on_nth_tick(1,function() a.t=a.t+1 \
-           if not a.plain and r.job and r.job.pool_reach then a.fed=in_it(fed,-2.2) a.plain=in_it(plain,2.2) a.same=r.job.pool_reach[1] and r.job.pool_reach[1].pool==fed end \
+           if not a.plain and r.job and r.job.pool_reach then a.fed=in_it(fed,-2.2) a.plain=in_it(plain,2.2) a.same=r.job.pool_reach[1] and r.job.pool_reach[1].pool==fed storage.seen=r.job.pool_reach end \
            if e.health<was then a.hits=a.hits+1 if a.t>90 then a.late=a.late+1 end end was=e.health end) rcon.print(1)"
     )
     .await?;
     wait_ticks(server, 600).await?;
-    let got = modl(server, "script.on_nth_tick(1,nil) for _,f in pairs(game.surfaces[1].find_entities_filtered{type='fire'}) do f.destroy() end rcon.print(helpers.table_to_json(storage.wide))").await?;
+    let got = modl(server, "script.on_nth_tick(1,nil) local s=game.surfaces[1] local H=mod('combat.defense').h \
+        for _,f in pairs(s.find_entities_filtered{name='acid-splash-fire-worm-medium',position={30,40},radius=5}) do f.destroy() end \
+        local plain=s.find_entities_filtered{name='acid-splash-fire-worm-medium',position={30,60},radius=2}[1] local p={x=plain.position.x+2.2,y=plain.position.y} \
+        storage.wide.gone=H.burning(H.hazards_at(s,p,4,storage.seen),p) storage.seen=nil \
+        for _,f in pairs(s.find_entities_filtered{type='fire'}) do f.destroy() end rcon.print(helpers.table_to_json(storage.wide))").await?;
     let idle: Value = serde_json::from_str(got.trim()).unwrap_or_default();
     println!("{case}: idle on the fed side {}", got.trim());
 
@@ -176,8 +180,8 @@ async fn acid_wide(server: &Server) -> R<()> {
     );
     check!(
         case,
-        n(&idle, "fed") > 0.0 && n(&idle, "plain") == 0.0,
-        "2.2 tiles off: in the fed pool, free of a plain one of its kind: {idle}"
+        n(&idle, "fed") > 0.0 && n(&idle, "plain") == 0.0 && n(&idle, "gone") == 0.0,
+        "2.2 tiles off: in the fed pool, free of a plain one of its kind, also once the fed one is gone: {idle}"
     );
     check!(
         case,
