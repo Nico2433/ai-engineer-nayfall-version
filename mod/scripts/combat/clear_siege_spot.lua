@@ -74,6 +74,29 @@ local function gap(p, at, t)
   return math.sqrt(math.max(math.abs(p.x - at.x) - hx, 0) ^ 2 + math.max(math.abs(p.y - at.y) - hy, 0) ^ 2)
 end
 
+-- A siege by leaps keeps its gun's reach, less LEAP_PAST, between the engineer and the nearest nest or worm standing, of
+-- whichever group: at its first stand and at each one after.
+local function all_about(e, p, r) return enemies.near(e.surface, e.force, p, r, {"unit-spawner", "turret"}) end
+local function nearest_of(list, p)
+  local near = math.huge
+  for _, t in ipairs(list) do near = math.min(near, util.distance(p, t.position)) end
+  return near
+end
+-- How far along (ux, uy) from `f`, from `d` on, until none of `list` is nearer than `want`.
+local function clear_along(list, f, ux, uy, d, want)
+  local moved = true
+  while moved do
+    moved = false
+    for _, t in ipairs(list) do
+      local vx, vy = t.position.x - f.x, t.position.y - f.y
+      local along, off = vx * ux + vy * uy, vx * uy - vy * ux
+      local half = math.sqrt(math.max(want * want - off * off, 0))
+      if half > 0 and d > along - half and d < along + half - 0.01 then d, moved = along + half, true end
+    end
+  end
+  return d
+end
+
 local M = {}
 M.OFF_FIRE = OFF_FIRE
 
@@ -131,7 +154,8 @@ function M.stands_of(group, spot, range, cover)
     end
     if not first then break end
     left = beyond
-    local on = math.min(stride(cover), util.distance(at, first.position) - reach_of(first) - SIEGE_MARGIN)
+    local d = util.distance(at, first.position)
+    local on = math.min(stride(cover), d - reach_of(first) - SIEGE_MARGIN, d - (range - LEAP_PAST))
     if on < 1 then break end
     out[#out + 1] = {at = geometry.toward(at, first.position, on), first = first.position}
   end
@@ -150,6 +174,8 @@ function M.leap_spot(e, group, from, proto, range, cover, n)
     for _, t in ipairs(group) do if util.distance(p, t.position) > range - 1 then return false end end
     return true
   end
+  local all = all_about(e, from, range * 2)
+  local keeps = math.min(range - LEAP_PAST, nearest_of(all, from)) - 0.01 -- (nearer already: no nearer than that)
   local heading = math.atan2(f.y - from.y, f.x - from.x)
   for _, turn in ipairs({0, 45, -45}) do
     local a, p = heading + math.rad(turn), nil
@@ -157,7 +183,7 @@ function M.leap_spot(e, group, from, proto, range, cover, n)
     for d = 1, most do
       local q = {x = from.x + d * math.cos(a), y = from.y + d * math.sin(a)}
       local out = util.distance(f, q)
-      if out < depth_along(group, f, (q.x - f.x) / out, (q.y - f.y) / out, keep, types) then break end
+      if out < depth_along(group, f, (q.x - f.x) / out, (q.y - f.y) / out, keep, types) or nearest_of(all, q) < keeps then break end
       p = q
       if all_from(q) then break end
     end
@@ -293,6 +319,11 @@ function M.positions(e, group, opts)
   local f = first.position
   local ux, uy = from.x - f.x, from.y - f.y
   local ways, far = {}, 0
+  local all = opts.leap and opts.range and all_about(e, f, opts.range * 2) or {}
+  local function reaches(p)
+    for _, t in ipairs(group) do if util.distance(p, t.position) <= opts.range - 1 then return true end end
+    return false
+  end
   local function add(turn, ox, oy, again)
     local side = {x = f.x + ox, y = f.y + oy}
     local out = geometry.toward(f, side, 1)
@@ -301,10 +332,20 @@ function M.positions(e, group, opts)
     local dist, short = must, 0
     if opts.range and not again then
       local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - WALK_SHORT))
-      if opts.leap and opts.range - must >= LEAP then want = opts.range - LEAP_PAST end
+      local leaps = opts.leap and opts.range - must >= LEAP
+      if leaps then
+        want = opts.range - LEAP_PAST
+        -- (Out past another nest where the gun still reaches one of the group from there; else this way falls short.)
+        local past = clear_along(all, f, dx, dy, want, want)
+        if past > want and reaches(geometry.toward(f, side, past)) then want = past end
+      end
       dist = want
       while dist > must and not stands(e, geometry.toward(f, side, dist), 1) do dist = math.max(dist - 1, must) end
       short = want - dist
+      if leaps then
+        short = opts.range - LEAP_PAST - math.min(opts.range - LEAP_PAST, nearest_of(all, geometry.toward(f, side, dist)))
+        if short < 0.1 then short = 0 end
+      end
     end
     far = math.max(far, dist)
     ways[#ways + 1] = {leaps = opts.leap and opts.range - must >= LEAP, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}

@@ -87,7 +87,7 @@ async fn fetch(
     about: &str,
 ) -> R<Value> {
     // (Under the keep-out only the longer gun reaches the nest at all.)
-    let gun = if meddle == NO_GROUND {
+    let gun = if about == NO_GROUND {
         "sniper-rifle"
     } else {
         "carbine-rifle"
@@ -96,7 +96,7 @@ async fn fetch(
         "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={{kit_on=false}} r.memory=nil \
          for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
          for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
-         game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+         game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() e.teleport({{0,0}}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
          for _,i in ipairs({{{{'{gun}',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
          local c=s.create_entity{{name='steel-chest',position={{{cx},{cy}}},force='player'}} c.insert{{name='mortar-turret',count=1}} if {bombs}>0 then c.insert{{name='mortar-bomb',count={bombs}}} end \

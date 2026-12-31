@@ -48,6 +48,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.fixture_mods = vec![long_gun_mod()];
         session.server(o, leaps).await?;
         session.server(options(), topped).await?;
+        session.server(options(), keeps_off).await?;
     }
     if wanted("siegemove") {
         session.server(options(), moves).await?;
@@ -86,6 +87,48 @@ async fn topped(server: &Server) -> R<()> {
         case,
         got.trim() == "rocket 5 0",
         "it holds its own rounds, topped up, and is still to hold them: {got}"
+    );
+    Ok(())
+}
+
+/// A gun of 70 keeps its distance from the nearest nest of any group, at its first stand and at each one after, not only from
+/// the nest it was measured from.
+async fn keeps_off(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let _feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 200, 0).await?;
+    let got = modl(server, "local e=storage.engineers[0].entity local s=e.surface e.teleport({0,0}) \
+        s.request_to_generate_chunks({60,0},6) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{area={{-60,-140},{200,140}}}) do if v~=e then v.destroy() end end \
+        local tiles={} for x=-60,200 do for y=-140,140 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        local S,D=mod('clear_siege_spot'),mod('util').distance \
+        local function nest(x,y) local n=s.create_entity{name='biter-spawner',position={x,y},force='enemy'} n.disabled_by_script=true return n end \
+        local a,b=nest(100,0),nest(33,55) \
+        local p=S.positions(e,{a},{proto='gun-turret',range=70,leap=true}) \
+        local first=math.min(D(p.stand,a.position),D(p.stand,b.position)) local reaches=D(p.stand,a.position)<=69 \
+        a.destroy() b.destroy() a,b=nest(112,0),nest(75,56) \
+        local to=S.leap_spot(e,{a},{x=33,y=0},'gun-turret',70,28,3) \
+        local leap=to and math.min(D(to.stand,a.position),D(to.stand,b.position)) \
+        a.destroy() b.destroy() a=nest(118,0) \
+        local list=S.stands_of({a},{stand={x=33,y=0},first=a},70,28) \
+        local after=list[2] and D(list[2].at,a.position) \
+        rcon.print(helpers.table_to_json{first=first,reaches=reaches,leap=leap,after=after})").await?;
+    let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
+    println!("{case}: keeps off {v}");
+    check!(
+        case,
+        v["first"].as_f64() >= Some(66.5) && v["reaches"] == true,
+        "the first stand is as far from every nest as from the one it shoots: {v}"
+    );
+    check!(
+        case,
+        v["leap"].as_f64() >= Some(66.5),
+        "a leap comes no nearer another nest than that: {v}"
+    );
+    check!(
+        case,
+        v["after"].as_f64() >= Some(66.5),
+        "nor does the estimate's next stand: {v}"
     );
     Ok(())
 }
