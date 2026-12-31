@@ -146,7 +146,9 @@ end
 -- What `want` ({{item, n}, ...}) takes past the pack (`avail`) and what `there(name)` says is to be had, of raw things nothing here gives:
 -- {{name, n}, ...}.
 local function ungiven(rec, want, avail, there, can_gather)
-  local x = handcraft.expand(rec.entity, want, {depth = 9, avail = avail, totals = true, stock = function(name, used, whole)
+  -- (Walked several times for the totals, nothing changing what is held: the walks share their answers.)
+  local look = handcraft.looks(rec.entity)
+  local x = look(handcraft.expand, rec.entity, want, {depth = 9, avail = avail, totals = true, stock = function(name, used, whole)
     if used then return end
     return there(name, whole)
   end})
