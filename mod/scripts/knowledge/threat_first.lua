@@ -32,6 +32,13 @@ function M.can_bite(en, at, round)
   return can_bite(math.sqrt(dx * dx + dy * dy), kind_of(en.prototype), round)
 end
 
+-- Which of two that score alike: the one already aimed at (no turning, no shot lost), then the nearer, then the older.
+local function wins(a, ad, b, bd, aimed)
+  if a == aimed or b == aimed then return a == aimed end
+  if ad ~= bd then return ad < bd end
+  return (a.unit_number or 0) < (b.unit_number or 0)
+end
+
 -- Of `list` (units), the one that matters most to a body with `resist` at `at`: what it deals it a second plus a share of its health
 -- (a thing that takes long to kill), over how soon it is on it. `held` ({target, tick}: the one chosen, and when) is kept for
 -- KEEP_TICKS unless another is clearly better. `range`: only those that near. Also returns the best one, held or not.
@@ -41,7 +48,8 @@ end
 function M.priority(list, at, resist, held, range, round)
   local kinds = {}
   local holding = held and held.target and held.target.valid and game.tick - held.tick < KEEP_TICKS and held.target
-  local best, best_score, best_bites, kept, kept_bites
+  local best, best_score, best_bites, best_d, kept, kept_bites
+  local aimed = held and held.target and held.target.valid and held.target
   for _, en in ipairs(list) do
     local p = en.position
     local dx, dy = p.x - at.x, p.y - at.y
@@ -57,9 +65,10 @@ function M.priority(list, at, resist, held, range, round)
       end
       local score = (k.dps + 0.05 * en.health) / (1 + math.max(d - k.reach, 0) / k.speed / 60 / 4)
       local bites = can_bite(d, k, round)
-      if bites then score = k.dps / math.max(en.health, 1) * (1 - d * 1e-6) end -- (of two alike, the nearer)
-      if not best_score or (bites and not best_bites) or (bites == best_bites and score > best_score) then
-        best, best_score, best_bites = en, score, bites
+      if bites then score = k.dps / math.max(en.health, 1) end
+      if not best_score or (bites and not best_bites)
+          or (bites == best_bites and (score > best_score or (score == best_score and wins(en, d, best, best_d, aimed)))) then
+        best, best_score, best_bites, best_d = en, score, bites, d
       end
       if holding and en == holding then kept, kept_bites = score, bites end
     end
