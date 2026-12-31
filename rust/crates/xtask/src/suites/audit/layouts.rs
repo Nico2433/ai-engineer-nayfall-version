@@ -1,5 +1,5 @@
 //! The layouts' answers where two files had their own (a block's machines, a player's ghosts...).
-use super::columns::RUN;
+use super::columns::{RUN, SORT, SORT_END};
 use super::wanted;
 use crate::R;
 use crate::case::skip;
@@ -139,6 +139,23 @@ const BOTH_LANES: &str = r#"local P, Sh = mod('block_plan'), mod('block_shape') 
     assert(search.block, 'refused: ' .. serpent.line(search.why))
     assert(search.rate == nil or search.rate >= 5.9, 'rate ' .. tostring(search.rate))"#;
 
+/// A sorting cell that found no room for its drill at the scrap patch looks there again: the ground may be free since.
+/// Needs Space Age.
+const SORT_AGAIN: &str = r#"for _, x in pairs(s.find_entities_filtered{name = 'scrap'}) do
+    local p = x.position if p.x < 40 or p.x > 51 or p.y < 40 or p.y > 51 then x.destroy() end end -- (the map's own patches)
+  drill.enabled = true e.insert{name = 'electric-mining-drill', count = 1}
+  local other = {id = 'g1', item = 'pipe', origin = 'PLAYER', status = 'ACTIVE', surface = s.name, tasks = {}, trace = {}, made = 0,
+    block = {area = {left_top = {x = 20, y = 20}, right_bottom = {x = 70, y = 70}}, outputs = {}, cells = {}, inputs = {}}}
+  storage.goals[7] = {next = 2, list = {other}} G.touch(other)
+  rec.t_most = 0 go(60)
+  local o = h.state(rec).sort and h.state(rec).sort[s.name]
+  assert(o and not o.patch, 'no cell away from the patch: ' .. serpent.line(o and {o.x, o.y, o.patch}) .. ' ' .. tostring(goal.reason))
+  storage.goals[7] = nil G.touch(other)
+  h.state(rec).sort_patch_again = 0 -- (a while later)
+  go(60) rec.t_most = nil
+  o = h.state(rec).sort[s.name]
+  assert(o.patch, 'the patch was not looked at again: the cell stays at ' .. o.x .. ',' .. o.y)"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("block_sizes") {
         if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
@@ -150,6 +167,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     super::case(server, "ghost_ground", GHOSTS).await?;
     if wanted("both_lanes") {
         super::case(server, "both_lanes", BOTH_LANES).await?;
+    }
+    if wanted("sort_again") && super::columns::space_age(server, "sort_again").await? {
+        super::case(
+            server,
+            "sort_again",
+            &[RUN, SORT, SORT_AGAIN, SORT_END].concat(),
+        )
+        .await?;
     }
     if wanted("late_cell") {
         super::case(server, "late_cell", &[RUN, LATE_CELL].concat()).await?;
