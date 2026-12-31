@@ -3744,6 +3744,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -3807,6 +3808,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -3848,6 +3850,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -4090,6 +4093,7 @@
     "list": "function",
     "migrate": "function",
     "missing": "function",
+    "no_room": "function",
     "place_chests": "function",
     "prune": "function",
     "refresh_all": "function",
@@ -4098,6 +4102,7 @@
     "replacing": "function",
     "resolve_place": "function",
     "role_of": "function",
+    "room": "function",
     "set_place": "function",
     "set_ship": "function",
     "set_vehicle": "function",
@@ -4120,7 +4125,9 @@
     "init": "function",
     "keep_note": "function",
     "keeping": "function",
-    "place_chests": "function"
+    "no_room": "function",
+    "place_chests": "function",
+    "room": "function"
   },
   "memory_stores": {
     "init": "function"
@@ -4689,7 +4696,8 @@
     "kept_back": "function",
     "mark": "function",
     "prune": "function",
-    "units": "function"
+    "units": "function",
+    "worked": "function"
   },
   "put_down": {
     "clear_at_once": "function",
