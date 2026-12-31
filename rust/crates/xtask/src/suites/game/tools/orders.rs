@@ -49,7 +49,7 @@ pub(super) async fn others_recipe(c: &Ctx<'_>) -> R<()> {
 // `plan` names the recipe a standing goal chose, and says the choice is open where none has; a blocked goal's doesn't count.
 pub(super) async fn plan_recipe(c: &Ctx<'_>) -> R<()> {
     let code = format!(
-        r#"{JOBS} local G,T=mod('goals'),mod('tools_common').tools local function line() for _,l in ipairs(T.plan(rec,{{goal='solid-fuel'}}).build) do if l:find(' making solid-fuel ',1,true) then return l end end return 'none' end local list=G.list(rec.id) local function with(status) list[#list+1]={{id='g999',status=status,surface=rec.entity.surface.name,trace={{'solid-fuel: recipe solid-fuel-from-heavy-oil, 1/s'}}}} local l=line() list[#list]=nil return l end rcon.print(helpers.table_to_json({{none=line(),standing=with('PAUSED'),blocked=with('BLOCKED')}}))"#
+        r#"{JOBS} local G,T=mod('goals'),mod('tools_common').tools local function line() for _,l in ipairs(T.plan(rec,{{goal='solid-fuel'}}).build) do if l:find(' making solid-fuel ',1,true) then return l end end return 'none' end local list=G.list(rec.id) local function with(status) list[#list+1]={{id='g999',status=status,surface=rec.entity.surface.name,tasks={{{{kind='BUILD',item='solid-fuel',target='solid-fuel-from-heavy-oil'}}}}}} local l=line() list[#list]=nil return l end rcon.print(helpers.table_to_json({{none=line(),standing=with('PAUSED'),blocked=with('BLOCKED')}}))"#
     );
     let got = parsed(&c.modlua(&code).await?)?;
     let has = |k: &str, part: &str| got[k].as_str().is_some_and(|l| l.contains(part));
