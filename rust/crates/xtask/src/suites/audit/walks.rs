@@ -32,6 +32,30 @@ const SEEDS: &str = r#"put("electric-energy-interface", 0, 6) put("medium-electr
     assert(goal.status == "ACTIVE", "the farm doesn't go on: " .. goal.status)
     storage.goals = {}"#;
 
+/// The farm of `SEEDS`, its seed nowhere but in the output of a furnace the owner pinged: fetched from there.
+const FAR_SEED: &str = r#"put("electric-energy-interface", 0, 6) put("medium-electric-pole", 2, 4)
+    local tower = put("agricultural-tower", 6, 0)
+    s.create_entity{name = "tree-plant", position = {10.5, 0.5}, force = f}
+    local F = {tower = "agricultural-tower", entity = "agricultural-tower", chest = "wooden-chest", inserter = "burner-inserter", seed = "uranium-ore", plant = "tree-plant",
+      product = "wood", electric = true, unit = tower.unit_number, force = f.name, harvested = 0, area = {left_top = {x = -5, y = -11}, right_bottom = {x = 17, y = 11}},
+      site = {tower = tower.position, chest = {x = -20.5, y = 0.5}, inserter = {x = -19.5, y = 0.5}, dir = 3, cells = 8, total = 8}}
+    local goal = {id = "g90", kind = "farm", item = "wood", status = "ACTIVE", surface = s.name, force = f.name, origin = "PLAYER", farm = F, trace = {},
+      made = 0, units = {}, samples = {}, tasks = {{id = "g90/build", kind = "BUILD", target = "wood", status = "COMPLETE"}, {id = "g90/verify", kind = "VERIFY", target = "wood"}}}
+    storage.goals = {[0] = {next = 91, list = {goal}}}
+    local m = put("stone-furnace", -8, 8) assert(m.get_output_inventory().insert{name = "uranium-ore", count = 20} == 20, "the furnace takes none")
+    local was = storage.request_points
+    storage.request_points = {[0] = {{x = m.position.x, y = m.position.y, surface = s.name, tick = game.tick, by = "message", index = rec.owner}}}
+    local given = #mod('jobs').given_machines(rec, "uranium-ore")
+    local cells, H = mod('cells'), mod('autopilot_helpers').H
+    local a, why = cells.decide(rec, mod('autopilot_survey').survey(rec), goal, H)
+    local out = {}
+    for _, st in ipairs(a and a.args and a.args.steps or {}) do out[#out + 1] = st.action .. " " .. tostring(st.item) end
+    storage.request_points, storage.goals = was, {}
+    local said = table.concat(out, ", ")
+    assert(given == 1, "the ping gives " .. given .. " machines")
+    assert(said:find("take uranium-ore", 1, true) and not F.out_of_seeds,
+      "not fetched: '" .. said .. "' " .. serpent.line({a and a.describe, why, goal.status, F.out_of_seeds}))"#;
+
 /// A case that is one call: the ground cleared, then `code`.
 pub(super) async fn at_once(server: &Server, name: &str, code: &str) -> R<()> {
     case(server, name, &[CLEAR, code].concat()).await
@@ -338,6 +362,20 @@ pub(super) async fn walks(server: &Server) -> R<()> {
         println!("ok robots_back");
     }
 
+    // A seed that lies only in a machine the owner pinged counts as there, so the farm takes it from there.
+    if wanted("far_seed") {
+        let out = modl(
+            server,
+            &format!("{HEAD}{CLEAR}if not script.active_mods['space-age'] then rcon.print('skip') return end {FAR_SEED} rcon.print('ok')"),
+        )
+        .await?;
+        if out.trim() == "skip" {
+            crate::case::skip("far_seed", "needs TEST_SPACE_AGE=1");
+        } else {
+            check!("audit", out.trim() == "ok", "far_seed: {out}");
+            println!("ok far_seed");
+        }
+    }
     // A farm with plants growing and no seed to be had anywhere says so once and goes on.
     if wanted("seeds_said") {
         let out = modl(
