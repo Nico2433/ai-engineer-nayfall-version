@@ -20,6 +20,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(words.say({code = "gun", words = "a gun"}) == "a gun", "a code with its words beside it")
         assert(words.say("no room for it") == "no room for it", "an old save's sentence")
         assert(words.say({code = "for_player", because = "g4 is blocked: NO_SOURCE: no stone near home. Ask your owner."}, "player") == "no stone near home", "a player's version")
+        -- (A stopped goal's owner reads each blocker's reason: no code, nothing meant for the model, a block's needs after why.)
+        local room = {code = "block_other_side", room = {w = 3, h = 4}, named = true, first = "north", why_first = "full", second = "south", ask_side = "south"}
+        local stopped = words.say({code = "goal_told", said = "NOT: this", blockers = {{why = room}, {}, {why = {code = "line_no_room", units = 2, drill = "d", resource = "coal", tried = 8, total = 9}}}})
+        assert(stopped == "north of the bus (the side you asked for): full; there is room south of the bus: mark there, or on the bus itself (the block needs 3 by 4 tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines); there's no room for 2 ds in a row on the coal near home (only the 8 coal tiles nearest there were tried, of 9)", stopped)
+        assert(words.say({code = "goal_told", said = "g2 is blocked: NO_SOURCE: no stone. Call goal."}) == "no stone", "a goal with no reasons kept")
+        local asks = {code = "bus_ghosts"}
+        assert(words.say({code = "for_player", because = asks}, "player") == words.say(asks), "what the player has to do stays")
+        assert(words.say({code = "for_player", because = "a chest, e.g. this one. Call goal."}, "player") == "a chest, e.g. this one", "e.g. ends no sentence")
+        assert(words.told({status = "BLOCKED"}, "NO_PLACEMENT: no tile") == "No tile.", "what the chat says of it")
+        assert(words.told({status = "COMPLETE"}, "gear is automated: verified. Done") == "Gear is automated: verified. Done.", "a finished goal's words stay")
         for _, row in ipairs({
           {{code = "no_lab", packs = {"a", "b"}, labs = {{name = "lab", locked = true}, {name = "biolab"}}}, "no lab the engineer can make takes a, b (lab's recipe is locked; biolab doesn't work here)"},
           {{code = "no_lab", packs = {}, labs = {}}, "no lab the engineer can make takes its packs"},

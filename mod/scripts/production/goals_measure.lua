@@ -265,7 +265,8 @@ function P.init(M, shared)
     local list, texts = {}, {}
     M.one_ask(goal, blockers)
     for i, b in ipairs(blockers) do
-      list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}
+      list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest,
+        why = not b.silent and (b.why or b.text) or nil} -- (`why`: the reason itself, to be said again for the player: words goal_stopped)
       if not b.silent then texts[#texts + 1] = M.stopped_text(b.code, b.text) end
     end
     goal.status, goal.reason, goal.blockers, goal.bill, goal.brought = "BLOCKED", table.concat(texts, "; "), list, nil, nil
@@ -292,7 +293,8 @@ function P.init(M, shared)
     local was, short = goal.brought, M.short_of(rec, bill) -- (kept by M.block; a goal from before has none: its sentence stays)
     local b = M.blocked_by(goal, "NO_INGREDIENT")
     if was and b and short[1] then
-      goal.reason, b.text = M.stopped_text(b.code, {code = "bring_parts", because = was.because, parts = short}, was.tail)
+      b.why = {code = "bring_parts", because = was.because, parts = short}
+      goal.reason, b.text = M.stopped_text(b.code, b.why, was.tail)
     end
   end
 

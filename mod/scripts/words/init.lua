@@ -39,6 +39,13 @@ function M.wrap(why, wrapper)
   return wrapper
 end
 
+-- What a goal's end says to its owner, as a sentence: a stopped one's reason as a player reads it (goal_words goal_told),
+-- `said` (the goal's kept words) otherwise.
+function M.told(goal, said)
+  if goal.status == "BLOCKED" then said = M.say({code = "goal_told", blockers = goal.blockers, said = said}, "player") end
+  return said:sub(1, 1):upper() .. said:sub(2) .. "."
+end
+
 -- A wait without its "waiting for ": a sentence here, data as it is.
 function M.waited(why)
   if type(why) == "string" then return (why:gsub("^waiting for ", "")) end

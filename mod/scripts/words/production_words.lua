@@ -23,8 +23,8 @@ local function froze(heat)
   return " that stays warm (the ground freezes machines here away from heat, and I don't lay heat pipes: heat a clear spot first" .. heat .. ")"
 end
 
-local function resume_at(r)
-  return r.site and "" or "; name an open spot: goal resume with x, y"
+local function resume_at(r, to)
+  return (r.site or to == "player") and "" or "; name an open spot: goal resume with x, y"
 end
 
 local function no_graph_for(r)
@@ -490,9 +490,9 @@ return {
   line_no_resource = function(r)
     return "there's no " .. r.resource .. " within " .. r.reach .. " tiles"
   end,
-  line_no_room = function(r)
+  line_no_room = function(r, to)
     return "there's no room for " .. r.units .. " " .. r.drill .. "s in a row on the " .. r.resource .. " near home" ..
-      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+      bounded(r.tried, r.total, r.resource, to ~= "player" and "goal resume with x, y on a free part of the patch" or nil)
   end,
   -- (`feedless`: rows with room and a patch near, none a feeder could be built to; else all were `far` from any.)
   line_no_fuel_site = function(r, to, say)
@@ -506,10 +506,10 @@ return {
   line_frozen = function(r)
     return "the only room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt on the " .. r.resource .. " near home freezes (no heat there)"
   end,
-  belt_line_no_room = function(r)
+  belt_line_no_room = function(r, to)
     return "there's no room for " .. r.drills .. " " .. r.drill .. "s in a row facing a belt with " .. r.furnaces .. " " .. r.furnace .. "s beside it on the " ..
       r.resource .. " near home (" .. r.tries .. " layouts tried)" ..
-      bounded(r.tried, r.total, r.resource, "goal resume with x, y on a free part of the patch")
+      bounded(r.tried, r.total, r.resource, to ~= "player" and "goal resume with x, y on a free part of the patch" or nil)
   end,
   line_recipe_changed = function()
     return "planning the line's parts changed its recipe, so it's built as cells fed by hand"
@@ -562,11 +562,11 @@ return {
   no_powered_pole = function()
     return "there's no powered pole to connect to"
   end,
-  column_no_pole_way = function(r)
-    return "no way for poles to a clear 7x" .. r.size .. " area near the power network (water, cliffs, buildings or ground others hold)" .. resume_at(r)
+  column_no_pole_way = function(r, to)
+    return "no way for poles to a clear 7x" .. r.size .. " area near the power network (water, cliffs, buildings or ground others hold)" .. resume_at(r, to)
   end,
-  column_no_area_power = function(r)
-    return "there's no clear 7x" .. r.size .. " area near the power network" .. froze(r.heat) .. resume_at(r)
+  column_no_area_power = function(r, to)
+    return "there's no clear 7x" .. r.size .. " area near the power network" .. froze(r.heat) .. resume_at(r, to)
   end,
   column_fewer = function(r)
     return "no room for all the " .. r.item .. " machines; looking for room for fewer"
