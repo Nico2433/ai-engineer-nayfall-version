@@ -23,6 +23,11 @@ pub(super) async fn run(session: &Session) -> R<()> {
             no_mods("armmortar");
         }
     }
+    if wanted("clearunread") {
+        let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+        o.space_age = true;
+        session.server(o, clear_unread).await?;
+    }
     if wanted("siegeunread") {
         if std::env::var_os("FACTORIO_MODS").is_some() {
             let o = super::super::combat_dump::combat_options("nauvis", ports::DEFENSE_SIEGE)?;
@@ -298,6 +303,81 @@ pub(super) async fn arm_mortar(server: &Server) -> R<()> {
         case,
         ordered.is_ok() && steps.contains("gun-turret@-200"),
         "it fetches them and sets off: {ordered:?} {steps}"
+    );
+    Ok(())
+}
+
+/// A clear under way that chooses again with the base not read for `ticks` (supply's clock runs out after 600): how many ticks it
+/// took to choose, and how often it said the base wasn't read. `about`: run in the same tick.
+async fn chosen(server: &Server, feed: &mut Feed, ticks: u64, about: &str) -> R<(u64, usize)> {
+    modl(server, "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={kit_on=false} \
+         for _,x in pairs(s.find_entities_filtered{force='enemy'}) do x.destroy() end \
+         for _,x in pairs(s.find_entities_filtered{force='player'}) do if x.valid and x.type~='character' then x.destroy() end end \
+         settings.global['ai-engineer-use-force-production']={value=true} e.clear_items_inside() e.teleport({0,0}) e.health=e.max_health \
+         e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} e.insert{name='submachine-gun'} \
+         e.insert{name='piercing-rounds-magazine',count=200} e.insert{name='gun-turret',count=12} \
+         for _,p in ipairs({{100,0},{104,10}}) do s.create_entity{name='small-worm-turret',position=p,force='enemy'} end \
+         for _,p in ipairs({{112,-4},{116,6}}) do s.create_entity{name='biter-spawner',position=p,force='enemy'} end rcon.print(1)").await?;
+    let notes = feed.count("goal_note");
+    tool(feed, "clear", json!({"x": 105, "y": 0})).await?;
+    modl(server, &format!(
+        "local r=storage.engineers[0] local s=r.entity.surface {about} local S=mod('supply') READY=READY or S.ready LOOK=LOOK or S.look_over \
+         local asked=game.tick local till=asked+{ticks} \
+         S.ready=function(rec) if game.tick<till then return false end return READY(rec) end \
+         S.look_over=function(rec) if game.tick<till then return game.tick>asked+600 end return LOOK(rec) end \
+         r.job.stage='pick' r.job.look_at=nil storage.chose={{asked=asked}} rcon.print(1)"
+    ))
+    .await?;
+    let look = "local j=storage.engineers[0].job local o=storage.chose if not o.after and (not j or j.stage~='pick') then o.after=game.tick-o.asked end rcon.print(o.after or -1)";
+    let begin = std::time::Instant::now();
+    let mut after = -1;
+    while begin.elapsed().as_secs() < 60 && after < 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        after = modl(server, look)
+            .await?
+            .trim()
+            .parse::<i64>()
+            .unwrap_or(-1);
+    }
+    feed.poll().await?;
+    modl(server, "local S=mod('supply') S.ready=READY S.look_over=LOOK mod('jobs').cancel(storage.engineers[0]) rcon.print(1)").await?;
+    let said = feed.of("goal_note")[notes..]
+        .iter()
+        .filter(|e| e["data"]["result"].to_string().contains("haven't read"))
+        .count();
+    Ok((after.max(0) as u64, said))
+}
+
+pub(super) async fn clear_unread(server: &Server) -> R<()> {
+    let case = "defense/clearunread";
+    let mut feed = world(server).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let late = chosen(server, &mut feed, 180, "").await?;
+    let never = chosen(server, &mut feed, 1_000_000, "").await?;
+    let chased = chosen(server, &mut feed, 1_000_000, "s.create_entity{name='small-biter',position={-30,0},force='enemy'}.disabled_by_script=true").await?;
+    let up = chosen(server, &mut feed, 1_000_000, "r.job.placed=1").await?;
+    println!(
+        "{case}: (ticks to choose, times said) read late {late:?} never {never:?} chased {chased:?} turret up {up:?}"
+    );
+    check!(
+        case,
+        late.0 >= 180 && late.1 == 0,
+        "it chooses with the base read: {late:?}"
+    );
+    check!(
+        case,
+        never.0 >= 600 && never.1 == 1,
+        "never read, it goes on after ten seconds and says so: {never:?}"
+    );
+    check!(
+        case,
+        chased.0 < 120 && chased.1 == 1,
+        "chased, it doesn't wait and says so: {chased:?}"
+    );
+    check!(
+        case,
+        up.0 < 120 && up.1 == 1,
+        "with a turret up it doesn't wait and says so: {up:?}"
     );
     Ok(())
 }

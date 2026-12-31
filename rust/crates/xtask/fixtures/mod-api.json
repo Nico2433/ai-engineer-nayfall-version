@@ -1578,6 +1578,7 @@
     "capsule_nothing": "function",
     "clear_short": "function",
     "clear_stalled": "function",
+    "clear_unread": "function",
     "electric_unpowered": "function",
     "enemies_at_turret": "function",
     "errands_off": "function",
