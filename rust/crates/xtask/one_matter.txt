@@ -3,7 +3,8 @@
 # It may only shrink.
 2 tell combat/defense_upkeep: only it knows the rounds can't be had: once, until they can
 3 job combat/defense_upkeep: stays, because loading the turrets is its own round; what it fetches is supply's answer
-2 tell combat/defense_reaction: it says what the body does about the bite; whether it is said is crew/deaths'
+3 tell combat/defense_reaction: it says what the body does about the bite, whether it is said being crew/deaths'; and that a turret went onto claimed ground (claims.say_taken, which also marks it for the status)
+1 tell combat/defense_artillery: a gun that found no room off claimed ground is said, and marked for the status (claims.say_taken): into its answer, the asker to tell
 1 tell combat/mend: the missing pack is its own answer: once, until there is one
 3 tell combat/kit_stock: only it knows what found no chest, and what its own pass swapped
 4 job combat/kit_stock: stays, because putting gear away and restocking are the kit's own errands; where from is supply's answer

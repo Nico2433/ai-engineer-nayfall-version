@@ -6,8 +6,8 @@
 1 danger-ground combat/vehicle: stays, because knowledge/calm judges walks on foot; a driven vehicle's target is knowledge/danger's to refuse
 3 danger-ground combat/vehicle_remote: stays, because an empty vehicle's way is not a walk: knowledge/danger decides it
 1 danger-ground job/jobs_walking: stays, because it asks whether a nest holds the ground to build on, which core/enemies and knowledge/danger decide
-1 danger-ground job/kind_travel: stays, because a landing is no walk: knowledge/danger decides, by the same rule as job/travel_ride's
-1 danger-ground job/travel_ride: stays, because a landing is no walk: knowledge/danger decides, by the same rule as job/kind_travel's
+1 danger-ground job/kind_travel: stays, because a landing is no walk: which of knowledge/danger's levels stops it is copied, the same today as job/travel_ride's
+1 danger-ground job/travel_ride: stays, because a landing is no walk: which of knowledge/danger's levels stops it is copied, the same today as job/kind_travel's
 4 enemy-near combat/clear_job: stays, because these are the clear's own distances inside a fight (what is left, what to hunt): the clear decides
 1 enemy-near combat/clear_siege: stays, because it asks whether something is on it before the rocket, a fight's own reflex
 2 enemy-near combat/defense_arm: stays, because it picks what to arm for (where the enemies are), not whether it may go

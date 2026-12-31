@@ -7,6 +7,7 @@ local geometry = require("scripts.core.geometry")
 local plan = require("scripts.knowledge.plan")
 local site = require("scripts.knowledge.site")
 local poles = require("scripts.knowledge.poles")
+local power = require("scripts.knowledge.power")
 
 local P = {}
 
@@ -362,7 +363,7 @@ function P.init(M, shared)
         end
       end
       if not dup and not kept and ctx.surface.can_place_entity{name = o.pump, position = q, direction = util.direction_arg(dir), force = ctx.force,
-          build_check_type = defines.build_check_type.manual} and not inside_any(q, o.avoid) and warm(ctx.surface, o.pump, q, dir) then
+          build_check_type = defines.build_check_type.manual} and power.free(o.pump, q, dir, o.avoid) and warm(ctx.surface, o.pump, q, dir) then
         local conn = connections(o.pump, 1, q, dir)[1]
         -- (A graph net's pump whose output tile is beside another net's pipe would join it: not a spot, so the nearest ones that can be used are kept.)
         local joined = conn and o.near_pipes and o.near_pipes[key(conn.target.x, conn.target.y)]

@@ -54,13 +54,9 @@ P.plan_changed = plan_changed
 function P.footprint_clash(rec, places)
   local taken = claims.keep_out(rec, {without_plan = true, without_plant = true})
   for _, pl in ipairs(places) do
-    local proto = prototypes.item[pl[1]] and prototypes.item[pl[1]].place_result
-    local cb = proto and proto.collision_box
-    local half = cb and math.max(math.abs(cb.left_top.x), math.abs(cb.left_top.y), math.abs(cb.right_bottom.x), math.abs(cb.right_bottom.y)) or 0.5
     local p = pl[2].position
-    local box = geometry.box_around(p, half)
-    for _, c in ipairs(taken) do
-      if overlaps(c, box) then return "has a " .. pl[1] .. " at " .. serpent.line(util.pos(p)) .. " on another plan's or goal's ground" end
+    if not power.free(prototypes.item[pl[1]].place_result.name, p, pl[2].direction, taken) then
+      return "has a " .. pl[1] .. " at " .. serpent.line(util.pos(p)) .. " on another plan's or goal's ground"
     end
   end
   return nil

@@ -20,7 +20,7 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "doubled_goal", "conflict_resume", "rest_keeps", "died_any",
     "one_building", "same_answer", "other_quality", "asked_by_name", "bare_ground", "upgraded_bus", "bare_ice", "crossing_line",
     "grow_upgraded", "goal_kept", "goal_slow", "goal_moves", "supply_measured", "goal_again", "goal_part_lost", "pole_round", "plant_anew", "plant_stuck", "radar_taken", "stash_taken", "upkeep_own", "own_progress", "turret_room", "fuel_out",
-    "goal_round", "mall_waits", "science_side", "plant_chest", "plant_half", "lab_theirs", "drill_tier",
+    "goal_round", "mall_waits", "science_side", "plant_chest", "plant_blueprint", "plant_beside", "plant_one_room", "plant_goal", "plant_half", "lab_theirs", "drill_tier",
     "burner_chest", "byproduct", "recipe_for", "mall_bound",
     "lost_forgotten", "goal_taken_up", "science_kept", "science_turned", "science_taken", "tier_radar", "tier_pair",
     "tables_ahead", "hint_once",

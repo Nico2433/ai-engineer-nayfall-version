@@ -132,7 +132,7 @@
 2 where-from production/cells_feed: stays, because it lists its own chests and takes its labs' packs by supply, row feed; how much a chest gives is supply's (chest_has)
 2 where-from production/goals_farms: stays, because it is starter_takes itself: the starter chests are the map's own, which the supply row lists none of
 4 where-from production/outside: stays, because it reads the landing pads for what comes in and what is locked, and asks supply.left only for its words
-2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
+2 gear-choice auto/autopilot_defend: one a turret's rounds, theirs; one which rounds the engineer's own gun wants (gun_ammo), which arming decides too: to arming
 1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
 1 gear-choice combat/arm_better: which gun standing somewhere is worth more than the carried one, for the report; combat/gear says what is worn: stays
 5 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays

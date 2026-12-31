@@ -363,6 +363,7 @@ Date: 26. 12. 2026
     - Two teams on one surface each get their own answer for what fuel to use.
     - Research taken back by a script, or a team reset: blocked goals are planned again at once.
     - A long model name with accented or non-Latin letters is no longer cut in the middle of a letter.
+    - Placing a blueprint over its planned power plant no longer makes it give up steam for half an hour: it plans the plant somewhere else.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.
