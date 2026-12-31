@@ -81,13 +81,19 @@ function M.clear_to_fire(rec, ammo_name, position, by)
   end
   return true
 end
--- The same rule for a vehicle that aims by itself (`by.body`, `by.range`): every enemy in its reach is a possible target. `by.self`: one
--- so near that the blast reaches the vehicle counts too. `by.but`: a type that isn't counted as ours (the fleet's own spidertrons).
+-- Its own aim is a switch left standing till the next look (or for good, after a weapons report), and enemies walk up to what is near: so
+-- round the vehicle this much past the blast and its margin, nothing of ours, whoever stands there now.
+local AIM_LEAD = 6
+-- The same rule for a vehicle that aims by itself (`by.body`, `by.range`): every enemy in its reach is a possible target, and nothing of
+-- ours may be near it (AIM_LEAD). `by.self`: an enemy so near that the blast reaches the vehicle counts too. `by.but`: a type that isn't
+-- counted as ours (the fleet's own spidertrons).
 function M.aim_may_fire(rec, ammo_name, by)
   local e, body = rec.entity, by.body
   local info = threat.ammo(ammo_name)
   if info.own <= 0 then return true end
   local radius = info.own + BLAST_MARGIN
+  local near = own_near(e, body.position, radius + AIM_LEAD, body, by.but)
+  if near then return false, near end
   -- (With nothing of ours anywhere in reach no enemy needs asking about.)
   local ours = own_near(e, body.position, by.range + radius, body, by.but)
   if not (ours or by.self) then return true end
