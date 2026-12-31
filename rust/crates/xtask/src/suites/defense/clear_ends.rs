@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearresists,clearfleet,clearsettled`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearresists,clearfleet,clearsettled,clearchain`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -31,6 +31,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("clearresists") {
         session.server(options(), rounds_that_cannot).await?;
+    }
+    if wanted("clearchain") {
+        session.server(options(), chain).await?;
     }
     if wanted("clearfleet") {
         session.server(options(), fleet_home).await?;
@@ -127,6 +130,26 @@ async fn rounds_that_cannot(server: &Server) -> R<()> {
         answer.error.contains("big-biter resists") && !answer.error.contains(".lua"),
         "it names what its rounds can't hurt: {}",
         answer.error
+    );
+    Ok(())
+}
+
+/// A chain of nests is longer than one nest's surroundings: the far one's guards are the nests' own, not roamers on the way.
+async fn chain(server: &Server) -> R<()> {
+    let case = "defense/clearchain";
+    let feed = kitnext::world(server).await?;
+    gear(server, 60, 400).await?;
+    // (Nests 14 apart, the far one 42 from the nearest; its guards 43 to 45 from the nearest.)
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface for i=0,3 do s.create_entity{name='biter-spawner',position={100+14*i,0},force='enemy'} end \
+        for i=0,19 do local u=s.create_entity{name='behemoth-biter',position={143+i%3,math.floor(i/3)*2-6},force='enemy'} u.disabled_by_script=true end rcon.print(1)").await?;
+    let answer = feed.game.tool("clear", json!({"x": 100, "y": 0})).await?;
+    let said = format!("{} {}", answer.error, answer.result);
+    println!("clearchain: {said}");
+    check!(
+        case,
+        !said.contains("roam near the way")
+            && !said.contains("way to the assault's spot is not safe"),
+        "the far nest's guards aren't roamers on the way: {said}"
     );
     Ok(())
 }
