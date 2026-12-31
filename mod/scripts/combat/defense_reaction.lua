@@ -415,12 +415,12 @@ local function evade(rec, job, tag)
   jobs.over(rec, tag or "evade", job)
 end
 -- Which of `list` send it off before a hit, or hold its escape. While it helps who it follows (struck.helping) only what can bite
--- it within a second, and the worms and guns that have it in reach: biters on them are no attack on it. How it flees counts all.
+-- it within two seconds, and the worms and guns that have it in reach: biters on them are no attack on it. How it flees counts all.
 local function counted(rec, list)
   if not struck.helping(rec) then return list end
   local out = {}
   for _, en in ipairs(list) do
-    if enemies.is_gun(en.type) or threat.can_bite(en, rec.entity.position, 1) then out[#out + 1] = en end
+    if enemies.is_gun(en.type) or threat.can_bite(en, rec.entity.position, 2) then out[#out + 1] = en end
   end
   return out
 end

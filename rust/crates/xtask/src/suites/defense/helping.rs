@@ -354,15 +354,24 @@ async fn helped(server: &Server, name: &str, more: &str) -> R<Feed> {
 
 /// While it helps, only what can bite IT sends it off or holds its escape: a biter at the followed one's side does neither.
 async fn helpevade(server: &Server) -> R<()> {
-    // Legs that outrun a big biter, so it would keep its distance from one; they stand past where it may go (the worm), the biter
-    // at their side and in its gun's reach, too far to bite it.
+    // Legs that outrun a big biter, so it would keep its distance from one. The one at its side is farther than it gets to in
+    // two seconds: no reason to leave the worm.
     let _feed = helped(server, "defense-helpevade", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface e.get_inventory(defines.inventory.character_armor).clear() \
       e.insert{name='power-armor-mk2'} local g=e.get_inventory(defines.inventory.character_armor)[1].grid for i=1,2 do g.put{name='exoskeleton-equipment'} end local p=g.put{name='fission-reactor-equipment'} \
-      for _,q in pairs(g.equipment) do q.energy=q.max_energy end f.teleport({16,0}) storage.biter=s.create_entity{name='big-biter',position={14,-3},force='enemy'} storage.biter.disabled_by_script=true storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+      for _,q in pairs(g.equipment) do q.energy=q.max_energy end f.teleport({0,0}) storage.biter=s.create_entity{name='big-biter',position={14,-60},force='enemy'} storage.biter.disabled_by_script=true storage.worm.destroy() storage.nest.destroy() storage.worm=s.create_entity{name='medium-worm-turret',position={48,0},force='enemy'} storage.worm.disabled_by_script=true storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    // (Put 31 tiles off where the follow has brought it: farther than a big biter gets to in two seconds.)
+    wait_ticks(server, 60).await?;
+    modl(server, "local e=storage.engineers[0].entity storage.biter.teleport({e.position.x,e.position.y-31}) rcon.print(1)").await?;
     let mut jobs = Vec::new();
     for _ in 0..20 {
         modl(server, THEY_HIT).await?;
         wait_ticks(server, 15).await?;
+        // (A rifle that reaches it would be aimed at it: the look before the trigger, asked as `jobs.look` does.)
+        modl(
+            server,
+            "mod('defense').engaged(storage.engineers[0],storage.biter) rcon.print(1)",
+        )
+        .await?;
         jobs.push(job_of_first(server).await?);
     }
     check!(
