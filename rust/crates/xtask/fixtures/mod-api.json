@@ -3375,7 +3375,8 @@
   },
   "gun_proto": {
     "attack": "function",
-    "guns": "function"
+    "guns": "function",
+    "holds_front": "function"
   },
   "handcraft": {
     "about": "function",
@@ -3492,6 +3493,7 @@
     "engineer_gone": "function",
     "few_for_nests": "function",
     "few_ore_tiles": "function",
+    "follow_barred": "function",
     "ghost_unjudged": "function",
     "ghost_unsafe": "function",
     "ghosts_by_others": "function",

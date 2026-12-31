@@ -12,6 +12,8 @@ local function placing(r, p, more) return "memory {\"action\":\"place\",\"name\"
 local NAMED = 8
 
 return {
+  -- Following: the way to who it follows is death for now (job/kind_walk).
+  follow_barred = function(r) return "I can't get to " .. (r.who or "you") .. " for now. " .. r.why .. ". I stay as near as is safe and catch up when the way opens." end,
   -- What an order lacks and somebody else has, or makes (job/supply.before_drills), asked before drills go up. `there`: a stock {n, who,
   -- name, at, all (with the others), why, off, chest, x, y}; else `made` {rate a minute, name, at, far}. `x`, `y`: the spot a no forbids.
   supply_ask = function(r)
