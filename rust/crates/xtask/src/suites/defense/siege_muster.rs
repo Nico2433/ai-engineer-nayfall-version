@@ -83,7 +83,7 @@ async fn met(server: &Server, name: &str, x: i32, turrets: bool) -> R<()> {
         "{name}: a group it can't meet on foot: {refused}"
     );
     let look = format!(
-        "local e={E} local o=storage.met {LOADED} \
+        "local e={E} if not e then rcon.print('{{\"dead\":true}}') return end local o=storage.met {LOADED} \
         if e and e.valid then o.low=math.min(o.low or 1e9,e.health) if e.health<e.max_health and not o.bitten then o.bitten=n end end \
         o.most=math.max(o.most or 0,n) local w=storage.worm \
         if w and w.valid then for _,t in ipairs(w.surface.find_entities_filtered{{type='ammo-turret',force='player',position=w.position,radius=w.prototype.attack_parameters.range}}) do o.reached=true end end \

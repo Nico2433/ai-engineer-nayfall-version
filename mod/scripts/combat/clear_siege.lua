@@ -233,11 +233,13 @@ local function on_the_way(rec, job)
   return true
 end
 -- Whether somebody coming is answered by `on_the_way`, so roamer_alarm isn't asked: on the way to the stand, with turrets
--- enough in the pack to hold them (three, or all the plan's when it wants fewer). With fewer, or no ground for them where
--- they were tried, the alarm is asked and may call it off.
+-- enough in the pack to hold them (three, or all the plan's when it wants fewer), where they could go up. With fewer, no
+-- ground for them where they were tried, or within reach of a worm or another's gun, the alarm is asked and may call it off
+-- while who is coming is still far (within their notice it is too late to get away).
 function M.siege_answers(rec, job)
+  local e = rec.entity
   return (job.stage == "siege_muster" or job.stage == "siege_approach") and not job.siege.no_ground
-    and rec.entity.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3)
+    and e.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3) and calm.may(e, e.position, "reload").go
 end
 function stages.siege_muster(rec, job)
   local up, ended = on_the_way(rec, job)
