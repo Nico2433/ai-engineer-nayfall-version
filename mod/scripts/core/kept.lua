@@ -68,7 +68,7 @@ M.KEYS = {
   events = {"core/event_queue", "#engineer=engineer", always = true},
   find_index = {"knowledge/index", "surface|force", mods = true},
   fuel_for = {"knowledge/reach", "surface|force|*", mods = true, research = true},
-  fuel_items = {"knowledge/fuel", "surface_name", mods = true},
+  fuel_items = {"knowledge/fuel", "surface_name|force", mods = true},
   goal_plans = {"production/goals_planning", "engineer", mods = true, research = true}, -- a goal's plan being looked for
   goals = {"knowledge/goals_ledger", "engineer"},
   grants = {"crew/roster", "engineer", "player"},

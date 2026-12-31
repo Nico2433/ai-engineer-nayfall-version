@@ -232,6 +232,24 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(had == false, 'the ore is gone and it still says ' .. tostring(had))"#,
     )
     .await?;
+    // Two teams on one surface: each team's fuel is its own answer, by its own spawn and recipes.
+    case(
+        server,
+        "team_fuel",
+        r#"s.request_to_generate_chunks({0, 3000}, 3) s.force_generate_chunk_requests()
+        local tiles = {} for x = -60, 59 do for y = 2940, 3059 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
+        for _, x in pairs(s.find_entities_filtered{area = {{-200, 2800}, {200, 3200}}}) do x.destroy() end
+        for x = -10, 10, 4 do s.create_entity{name = 'tree-01', position = {x, 3005}} end
+        local ore = s.create_entity{name = 'coal', position = {6.5, 6.5}, amount = 500}
+        local far = game.forces['aie-far'] or game.create_force('aie-far')
+        far.set_spawn_position({0, 3000}, s)
+        storage.fuel_items, storage.sources_seen = nil, nil
+        local F = mod('fuel')
+        local near, theirs = F.fuel_item(s, f), F.fuel_item(s, far)
+        ore.destroy() storage.fuel_items, storage.sources_seen = nil, nil
+        assert(near == 'coal' and theirs ~= 'coal', 'ours ' .. tostring(near) .. ', theirs ' .. tostring(theirs))"#,
+    )
+    .await?;
     if wanted("danger_words") {
         danger_words(server).await?;
     }
