@@ -7,10 +7,10 @@ local sorted = require("scripts.core.sorted")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local proto = require("scripts.core.proto")
-local core_proto = proto -- (for where `proto` names a prototype)
 local sources = require("scripts.knowledge.sources")
 local reach = require("scripts.knowledge.reach")
 local fuel_facts = require("scripts.knowledge.fuel")
+local feed = require("scripts.job.feed")
 local imports = require("scripts.knowledge.imports")
 
 local piped = require("scripts.production.piped_column")
@@ -267,18 +267,12 @@ local RECIPE_SLICE = 1400
     return best
   end
 
-  -- The fuel `e` is to carry `n` of to burner `proto`: one it holds that many of (M.burner_fuel's if that is one of them),
-  -- else M.burner_fuel's, else whatever it holds that burns there. nil: none.
-  function M.carried_fuel(proto, e, center, n)
-    local burner = reach.burner(proto)
+  -- The fuel `rec` is to carry `n` of to burner `proto` that a plan puts up round `center`: what FEED would give it (what
+  -- it holds counts only when nobody has claimed it and a hand gets it from the ground), else M.burner_fuel's. nil: none.
+  function M.carried_fuel(proto, rec, center, n)
+    local burner, e = reach.burner(proto), rec.entity
     if not (burner and burner.fuel_categories) then return nil end
-    local best = M.burner_fuel(proto, e.surface, e.force, center)
-    if best and e.get_item_count(best) >= n then return best end
-    local enough = {}
-    for _, s in ipairs(e.get_main_inventory().get_contents()) do
-      if e.get_item_count(s.name) >= n then enough[#enough + 1] = s.name end
-    end
-    return core_proto.best_fuel(enough, burner.fuel_categories) or best or (reach.held_fuel(burner, e))
+    return feed.choose(rec, proto, nil, feed.asked(rec, M.work_fuel(e, n), center, M.outside)) or M.burner_fuel(proto, e.surface, e.force, center)
   end
 
   -- For burner `proto` nothing here fuels: the fuel to ask the owner for, as goals do (NEEDS_IMPORT of a fuel:

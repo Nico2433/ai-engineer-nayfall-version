@@ -15,7 +15,6 @@
 2 said job/kind_steps: stays: a job's failure message, kept as the skipped step's text and only told
 1 said job/obtain: stays: a note of the answer (leaves_without)
 1 said job/shut_in: stays: the notes of the answer
-1 said job/supply: held by getting
 1 said job/tasks: stays: a queued task's failure text, only shown
 1 said production/block_goal: stays: the words of a tell, read by nobody
 2 said production/block_plan: stays: a note's words, read by nobody

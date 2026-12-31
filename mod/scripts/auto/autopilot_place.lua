@@ -7,6 +7,7 @@ local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
 local ap_acquire = require("scripts.auto.autopilot_acquire")
 local parts = require("scripts.knowledge.parts")
+local claims = require("scripts.production.claims")
 local jobs = require("scripts.job.jobs")
 local failed = require("scripts.auto.autopilot_failed")
 local ap_footprint = require("scripts.auto.autopilot_footprint")
@@ -118,6 +119,16 @@ local function missing(rec, places, label, works)
     end
   end
   say_turned(rec, holder, label, turned_parts)
+  -- (The last look before anything is laid: the search saw ghosts as they were when it chose, or seconds before. A goal's
+  -- plan with nothing standing is planned anew, round them: production/cells_upkeep.lua's doubled_plan.)
+  for _, step in ipairs(steps) do
+    local at = {x = step.x, y = step.y}
+    if claims.ghost_in_way(e.surface, prototypes.item[step.item].place_result.name, at, step.direction) then
+      local why, goal = {code = "plan_on_ghosts", at = at}, not works and rec.deciding_goal
+      if goal and (goal.block or goal.outpost) and not goal.replanned and not parts.stands(goal) then goal.doubled = why end
+      return nil, why
+    end
+  end
   if theirs > 0 and #steps == 0 then return nil, {code = "robots_putting", label = label, n = theirs} end
   failed.last(holder, steps)
   return steps

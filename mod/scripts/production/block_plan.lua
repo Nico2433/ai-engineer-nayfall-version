@@ -81,6 +81,16 @@ local function chosen(job, g, force)
   return {steps = steps, machines = machines}
 end
 
+-- Whether `machines` differ in size, which block_shape draws no block of.
+local function mixed(machines)
+  local first
+  for _, m in pairs(machines) do
+    if first and (m.w ~= first.w or m.h ~= first.h) then return true end
+    first = first or m
+  end
+  return false
+end
+
 -- The assembling machines that make a recipe with `ins` solid ingredients, on power, standing on `surface`.
 local function makes(recipe, ins, surface)
   local out = {}
@@ -104,14 +114,15 @@ end
 -- The plan `found` (M.step's) with the machines that can be had (`tier`: goals.part_tier): a step whose machine can't takes
 -- the fastest one that can. Returns it and, when a machine was changed, a sentence a change saying why. With none that
 -- can, the planned one stays: the build waits for it and names what is missing.
-function M.had(found, force, surface, tier)
+local function had(found, force, surface, tier, same_size)
   local steps, machines, notes, said = {}, {}, {}, {}
   for _, item in ipairs(sorted.keys(found.steps)) do
     local step = found.steps[item]
     local name, fact = step.machine, found.machines[step.machine]
     if fact.item and tier(fact.item) > 0 then
       for _, m in ipairs(makes(force.recipes[step.recipe], #step.ins, surface)) do
-        if tier(m.item) == 0 then
+        local other = same_size and tier(m.item) == 0 and facts.machine(m.name)
+        if tier(m.item) == 0 and (not other or other.w == fact.w and other.h == fact.h) then
           name = m.name
           break
         end
@@ -133,8 +144,21 @@ function M.had(found, force, surface, tier)
   return {steps = steps, machines = machines}, notes[1] and table.concat(notes, " ") or nil
 end
 
--- One tick of it. Nil while it goes on; then the plan, or false and why.
+-- (One size in, one size out: a machine of another size is taken only when all of `found` can stay of one.)
+function M.had(found, force, surface, tier)
+  local out, note = had(found, force, surface, tier)
+  if mixed(out.machines) and not mixed(found.machines) then return had(found, force, surface, tier, true) end
+  return out, note
+end
+
+-- One tick of it. Nil while it goes on; then the plan, or false and why. A plan of machines of different sizes is made
+-- again with those a goal's column takes (3x3 at most), and stands as it was when there is none of one size.
 function M.step(job)
+  if job.again then
+    local plan = goals.work_on(job.again, function(g) return (chosen(job.again, g, game.forces[job.force])) or false end)
+    if plan == nil then return end
+    return plan and not mixed(plan.machines) and plan or job.mixed
+  end
   -- (One saved half-way by a version that kept it another way: begun again.)
   if not job.choices then
     local surface = game.surfaces[job.surface]
@@ -142,10 +166,13 @@ function M.step(job)
     for k in pairs(job) do job[k] = nil end
     for k, v in pairs(anew) do job[k] = v end
   end
-  return goals.work_on(job, function(g)
+  local found, why, missing = goals.work_on(job, function(g)
     local plan, why, missing = chosen(job, g, game.forces[job.force])
     return plan or false, why, missing
   end, true)
+  if not (found and mixed(found.machines)) then return found, why, missing end
+  job.mixed = found
+  job.again = M.search(job.item, job.supplied, game.forces[job.force], game.surfaces[job.surface], job.center, job.recipe)
 end
 
 -- `opts`: {item, bus = {[item on a line] = items a second left, or true}, force, surface, center, pole (block_shape's), belt

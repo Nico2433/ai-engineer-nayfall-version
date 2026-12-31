@@ -28,7 +28,7 @@ function M.seed_pending(rec)
   return false
 end
 
--- By unit, of this surface's goals: "open" (a mall's output, a farm's harvest, whoever asked for the farm: nothing is kept back
+-- By unit, of this surface's goals: "open" (a mall's output, a farm's harvest, whoever asked for the farm: nothing is held for a goal
 -- in them), "held" (a harvest kept for the goal that feeds a farm, until it is built), or {item, open}: the output chest of a goal
 -- its owner asked for, `item` what the goal makes (supply leaves that there while the force's production isn't to be taken),
 -- `open` as above. Second, the farm goal of each harvest chest that isn't held.

@@ -362,7 +362,7 @@ do
     local s, e = state(rec), rec.entity
     local surface = e.surface
     local work = {stage = "fields", i = 1, steps = 0}
-    local bases = util.enemy_bases(surface, s.home, 256 + util.NEST_CLEARANCE)
+    local bases = util.enemy_bases(surface, s.home, 256 + util.NEST_CLEARANCE, e.force)
     local lines = {}
     if not reach.burns(reach.burner(prototypes.entity[FURNACE]), "coal") then
       work.done, work.why = true, {code = "furnace_no_coal", furnace = FURNACE}

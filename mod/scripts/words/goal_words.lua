@@ -2,6 +2,7 @@
 local by_hand = require("scripts.words.by_hand")
 local pos_text = require("scripts.words.pos_text")
 local bounded = require("scripts.words.bounded").bounded
+local next_step = require("scripts.words.bounded").next_step
 
 local function at(p) return pos_text.short(p) end
 
@@ -13,10 +14,12 @@ local function left(l)
 end
 
 -- What a block needs beside the bus (`room`: none where the reason is the taps).
-local function room_for(room)
-  if not room then return "" end
-  return "the block needs " .. room.w .. " by " .. room.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines. "
+local function needs(room)
+  return "the block needs " .. room.w .. " by " .. room.h .. " tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines"
 end
+-- Said ahead of why, to the model; after it, in the same sentence, to the player: who is told a goal is stopped reads one sentence.
+local function room_for(room, to) return room and to ~= "player" and (needs(room) .. ". ") or "" end
+local function room_after(room, to) return room and to == "player" and (" (" .. needs(room) .. ")") or "" end
 
 local function asked_side(r) return r.first .. " of the bus" .. (r.named and " (the side you asked for): " or " (the side you marked): ") end
 
@@ -24,14 +27,33 @@ local function stopped(job, to, say) return job and (" (" .. say(job, to) .. ")"
 
 -- A reason as a player reads it: no goal numbers, no codes, no advice meant for the model.
 local function plain(why)
+  why = why:gsub("e%.g%. ", "e.g.\1")
   why = why:gsub("^g%d+ is blocked: ", ""):gsub("^[A-Z_]+: ", ""):gsub(" %(a lower rate won't help%)", "")
   why = why:gsub("; by hand instead.*$", ""):gsub(", then ask again", ""):gsub("g%d+, which", "a goal that"):gsub("you cancelled g%d+", "you cancelled the goal")
   -- (The first sentence says what is missing; the rest tells the model which tools to call.)
-  return (why:gsub("%. .*$", ""):gsub("%.$", ""))
+  return (why:gsub("%. .*$", ""):gsub("%.$", ""):gsub("\1", " "))
 end
 
+-- Said whole to the player: what follows their first sentence is for them too (what to bring, where to mark, to resume).
+local WHOLE = {block_no_room = true, block_other_side = true, block_waits_for = true, block_waits_enemies = true, bring_parts = true,
+  bus_ghosts = true, bus_no_line_alone = true, bus_no_lines = true, bus_not_carried = true, ghosts_unbuilt = true, gone_from_game = true,
+  gone_resume = true, player_ghosts = true, taps_cant_get = true, taps_not_taken_back = true, which_main_bus = true, wrong_side = true}
+
 return {
-  for_player = function(r, to, say) local why = say(r.because, to) return to == "player" and plain(why) or why end,
+  for_player = function(r, to, say)
+    local why = say(r.because, to)
+    if to ~= "player" or type(r.because) == "table" and WHOLE[r.because.code] then return why end
+    return plain(why)
+  end,
+  -- A stopped goal as its owner reads it (chat, Tasks tab): each blocker's reason said for them. `said`: the goal's kept words, cut
+  -- where it has no reasons kept (an older save, a goal stopped by something else).
+  goal_told = function(r, _, say)
+    local out = {}
+    for _, b in ipairs(r.blockers or {}) do
+      if b.why then out[#out + 1] = say({code = "for_player", because = b.why}, "player") end
+    end
+    return out[1] and table.concat(out, "; ") or say({code = "for_player", because = r.said or ""}, "player")
+  end,
   gone_resume = function(r) return r.name .. " isn't in this game any more: the mod it came from was removed or changed. Resume to plan it anew" end,
   gone_from_game = function(r)
     return r.name .. " isn't in this game any more: the mod it came from was removed or changed" .. (r.replanned and ". The goal is planned again without it" or "")
@@ -39,7 +61,8 @@ return {
   which_main_bus = function(r)
     local each = {}
     for _, b in ipairs(r.buses) do each[#each + 1] = "one by (" .. b.x .. "," .. b.y .. ") carrying " .. table.concat(b.items, ", ") end
-    return "there are " .. #each .. " main buses near home: " .. table.concat(each, "; ") .. ". Ping the one to use, or give its x, y, and ask again"
+    return "there are " .. #each .. " main buses near home: " .. table.concat(each, "; ") ..
+      ". Ping the one to use, or give its x, y, and ask again"
   end,
   bus_not_carried = function(r, to, say)
     return say(r.because, to) .. " Nothing was built: get it onto the bus and resume this goal (or ask again), or point at another bus."
@@ -66,10 +89,15 @@ return {
   bus_line_short = function(r) return "the bus's " .. r.item .. " line doesn't run that far" end,
   bus_no_line_alone = function(r) return "no line of the bus carries only " .. r.item .. ". " .. r.bus end,
   block_no_room = function(r, to, say)
-    return room_for(r.room) .. (r.asked and asked_side(r) or r.first .. " of the bus: ") .. say(r.why_first, to) .. "; " .. r.second .. " of the bus: " .. say(r.why_second, to)
+    return room_for(r.room, to) .. (r.asked and asked_side(r) or r.first .. " of the bus: ") .. say(r.why_first, to) .. "; " .. r.second ..
+      " of the bus: " .. say(r.why_second, to) .. room_after(r.room, to)
   end,
   block_other_side = function(r, to, say)
-    return room_for(r.room) .. asked_side(r) .. say(r.why_first, to) .. (r.far and ". It can be done " or ". There is room ") .. r.second .. " of the bus" ..
+    local asked = asked_side(r) .. say(r.why_first, to)
+    if to == "player" then
+      return asked .. (r.far and "; it can be done " or "; there is room ") .. r.second .. " of the bus: mark there, or on the bus itself" .. room_after(r.room, to)
+    end
+    return room_for(r.room, to) .. asked .. (r.far and ". It can be done " or ". There is room ") .. r.second .. " of the bus" ..
       (r.ask_side and (": ask again with side " .. r.ask_side) or ": mark there, or on the bus itself, and ask again")
   end,
   taps_lay_unreached = function(r, to, say)
@@ -109,7 +137,10 @@ return {
   waited_for_nothing = function(r, to, say) return "it has waited ten minutes and nothing here gives it: " .. say(r.because, to) end,
   stands_holds = function(r) return r.why .. ": it goes on by itself once what stands at " .. r.at .. " is gone" end,
   gun_holds_off = function(r) return r.gun .. ": it goes on by itself once that gun is gone" end,
-  bring_parts = function(r, to, say) return say(r.because, to) .. "; bring ore, plates, or the parts themselves (" .. table.concat(r.parts, ", ") .. ")" end,
+  bring_parts = function(r, to, say)
+    local why = say(to == "player" and {code = "for_player", because = r.because} or r.because, to)
+    return why .. "; bring ore, plates, or the parts themselves (" .. table.concat(r.parts, ", ") .. ")"
+  end,
   surface_gone = function(r) return "SURFACE_GONE: " .. r.name .. " was removed, with everything on it" end,
   paused_by_owner = function(r, to, say) return "PAUSED_BY_OWNER: " .. say(r.because, to) .. "; nothing of it is built or fed until the goal is resumed" end,
   lightning_too_little = function(r) return r.item .. " off a sorting cell needs lightning power and with " .. r.with .. " it gives next to nothing" end,
@@ -121,6 +152,9 @@ return {
   loop_needs_burners = function(r) return "it needs a 3x3 tower and a one-tile burner inserter that both burn " .. r.fuel end,
   no_seed_assembler = function(r) return "no burner assembler for " .. r.seed .. " can be had here" end,
   no_loop_room = function() return "no room around the tower for the assembler, its arms and fuel chests with a cell left to plant" end,
+  recipe_changed = function(r)
+    return r.n .. " of its machines " .. (r.n == 1 and "is" or "are") .. " set to another recipe than the goal's: left alone"
+  end,
   mined_out_reason = function(r) return "MINED_OUT: " .. r.text end,
 
   no_patch_at = function(r) return "no " .. r.name .. " within " .. r.tiles .. " tiles of (" .. r.x .. "," .. r.y .. ")" end,
@@ -150,7 +184,7 @@ return {
       (r.leaks > 0 and ("; " .. r.leaks .. " would be fed or drained by buildings beside them, e.g. " .. r.leak) or "") .. ")"
   end,
   field_bounded = function(r, to, say)
-    return say(r.because, to) .. bounded(r.tried, r.total, r.resource, "mine_patch again with x, y on a free part of it")
+    return say(r.because, to) .. bounded(r.tried, r.total, r.resource, next_step(to, "mine_patch again with x, y on a free part of it", "ping a free part of the patch and tell me to use it"))
   end,
   tech_beyond_me = function(r, to, say) return "I can't do " .. r.tech .. " by myself here: " .. say(r.because, to) end,
   tech_needs_recycling = function(r) return "I can't do " .. r.tech .. " by myself here (" .. r.want .. " needs a recycler step I can't run)" end,

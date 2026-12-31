@@ -1,6 +1,7 @@
 //! Before the engineer digs or fells anything by hand it asks the force's stock on the whole surface: a fed chest of wood a
 //! hundred tiles off is used instead of the trees beside it, a stock at a time; with the force's production off the trees are.
 mod asked;
+mod chests;
 mod choice;
 mod coal;
 mod farther;
@@ -164,6 +165,14 @@ async fn body(server: &Server) -> R<()> {
             .await?;
         asked::cases(server).await?;
         println!("FAR STOCK TEST PASSED: asked only");
+        return Ok(());
+    }
+
+    if crate::case::selector("CASE").is_some_and(|c| c == "chests") {
+        game.test_engineer(5, 2, Some("Zed"), Some((3.0, 0.0)))
+            .await?;
+        chests::cases(server).await?;
+        println!("FAR STOCK TEST PASSED: chests only");
         return Ok(());
     }
 
@@ -414,14 +423,14 @@ async fn body(server: &Server) -> R<()> {
     );
     halt(server).await?;
 
-    // A chest that isn't fed is nobody's output: left alone, and said so.
+    // A chest that asks for things is no source: left alone, and said so.
     let said = server
-        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='steel-chest',position={-100.5,0.5},force='player',raise_built=true} c.insert{name='coal',count=300} local rec=storage.engineers[0] local B=mod('base_supply') local r,why=B.far(rec,'coal',20) rcon.print(tostring(#r==0)..' '..tostring(why~=nil)..' '..tostring(B.tell_due(rec,'coal'))..' '..tostring(B.tell_due(rec,'coal')))")
+        .lua("__ai-engineer-nayfall__ local s=game.surfaces[1] local c=s.create_entity{name='requester-chest',position={-100.5,0.5},force='player',raise_built=true} c.insert{name='coal',count=300} local rec=storage.engineers[0] local B=mod('base_supply') local r,why=B.far(rec,'coal',20) rcon.print(tostring(#r==0)..' '..tostring(why~=nil)..' '..tostring(B.tell_due(rec,'coal'))..' '..tostring(B.tell_due(rec,'coal')))")
         .await?;
     check!(
         "far-stock/refused",
         said.trim() == "true true true false",
-        "an unfed chest is refused and reported, once in a while ({said})"
+        "a requester chest is refused and reported, once in a while ({said})"
     );
 
     // How long one look takes with thousands of chests standing: a hit and a miss.
@@ -456,6 +465,7 @@ async fn body(server: &Server) -> R<()> {
     gate::cases(server).await?;
     works::cases(server).await?;
     choice::cases(server).await?;
+    chests::cases(server).await?;
     second::cases(server).await?;
     said::cases(server).await?;
     walks::cases(server).await?;

@@ -172,10 +172,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             GIVEN.replace("FEEDS", "false"),
             (1900, 1900),
         ),
+        // (The machine's half stays: the other half fills the engineer up like any chest's.)
         (
             "a given chest that feeds a machine",
             GIVEN.replace("FEEDS", "true"),
-            (1980, 1980),
+            (1900, 1900),
         ),
     ] {
         let seen = craft_gears(server, &setup).await?;
@@ -183,7 +184,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         // (The machine that is fed takes a few for itself.)
         check!(
             "far-stock/working",
-            seen == want || label.ends_with("machine") && seen.1 >= want.1,
+            seen == want || label.ends_with("machine") && seen.0 <= want.0 && seen.1 >= want.1 - 20,
             "{label}: what lies there after the first two gears and after the next two: one trip, unless a machine lives on it ({seen:?})"
         );
     }

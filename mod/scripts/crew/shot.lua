@@ -50,22 +50,51 @@ local function reaches_from(from, info, position)
   return (info.own or 0) > 0 and util.distance(from, position) <= info.own + BLAST_MARGIN
 end
 M.reaches_from = reaches_from
-function M.clear_to_fire(rec, ammo_name, position)
+-- "May this blast fire here?", the one rule, for every body and gun: true, or false and what of ours it would reach (nil: the shooter
+-- itself, or the pellets' line). `position`: the target; nil: none, round the body and every nest in reach. `by`: {body = the vehicle
+-- that fires (nil: the engineer), range = its gun's reach (nil: the widest of the ammo's category), planned = the body isn't at the
+-- place it will fire from}.
+function M.clear_to_fire(rec, ammo_name, position, by)
   local e = rec.entity
+  by = by or {}
+  local body = by.body or e
   local info = threat.ammo(ammo_name)
   -- (With the force's friendly fire off, a shot never hurts what is ours: tested with a shotgun and a wall.)
-  if info.line and e.force.friendly_fire and arms.own_in_line(e, position, info.scatter, info.strikes) then return false end
+  if position and not by.body and info.line and e.force.friendly_fire and arms.own_in_line(e, position, info.scatter, info.strikes) then return false end
   if info.own <= 0 then return true end
   -- (A clear's atomic rocket is fired by its own plan, which doesn't ask here.)
-  if threat.bomb(ammo_name) and not e.vehicle then return false end
-  -- The engineer itself (own_near leaves it out): a target inside the blast is too close for the shot.
-  if reaches_from(e.position, info, position) then return false end
-  if own_near(e, position, info.own + BLAST_MARGIN) then return false end
+  if threat.bomb(ammo_name) and not e.vehicle and not by.body then return false end
+  -- The shooter itself (own_near leaves the engineer out): a target inside the blast is too close for the shot.
+  if position and not by.planned and reaches_from(body.position, info, position) then return false end
+  local radius = info.own + BLAST_MARGIN
+  local ignore = (by.planned or not position) and by.body or nil
+  local hit = own_near(e, position or body.position, radius, ignore)
+  if hit then return false, hit end
   -- (Nor does the game always shoot what is aimed at: it passes over what rounds in flight will kill for a nest or worm in reach.
-  -- Those stand still, so each is asked too.)
-  local reach = (threat.reach_of(threat.category(ammo_name)) or 0) + NEST_SIZE
-  for _, nest in ipairs(enemies.near(e.surface, e.force, e.position, reach, enemies.BASE_TYPES)) do
-    if own_near(e, nest.position, info.own + BLAST_MARGIN) then return false end
+  -- Those stand still, so each is asked too. Planned, it may fire from any side: the reach on both sides of the target.)
+  local reach = (by.range or threat.reach_of(threat.category(ammo_name)) or 0) + NEST_SIZE
+  local from = body.position
+  if by.planned then from, reach = position, reach * 2 end
+  for _, nest in ipairs(enemies.near(e.surface, e.force, from, reach, enemies.BASE_TYPES)) do
+    hit = own_near(e, nest.position, radius, ignore)
+    if hit then return false, hit end
+  end
+  return true
+end
+-- The same rule for a vehicle that aims by itself (`by.body`, `by.range`): every enemy in its reach is a possible target. `by.self`: one
+-- so near that the blast reaches the vehicle counts too. `by.but`: a type that isn't counted as ours (the fleet's own spidertrons).
+function M.aim_may_fire(rec, ammo_name, by)
+  local e, body = rec.entity, by.body
+  local info = threat.ammo(ammo_name)
+  if info.own <= 0 then return true end
+  local radius = info.own + BLAST_MARGIN
+  -- (With nothing of ours anywhere in reach no enemy needs asking about.)
+  local ours = own_near(e, body.position, by.range + radius, body, by.but)
+  if not (ours or by.self) then return true end
+  for _, foe in ipairs(enemies.near(e.surface, e.force, body.position, by.range, enemies.HOSTILE_TYPES)) do
+    if by.self and reaches_from(body.position, info, foe.position) then return false end
+    local hit = ours and own_near(e, foe.position, radius, body, by.but)
+    if hit then return false, hit end
   end
   return true
 end
@@ -307,7 +336,7 @@ end
 local function nearest(rec, row, ask)
   local e, c = rec.entity, ask.held
   if not c or game.tick - c.tick >= 5 then
-    c = {tick = game.tick, unit = geometry.nearest(row.who(rec, e.position, ask.range), e.position)}
+    c = {tick = game.tick, unit = geometry.nearest(row.who(rec, e.position, ask.range, ask), e.position)}
   end
   return c.unit and c.unit.valid and c.unit or nil, c
 end
@@ -470,6 +499,7 @@ local ROWS = {
   siege = {who = group, order = line_worm_nearest, gun = given}, -- a siege's nest
   -- (Who is on it is a fact of the siege, kept by it for its steps and counts too: which of them is shot, and with what, is said here.)
   siege_off = {who = about, order = first, gun = given}, -- a siege with nothing of the nest in reach
+  siege_early = {who = about, order = nearest, gun = given}, -- turrets up short of the stand, nothing of the nest in reach
   stand_by = {gun = spare}, -- the atomic rocket waiting to leave
   clear = {who = scanned, order = priority_or_nearest, gun = given}, -- a clear, on foot or from a vehicle
   too_close = {who = walking, gun = alternate}, -- a clear on foot with an area gun

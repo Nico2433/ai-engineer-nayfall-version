@@ -71,7 +71,9 @@ function M.aim(rec, want)
     rec.close_by = cut.held
     if cut.target then slot, at = cut.slot, cut.target.position end
   end
-  if at and want.guard and F.guarded(rec, want.guard, at) then hold = true end
+  if at and want.guard and F.guarded(rec, want.guard, at) then rec.refused = game.tick end
+  -- (A blast refused this tick stays refused: whoever says no last wins.)
+  if rec.refused == game.tick then hold = true end
   if rec.job and rec.job.fires == false then hold = true end
   local shooter = want.vehicle or e
   if slot and shooter.selected_gun_index ~= slot then shooter.selected_gun_index = slot end
@@ -119,7 +121,7 @@ function M.defend(rec, seen)
     if range > 0 then
       local seat = F.choose(rec, "seat", {from = v.position, range = range, held = rec.aimed})
       target, rec.aimed = seat.target, seat.held
-      if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target = nil end
+      if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target, rec.refused = nil, game.tick end
     end
     if target then
       M.aim(rec, {at = target.position, defence = true})

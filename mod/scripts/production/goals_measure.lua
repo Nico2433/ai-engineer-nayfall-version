@@ -93,6 +93,22 @@ function P.init(M, shared)
     end
   end
 
+  -- Whether cell `i` of column `b` holds a machine set to another recipe than the column's: the player's doing, and left alone.
+  function M.other_recipe(b, i, m)
+    local set = m.type == "assembling-machine" and m.get_recipe()
+    return set and set.name ~= b.recipes[i] or false
+  end
+
+  -- What `goal` says while machines of its column are set to another recipe, in words, or nil.
+  function M.recipes_changed(goal)
+    local b, surface, n = goal.block, game.surfaces[goal.surface], 0
+    for i in ipairs(surface and b and b.recipes and b.cells or {}) do
+      local m = util.standing_type(surface, nil, {"assembling-machine", "furnace"}, M.machine_pos(b, i))
+      if m and M.other_recipe(b, i, m) then n = n + 1 end
+    end
+    return n > 0 and words.say({code = "recipe_changed", n = n}) or nil
+  end
+
   -- Whether a machine can run where it stands: on power, or burning fuel (that's maintenance's job).
   function M.hooked_up(m)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()
@@ -265,7 +281,8 @@ function P.init(M, shared)
     local list, texts = {}, {}
     M.one_ask(goal, blockers)
     for i, b in ipairs(blockers) do
-      list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest}
+      list[i] = {code = b.code, bring = b.bring, way = b.way, item = b.code == "NO_INGREDIENT" and b.item or nil, bill = b.bill, nest = b.nest,
+        why = not b.silent and (b.why or b.text) or nil} -- (`why`: the reason itself, to be said again for the player: words goal_stopped)
       if not b.silent then texts[#texts + 1] = M.stopped_text(b.code, b.text) end
     end
     goal.status, goal.reason, goal.blockers, goal.bill, goal.brought = "BLOCKED", table.concat(texts, "; "), list, nil, nil
@@ -292,7 +309,8 @@ function P.init(M, shared)
     local was, short = goal.brought, M.short_of(rec, bill) -- (kept by M.block; a goal from before has none: its sentence stays)
     local b = M.blocked_by(goal, "NO_INGREDIENT")
     if was and b and short[1] then
-      goal.reason, b.text = M.stopped_text(b.code, {code = "bring_parts", because = was.because, parts = short}, was.tail)
+      b.why = {code = "bring_parts", because = was.because, parts = short}
+      goal.reason, b.text = M.stopped_text(b.code, b.why, was.tail)
     end
   end
 

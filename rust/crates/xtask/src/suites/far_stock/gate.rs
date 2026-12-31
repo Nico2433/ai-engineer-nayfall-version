@@ -142,12 +142,12 @@ fn scenes() -> Vec<Scene> {
         scene(
             "a far chest shown for an earlier request",
             true,
-            "local c=chest(110.5,0.5,'iron-plate',700) rec.shown={[c.unit_number]=game.tick}",
+            "local c=chest(110.5,0.5,'iron-plate',700,'requester-chest') rec.shown={[c.unit_number]=game.tick}",
             "tool('craft',{recipe='iron-chest',count=5})",
             &[
                 "e.position.x<10",
                 "at(110.5,0.5)==700",
-                "said:find('nothing fills or empties it',1,true)~=nil",
+                "said:find('requester chest',1,true)~=nil",
             ],
         ),
         // (The marks are kept, and read again when a chest or the memory changes.)

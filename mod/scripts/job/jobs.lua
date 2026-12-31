@@ -20,6 +20,7 @@ require("scripts.crew.marks")
 
 local shared = require("scripts.job.jobs_shared")
 local crafts = require("scripts.crew.crafts")
+local sorted = require("scripts.core.sorted")
 local M = shared.facade
 local kinds = shared.kinds
 local state = shared.state
@@ -524,6 +525,10 @@ local function end_job(rec, job, ok, result)
   if not ok and job.freed then result = (type(result) == "table" and result.message or tostring(result)) .. ". " .. job.freed end
   if ok and job.teleported and type(result) == "table" then
     util.by_script(result, "teleported " .. job.teleported .. " tiles when stuck (setting ai-engineer-teleport-when-stuck), not walked all the way")
+  end
+  if job.loose then
+    local said = words.say({code = "took_loose", at = sorted.keys(job.loose)})
+    if type(result) == "table" then result.from_loose_chests = said else result = tostring(result) .. ". " .. said end
   end
   if job.auto then
     if M.on_auto_finished then M.on_auto_finished(rec, job, ok, result) end
