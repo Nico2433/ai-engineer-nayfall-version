@@ -304,7 +304,12 @@ function M.place(rec, entry, info, position, direction)
   if found then return nil, why, {} end
   local ghosts = entry.ref.build_blueprint{surface = e.surface, force = e.force, position = position, direction = dir, raise_built = true}
   local valid = {}
-  for _, g in ipairs(ghosts) do if g.valid then valid[#valid + 1] = g end end
+  for _, g in ipairs(ghosts) do
+    if g.valid then
+      valid[#valid + 1] = g
+      if g.type == "entity-ghost" then util.mark_ghost(g) end
+    end
+  end
   -- (The prediction checked against what the game really made: once it is wrong, pastes of that kind of content look at the whole area.)
   if at then
     local keys = {}
@@ -388,6 +393,7 @@ function M.ghost(rec, name, position, direction)
   local ghost = e.surface.create_entity{name = "entity-ghost", inner_name = name, force = e.force, position = position, direction = dir,
     raise_built = true}
   if not ghost then return nil, {code = "nothing_placed", at = position} end
+  util.mark_ghost(ghost)
   return ghost
 end
 

@@ -113,7 +113,7 @@ function P.init(M, shared)
   -- `text`: a reason, or its sentence. `gun`: {x, y} of another force's gun that a walk for it was refused for.
   function M.block(rec, goal, code, text, gun)
     local brought = type(text) == "table" and text.code == "bring_parts" and {because = text.because} -- (for M.restate_bill)
-    text = words.say(text) -- (a reason or the sentence itself: kept as words, for the goal's status)
+    text = words.say(goal.ghost_ground and (SITELESS[code] or code == "NO_FLUID_SITE") and goal.ground_taken ~= game.tick and words.wrap(text, {code = "player_ghosts"}) or text) -- (a reason or the sentence itself: kept as words, for the goal's status)
     local nest, resource
     if SITELESS[code] and goal.ground_taken ~= game.tick then nest, resource = nest_in_the_way(rec, goal) end
     if nest then

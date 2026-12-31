@@ -515,6 +515,17 @@ function M.robot_built(entity)
   end
 end
 
+-- Whether a part of a goal or of the works is planned at `position` of `surface` and wasn't taken out: a ghost there, the
+-- game's where it was destroyed or one of ours, is that part's.
+function M.on_part(surface, position)
+  local P = storage.parts
+  local tiles = P and P.tiles[surface]
+  for _, x in ipairs(live(tiles and tiles[tile_key(position)])) do
+    if not x[2].removed then return true end
+  end
+  return false
+end
+
 -- A player removed the ghost on the spot of a part that was destroyed: taken out, like the building itself.
 function M.ghost_taken(ghost, player_index)
   local P = storage.parts

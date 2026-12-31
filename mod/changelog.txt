@@ -122,6 +122,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - It no longer builds over the ghosts of your blueprints, and says so when they leave no room.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.
     - A turret of a fight that is put up again where it fell (by robots, or by you) is loaded again and taken back with the others.

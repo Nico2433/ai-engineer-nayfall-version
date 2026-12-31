@@ -114,6 +114,7 @@ return {
     end
     return table.concat(said, "; ") .. (r.more > 0 and ("; and " .. r.more .. " more") or "")
   end,
+  player_ghosts = function(r, to, say) return say(r.because, to) .. "; ghosts of a blueprint take ground there: build them or remove them" end,
   goal_ground = function(r, to, say) return "Goal " .. r.goal .. ": " .. say(r.because, to) .. "." end,
   machines_ground = function(r) return r.name .. " at " .. at(r.at) .. " is where the " .. r.item .. " machines go" end,
   machines_stay = function(r, to, say) return say(r.because, to) .. "; the finished machines stay: clear it, or goal resume with x, y to move them" end,

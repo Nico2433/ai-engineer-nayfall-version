@@ -81,7 +81,9 @@ end
 -- robots. (Whole layouts are laid by their planners, each with its line in check's engines.txt.)
 function M.ghost(surface, spec)
   spec.inner_name, spec.name = spec.name, "entity-ghost"
-  return surface.create_entity(spec)
+  local ghost = surface.create_entity(spec)
+  if ghost then util.mark_ghost(ghost) end
+  return ghost
 end
 
 -- Builds on `ghost` as a player's hand does (its recipe, filters and limits come with it; what lay there goes to the pack):
