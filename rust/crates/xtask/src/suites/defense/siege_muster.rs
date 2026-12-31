@@ -153,7 +153,7 @@ async fn through_trees(server: &Server) -> R<()> {
         local n=s.create_entity{name='biter-spawner',position={100,0},force='enemy'} n.disabled_by_script=true \
         for i=0,719 do local a=math.rad(i/2) s.create_entity{name='tree-01',position={100+50*math.cos(a),50*math.sin(a)}} end \
         local p=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher'}) \
-        local q=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher',rounds_spare=0}) \\
+        local q=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher',rounds_spare=0}) \
         rcon.print(helpers.table_to_json{far=mod('util').distance(p.stand,n.position),blocked=p.blocked,reached=p.reached,dry=q.blocked})").await?;
     let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
     println!("{case}: through trees {v}");
