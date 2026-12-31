@@ -20,6 +20,10 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session
             .server(options(), async |s| met(s, "bare", 60, false).await)
             .await?;
+        // A worm beside the way: no turret goes up within its reach.
+        session
+            .server(options(), async |s| met(s, "worm", 60, true).await)
+            .await?;
     }
     if wanted("siegequiet") {
         session.server(options(), quiet).await?;
@@ -58,11 +62,15 @@ const LOADED: &str = "local n=0 for _,t in ipairs(e.surface.find_entities_filter
 async fn met(server: &Server, name: &str, x: i32, turrets: bool) -> R<()> {
     let case = "defense/siegemet";
     let (mut feed, done, failed) = set_off(server, x).await?;
+    modl(server, "storage.worm=nil rcon.print(1)").await?;
     let bare = if turrets {
         ""
     } else {
         "e.remove_item{name='gun-turret',count=1000}"
     };
+    if name == "worm" {
+        modl(server, &format!("local e={E} storage.worm=e.surface.create_entity{{name='medium-worm-turret',position={{e.position.x+10,e.position.y+20}},force='enemy'}} rcon.print(1)")).await?;
+    }
     let refused = modl(server, &format!("local e={E} local s=e.surface {bare} storage.met={{}} local all={{}} \
         local function add(i) local u=s.create_entity{{name='medium-biter',position={{e.position.x+40+(i%5),e.position.y-4+2*math.floor(i/5)}},force='enemy'}} \
           u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} all[#all+1]=u end \
@@ -77,7 +85,9 @@ async fn met(server: &Server, name: &str, x: i32, turrets: bool) -> R<()> {
     let look = format!(
         "local e={E} local o=storage.met {LOADED} \
         if e and e.valid then o.low=math.min(o.low or 1e9,e.health) if e.health<e.max_health and not o.bitten then o.bitten=n end end \
-        o.most=math.max(o.most or 0,n) rcon.print(helpers.table_to_json{{bitten=o.bitten,most=o.most,low=o.low,dead=not (e and e.valid)}})"
+        o.most=math.max(o.most or 0,n) local w=storage.worm \
+        if w and w.valid then for _,t in ipairs(w.surface.find_entities_filtered{{type='ammo-turret',force='player',position=w.position,radius=w.prototype.attack_parameters.range}}) do o.reached=true end end \
+        rcon.print(helpers.table_to_json{{bitten=o.bitten,most=o.most,low=o.low,reached=o.reached,dead=not (e and e.valid)}})"
     );
     let begin = std::time::Instant::now();
     let mut got = json!(null);
@@ -103,7 +113,13 @@ async fn met(server: &Server, name: &str, x: i32, turrets: bool) -> R<()> {
         &feed.of("job_failed")[failed..]
     );
     check!(case, got["dead"] == false, "{name}: alive: {got}");
-    if turrets {
+    if name == "worm" {
+        check!(
+            case,
+            got["reached"] != true,
+            "{name}: no turret stands within the worm's reach: {got}"
+        );
+    } else if turrets {
         check!(
             case,
             got["most"].as_u64() > Some(0) && got["bitten"].as_u64() != Some(0),

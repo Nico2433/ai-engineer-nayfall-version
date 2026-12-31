@@ -16,6 +16,7 @@ local engineer = require("scripts.crew.engineer")
 local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
 local match = require("scripts.combat.match")
+local calm = require("scripts.knowledge.calm")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -175,20 +176,22 @@ local function movers(e, range)
   end
   return out
 end
--- The units on the move that have it in sight, each by its own notice, and whether it meets them on foot; both looked for
+-- The units on the move that have it in sight, each by its own notice, whether it meets them on foot, and if not whether
+-- turrets may go up where it stands: not within reach of a worm or another's gun (calm's "reload" row asks that). All looked for
 -- every 5 ticks (match.meets measured at 0.4 to 0.7 ms with 25 to 85 units of the owner's mods round it: not every tick).
 local function seen_by(rec, job)
   local s, e, out = job.siege, rec.entity, {}
   if s.seen and game.tick - s.seen.tick < 5 then
     for _, u in ipairs(s.seen.list) do if u.valid then out[#out + 1] = u end end
-    return out, s.seen.met
+    return out, s.seen.met, s.seen.reached
   end
   for _, u in ipairs(movers(e, QUIET_TILES)) do
     if util.distance(u.position, e.position) <= enemies.notice(u.prototype) then out[#out + 1] = u end
   end
   local met = out[1] == nil or match.meets(rec, out, "together") == true
-  s.seen = {tick = game.tick, list = out, met = met}
-  return out, met
+  local reached = not met and not calm.may(e, e.position, "reload").go
+  s.seen = {tick = game.tick, list = out, met = met, reached = reached}
+  return out, met, reached
 end
 -- The one owner of "somebody is coming" on the way to the stand (roamer_alarm isn't asked then: M.siege_answers).
 -- Nobody has it in sight: its gun is silent - a shot from here rouses the nest with the turrets still in the pack, and a long
@@ -196,13 +199,14 @@ end
 -- True when they did, or when that ends the clear (then also its answer).
 local function on_the_way(rec, job)
   local s, e = job.siege, rec.entity
-  local list, met = seen_by(rec, job)
+  local list, met, reached = seen_by(rec, job)
   if not list[1] then
     s.no_ground = nil
     engineer.aim(rec, {hold = true})
     return false
   end
   if met then return false end
+  if reached then s.no_ground = true return false end -- (it walks on, and the alarm may call it off)
   local stand, at = job.stand, job.at
   engineer.halt(rec)
   job.current, job.detour = nil, nil
