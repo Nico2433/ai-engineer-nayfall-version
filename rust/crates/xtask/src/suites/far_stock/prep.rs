@@ -49,7 +49,10 @@ fn scenes() -> Vec<Scene> {
             setup: "fed(-139.5,-24.5,'inserter',60) f.recipes['inserter'].enabled=true",
             act: "T.lack=J.bill_lacks(rec,{['inserter']=10})",
             meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('inserter')<10 then local a,why=J.get_items(rec,{{'inserter',10}},'the bill') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
-            want: &["e.get_item_count('inserter')>=10 or tostring(T.why)", "T.lack==nil or T.lack"],
+            want: &[
+                "e.get_item_count('inserter')>=10 or tostring(T.why)",
+                "T.lack==nil or T.lack",
+            ],
         },
         Scene {
             name: "a bill has a part of its own that lies far off ready made: the take fetches it and crafts",
@@ -57,7 +60,10 @@ fn scenes() -> Vec<Scene> {
             setup: "fed(-139.5,-24.5,'iron-gear-wheel',80) e.insert{name='iron-plate',count=5} f.recipes['transport-belt'].enabled=true",
             act: "T.lack=J.bill_lacks(rec,{['transport-belt']=10})",
             meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('transport-belt')<10 then local a,why=J.get_items(rec,{{'transport-belt',10}},'the bill') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
-            want: &["e.get_item_count('transport-belt')>=10 or tostring(T.why)", "T.lack==nil or T.lack"],
+            want: &[
+                "e.get_item_count('transport-belt')>=10 or tostring(T.why)",
+                "T.lack==nil or T.lack",
+            ],
         },
         Scene {
             name: "one ingredient for several things of a bill, lying far: the bill has it, one walk brings it all and all is made",
@@ -65,14 +71,29 @@ fn scenes() -> Vec<Scene> {
             setup: "fed(-139.5,-24.5,'iron-gear-wheel',80) e.insert{name='iron-plate',count=110} e.insert{name='copper-plate',count=40} for _,n in ipairs({'transport-belt','inserter','assembling-machine-1','electronic-circuit','copper-cable'}) do f.recipes[n].enabled=true end",
             act: "T.list={{'transport-belt',30},{'inserter',5},{'assembling-machine-1',3}} T.lack=J.bill_lacks(rec,{['transport-belt']=30,inserter=5,['assembling-machine-1']=3}) T.walks=0",
             meanwhile: "local short=false for _,x in ipairs(T.list) do short=short or e.get_item_count(x[1])<x[2] end if short and rec.job==nil and e.crafting_queue_size==0 then local had=e.get_item_count('iron-gear-wheel') local a,why=J.get_items(rec,T.list,'the bill') T.why=why and mod('words.init').say(why) if a then if a.describe:find('chests') or a.describe:find('from the base') then T.walks=T.walks+1 end J.start(rec,a.kind,a.args,{what=a.describe}) end end T.done=not short",
-            want: &["T.done or tostring(T.why)", "T.lack==nil or T.lack", "T.walks==1 or T.walks"],
+            want: &[
+                "T.done or tostring(T.why)",
+                "T.lack==nil or T.lack",
+                "T.walks==1 or T.walks",
+            ],
         },
         scene(
             "one ingredient for several things of a bill, too far for all of it together: said to be missing, and nothing is started",
             true,
             "fed(-139.5,-24.5,'iron-gear-wheel',8) e.insert{name='iron-plate',count=110} e.insert{name='copper-plate',count=40} for _,n in ipairs({'transport-belt','inserter','assembling-machine-1','electronic-circuit','copper-cable'}) do f.recipes[n].enabled=true end",
             "T.lack=J.bill_lacks(rec,{['transport-belt']=30,inserter=5,['assembling-machine-1']=3}) local queued=e.crafting_queue_size local a,why=J.get_items(rec,{{'transport-belt',30},{'inserter',5},{'assembling-machine-1',3}},'the bill') T.started=a and a.describe or e.crafting_queue_size>queued T.why=why and mod('words.init').say(why)",
-            &["T.lack~=nil or 'nil'", "not T.started or tostring(T.started)", "T.why~=nil or 'no reason'"],
+            &[
+                "T.lack~=nil or 'nil'",
+                "not T.started or tostring(T.started)",
+                "T.why~=nil or 'no reason'",
+            ],
+        ),
+        scene(
+            "a pasted plan of two kinds sharing a part that lies far, too little of it for both: the plates the take will lack are counted before it starts",
+            true,
+            "fed(-139.5,-24.5,'iron-gear-wheel',9) e.insert{name='iron-plate',count=11} e.insert{name='copper-plate',count=100} for _,n in ipairs({'transport-belt','inserter','electronic-circuit','copper-cable','iron-gear-wheel'}) do f.recipes[n].enabled=true end for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end for i=0,4 do s.create_entity{name='entity-ghost',inner_name='inserter',position={11.5+i,10.5},force=f} end for i=0,9 do s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,14.5},force=f} end",
+            "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=12,radius=12}) T.said=serpent.line(ok and r or {no=r})",
+            &["T.said:find('more iron%-plate') and true or T.said"],
         ),
         scene(
             "better rounds: no walk for fewer than a turret is handed",

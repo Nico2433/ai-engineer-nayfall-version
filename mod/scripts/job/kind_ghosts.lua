@@ -210,8 +210,8 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
   end
   local function had()
     local stock = jobs_ghost_rules.makings(rec, by, need)
-    return function(name, used)
-      if not parts[name] then return stock(name, used) end
+    return function(name, used, whole)
+      if not parts[name] then return stock(name, used, whole) end
       if not used then return 0 end
     end
   end
