@@ -3,6 +3,7 @@
 -- After equipping, what it still lacks is fetched and made the way `craft` does it, and equipped once more (`M.more`). That is waited for
 -- on an order to arm; with another job waiting behind the arming, only the rounds of a gun that hits what is next to it are. Such a wait
 -- ends with enemies near, after BOUND at the latest, and as any job: a flight goes over it, a new order replaces it. A rescue arms with what it holds.
+local gear = require("scripts.crew.gear_swap")
 local util = require("scripts.core.util")
 local job_chain = require("scripts.core.job_chain")
 local handcraft = require("scripts.core.handcraft")
@@ -100,7 +101,11 @@ function M.more(rec, step, report, to_make)
           local list = {{name, e.get_item_count(name) + n}}
           -- (By the gear's row, not a craft's: what a chest keeps for what it feeds or an order put away stays. Held: nothing
           -- is reserved yet.)
-          local plan, _, _, told = jobs.plan_gather(rec, list, true, "gear", true)
+          -- (For itself: what it wears is used first, fetched around and crafted with.)
+          local function fetch(hold)
+            return gear.lending(rec, name, n, true, function() return jobs.plan_gather(rec, list, true, "gear", hold) end)
+          end
+          local plan, _, _, told = fetch(true)
           if plan then
             local crafted = {}
             for _, s in ipairs(plan) do
@@ -110,7 +115,10 @@ function M.more(rec, step, report, to_make)
             if made > 0 and queued + planned + made > LONG and queued + planned > 0 then
               long = long or after(name, queued + planned + made)
             else
-              for _, s in ipairs(jobs.plan_gather(rec, list, true, "gear") or {}) do steps[#steps + 1] = s end
+              for _, s in ipairs(fetch() or {}) do
+                if s.action == "craft" then s.worn = true end
+                steps[#steps + 1] = s
+              end
               planned = planned + made
               return name
             end

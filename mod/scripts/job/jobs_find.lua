@@ -6,6 +6,7 @@ local geometry = require("scripts.core.geometry")
 local smelter = require("scripts.core.smelter")
 local handcraft = require("scripts.core.handcraft")
 local sources = require("scripts.knowledge.sources")
+local remnants = require("scripts.knowledge.remnants")
 
 local P = {}
 
@@ -52,8 +53,12 @@ function M.resolve(name)
   if prototypes.item[name] then
     local names = sources_of(name)
     if #names > 0 then return {table.unpack(names)}, name end
+    local left = remnants.giving(name)
+    if #left > 0 then return left, name end
   end
   if prototypes.entity[name] then return {name}, nil end
+  local left = type(name) == "string" and remnants.named(name) or {}
+  if #left > 0 then return left, nil end
   util.fail("Nothing called '" .. tostring(name) .. "' can be mined by hand. Use the item you want or an entity name " ..
     "from observe's resources or nature. Enemies (nests, worms, biters) are not found with find: clear at a ping or at x, y goes for them, defense status lists the nests seen." .. util.did_you_mean(name))
 end

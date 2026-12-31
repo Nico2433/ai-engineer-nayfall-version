@@ -152,7 +152,7 @@ function M.arm_up(rec, args)
   -- (Nothing to fetch but something to give back - what the loadout replaced, weaker magazines left from before - and a chest to give
   -- it to: still a job, the equip step puts it back.)
   local spare = false
-  if #wants == 0 and #swap == 0 and free and (M.kit.kit_chest(rec) or jobs.allowed_chests(rec, nil, nil, true)[1]) then
+  if #wants == 0 and #swap == 0 and free and M.kit.chests_near(rec)[1] then
     -- (Ammo only: guns, armor and equipment held may be what a vehicle or the next step of this very arm is about to use.)
     for _, st in ipairs(M.kit.surplus(rec, wants.feeds, wants.holds)) do
       if prototypes.item[st.item].type == "ammo" then spare = true break end
@@ -200,7 +200,7 @@ function M.arm_up(rec, args)
     local looked = {}
     local spots = marks.current(rec.id)
     if #spots == 0 then for _, p in ipairs(marks.recalled(rec)) do spots[#spots + 1] = p end end
-    local chests = jobs.allowed_chests(rec, nil, nil, true)
+    local chests = M.kit.chests_near(rec)
     if #chests > 0 then looked[1] = #chests .. " of your chests: nothing the loadout needs in them"
     else
       for _, p in ipairs(spots) do looked[#looked + 1] = "(" .. util.pos(p).x .. ", " .. util.pos(p).y .. "): no chest of yours within 8 tiles" end

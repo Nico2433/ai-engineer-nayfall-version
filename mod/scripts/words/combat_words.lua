@@ -1,5 +1,206 @@
 -- The sentences of combat/'s and knowledge/threat's reasons (words/init.lua).
+local pos_text = require("scripts.words.pos_text")
+
 return {
+  -- The clear's estimates (combat/clear_estimate).
+  -- `turrets`: {item, reach} each.
+  electric_unpowered = function(r)
+    local out = {}
+    for _, t in ipairs(r.turrets) do out[#out + 1] = t.item .. " (reach " .. t.reach .. ")" end
+    return "; " .. table.concat(out, ", ") .. " would out-reach it, but electric turrets need a power supply on the spot and I carry none that far (a pole line or portable power to the nest first)"
+  end,
+  -- `parts`: {item, more, need, have} each.
+  clear_short = function(r)
+    local out = {}
+    for _, p in ipairs(r.parts) do out[#out + 1] = p.more .. " " .. p.item .. " (" .. p.need .. " wanted, " .. p.have .. " held or makeable from the pack)" end
+    return "short " .. table.concat(out, ", ")
+  end,
+  turret_none = function() return "no gun turret can be made yet" end,
+  turret_no_ammo = function(r) return "no ammo for " .. r.turret .. " can be made yet" end,
+  turret_farther_ammo = function(r) return r.ammo .. " reaches " .. r.reach .. ", " .. r.far .. " " .. r.far_reach .. " (past the " .. r.worms .. " of the worms)" end,
+  turrets_kept_out = function(r)
+    return "this map's mods don't let me build within " .. r.tiles .. " tiles of a nest, and " .. r.turret .. " reaches " .. r.reach .. ": no assault with turrets"
+  end,
+  turret_min_range = function(r) return r.turret .. " can't hit closer than " .. r.tiles .. " tiles: no good against a nest it has to creep up on" end,
+  turret_resisted = function(r) return r.by .. " resists " .. r.ammo .. ": better ammo is needed" end,
+  turret_outranged = function(r, to, say)
+    return "the " .. r.worm .. " out-ranges " .. r.turret .. " (" .. r.worm_reach .. " against " .. r.reach ..
+      " tiles) and no side lets me place turrets without standing in its reach for too long (about " .. r.cost ..
+      " damage): artillery, a tank or a spidertron, or much better armor" .. (r.electric and say(r.electric, to) or "")
+  end,
+  turret_too_many = function(r)
+    return "too strong for " .. r.turret .. " with " .. r.ammo .. " (it would take " .. r.n .. " at once, over " .. r.most .. "): better ammo, or artillery"
+  end,
+  way_turrets = function(r) return r.turret .. " turrets" end,
+  way_siege = function(r) return "the " .. r.gun .. " in a siege" end,
+  -- `way`: what would do it; `said`: what it is short of; `dry`: its gun has no rounds at all.
+  with_way = function(r, to, say)
+    return "with " .. say(r.way, to) .. (r.dry and " I could, but I have no rounds for it: " or " I can, ") .. say(r.said, to)
+  end,
+  reasons_joined = function(r, to, say)
+    local out = {}
+    for _, why in ipairs(r.list) do out[#out + 1] = say(why, to) end
+    return table.concat(out, "; ")
+  end,
+  on_foot = function(r, to, say) return "on foot: " .. say(r.because, to) end,
+  foot_no_gun = function() return "on foot: no loaded gun" end,
+  foot_atomic_ammo = function(r) return "on foot: " .. r.ammo .. " blasts " .. r.blast .. " tiles: the atomic rocket's own plan fires it, not a fight on foot" end,
+  foot_blast_near = function(r)
+    return "on foot: " .. r.ammo .. "'s blast (" .. r.blast .. " tiles and " .. r.margin .. " of margin) reaches the spot " .. r.gun ..
+      " shoots from (" .. r.from .. " tiles from the target)"
+  end,
+  -- `counted`: of `of` targets, where the count stopped.
+  foot_numbers = function(r)
+    local text = string.format("about %d damage over %.0f s (%d worm reaches over the spot, units %.0f a second) against %d health, %d shield and %d healing",
+      r.damage, r.seconds, r.covered, r.units, r.health, r.shield, r.healing)
+    if r.counted then text = text .. string.format(" (counted only %d of %d targets: already over)", r.counted, r.of) end
+    return text
+  end,
+  foot_overrun = function(r) return "on foot: the nests spawn faster than " .. r.gun .. " kills" end,
+  foot_too_much = function(r, to, say)
+    return "on foot: " .. say(r.numbers, to) .. (r.asked and ": more than it can take. " or " (not asked for on foot, so under 60% of what it can take): ") ..
+      string.format("what would make it possible: %d more health, shield or healing (better armor or shields), or a gun that reaches past the worms (mine reaches %d tiles)",
+        r.more, r.reach)
+  end,
+  foot_few_rounds = function(r) return "on foot: not enough " .. r.ammo end,
+  roamers_near_way = function(r, to, say)
+    return "on foot, " .. r.units .. " roam near the way (about " .. serpent.line(r.at) .. "): " .. say(r.because, to)
+  end,
+  siege_no_gun = function() return "siege: no loaded gun" end,
+  siege_outranged = function(r)
+    return "siege: " .. r.gun .. " reaches " .. r.reach .. " tiles, the position out of every reach is " .. r.depth .. " from the nest (the longest reach there is " ..
+      r.longest .. ")" .. (r.kept_out and ("; this map's mods don't let me build within " .. r.kept_out .. " tiles of a nest") or "")
+  end,
+  siege_cant_hurt = function(r) return "siege: " .. r.gun .. " can't hurt a " .. r.what end,
+  siege_waves = function(r) return "siege: the waves would take " .. r.n .. " " .. r.turret .. " (over " .. r.most .. ")" end,
+  siege_no_turret = function() return "siege: no turret to hold the waves can be made yet" end,
+  siege_no_ground = function(r) return "siege: no turret can stand on the ground at " .. r.depth .. " tiles from the nest, whichever side" end,
+  siege_with_short = function(r, to, say) return "siege with " .. r.gun .. ": " .. say(r.because, to) end,
+  may_end_short = function(r)
+    return "I have " .. r.have .. " rounds for about " .. r.shots .. " shots, and biters in the way may take half: I may end short of the last nest"
+  end,
+  siege_left = function(r)
+    local function some(n, what) return n .. " " .. what .. (n == 1 and "" or "s") end
+    return some(r.nests, "nest") .. " and " .. some(r.worms, "worm") .. " left at " .. serpent.line(r.at)
+  end,
+  siege_ran_short = function(r)
+    return "I ran out of " .. r.ammo .. ": " .. r.left .. ", about " .. r.shots .. " shots, so I need " .. r.more .. " more " .. r.ammo
+  end,
+  -- `what`: the thing of mine or a friend's; none: a player or an engineer.
+  atomic_own_inside = function(r)
+    return "atomic rocket: my " .. (r.what or "character (a player or another engineer)") .. " at " .. serpent.line(r.at) ..
+      " is inside the blast (" .. r.radius .. " tiles) and its margin"
+  end,
+  atomic_in_vehicle = function() return "atomic rocket: not from a vehicle" end,
+  atomic_none_held = function() return "atomic rocket: none held, or no launcher for it" end,
+  atomic_no_point = function() return "atomic rocket: no point where it kills at least two nests or worms" end,
+  atomic_flight_unread = function(r) return "atomic rocket: how " .. r.ammo .. " flies can't be read" end,
+  atomic_too_slow = function(r)
+    return string.format("atomic rocket: from %d tiles (the launcher's reach) it lands in %.1f s and I run %.1f tiles in that time; the blast reaches %d tiles (+%d margin, x%.1f safety): " ..
+      "short by %.1f tiles, I would need to run %.2f tiles a second instead of %.2f (exoskeletons, or a vehicle)", r.from, r.seconds, r.run, r.blast, r.margin, r.safety,
+      r.short, r.wanted, r.speed)
+  end,
+  atomic_no_way = function() return "atomic rocket: no free way to run from the impact" end,
+  atomic_outrun = function(r)
+    return "atomic rocket: " .. r.unit .. "s outside the blast are faster than me (" .. string.format("%.2f", r.theirs) .. " against " .. string.format("%.2f", r.mine) .. " tiles a second)"
+  end,
+  atomic_before = function(r, to, say) return "atomic rocket: " .. say(r.because, to) end,
+  vehicle_named = function(r, to, say)
+    return "with the " .. r.vehicle .. ": " .. say(r.because, to) .. ". Your owner named the " .. r.vehicle ..
+      ": tell them this is why it cannot, and do not use another vehicle or way unasked"
+  end,
+  no_artillery_in_range = function() return "no loaded artillery in range" end,
+  assault_summary = function(r)
+    return r.n .. " " .. r.turret .. ", about " .. r.seconds .. " s" ..
+      (r.dash and (", standing in a worm's reach for a dash worth about " .. r.dash .. " damage") or ", no reach crossed")
+  end,
+  assault_not_possible = function(r, to, say) return "not possible (" .. say(r.because, to) .. ")" end,
+  -- `support`: {n, item} or nil.
+  siege_summary = function(r)
+    return r.gun .. " (" .. r.reach .. " tiles) from " .. r.depth .. " tiles, about " .. r.seconds .. " s and " .. r.shots .. " shots, " .. r.n .. " " .. r.turret ..
+      " for the waves" .. (r.support and (" and " .. r.support.n .. " " .. r.support.item .. " in support") or "") .. ", nothing inside any reach"
+  end,
+  assault_cant = function() return "the assault can't be done" end,
+  assault_way_unsafe = function() return "the way to the assault's spot is not safe" end,
+  assault_dashes = function() return "the assault stands in a worm's reach, the siege never does" end,
+  assault_crowd = function(r) return "the assault needs " .. r.n .. " turrets at once" end,
+  assault_quicker = function() return "the assault crosses no reach and needs few turrets: it's quicker" end,
+  on_vehicle_way = function(r) return "the " .. r.name .. " at " .. serpent.line(r.at) .. " is on a vehicle's straight way: clear it first" end,
+  -- What a vehicle holds (`held`: clear_vehicle.held_report's list, or nil where it has no gun) and why some of it can't go in.
+  veh_held = function(r, to, say)
+    if not r.held then return "nothing" end
+    local parts = {}
+    for _, h in ipairs(r.held) do parts[#parts + 1] = h.name .. " x" .. h.n .. (h.why and (" (not usable: " .. say(h.why, to) .. ")") or "") end
+    return #parts > 0 and table.concat(parts, ", ") or "no ammo for its guns"
+  end,
+  blast_on_yours = function(r) return "its blast (" .. r.blast .. " tiles) reaches your " .. r.name end,
+  blast_wider = function(r) return "its blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
+  ammo_blast_wider = function(r) return r.ammo .. "'s blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
+  resisted_by = function(r) return r.by .. " resists it" end,
+  resists_ammo = function(r) return r.by .. " resists " .. r.ammo end,
+  veh_no_weapons = function(r) return "the " .. r.vehicle .. " has no weapons" end,
+  veh_would_die = function(r)
+    local worms = r.worm and (r.worm:gsub("%-turret$", "") .. "s") or "worms"
+    return string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it",
+      r.units, r.worms, worms, r.vehicle, r.loss, r.health)
+  end,
+  veh_few_rounds = function(r, to, say) return "not enough " .. r.ammo .. " for the " .. r.vehicle .. " (" .. say({code = "veh_held", held = r.held}, to) .. ")" end,
+  veh_no_ammo = function(r) return "the " .. r.vehicle .. " has no ammo" end,
+  veh_no_usable_ammo = function(r, to, say) return "the " .. r.vehicle .. " has no ammo it can use: " .. say({code = "veh_held", held = r.held}, to) end,
+  rockets_on_yours = function(r) return "its rockets would reach your " .. r.name end,
+  -- `dropped`: {vehicle, why} each.
+  fleet_none = function(r, to, say)
+    local why = {}
+    for _, d in ipairs(r.dropped) do why[#why + 1] = d.vehicle .. ": " .. say(d.why, to) end
+    return #why > 0 and table.concat(why, "; ") or "there is no spidertron of yours to send"
+  end,
+  fleet_uncovered = function(r) return string.format("the ammo in their slots covers about %d%% of what it takes", r.percent) end,
+  veh_no_fuel = function(r) return "the " .. r.vehicle .. " has no fuel" end,
+  veh_fuel_short = function(r)
+    return string.format("the %s has fuel for about %d s (burner, trunk and my pack), and getting there and fighting takes about %d s", r.vehicle, r.seconds, r.takes)
+  end,
+  -- `busy`, `items`: lines of combat/vehicle's and of the kit's.
+  veh_none_free = function(r) return #r.busy > 0 and table.concat(r.busy, "; ", 1, math.min(#r.busy, 3)) or "no car, tank or spidertron of yours is near" end,
+  veh_but_items = function(r, to, say) return (r.because and say(r.because, to) or "") .. "; but " .. table.concat(r.items, "; ") end,
+  veh_chosen = function(r)
+    local each = {}
+    for _, o in ipairs(r.others) do each[#each + 1] = o.vehicle .. " " .. string.format("%.1f s, %.1f%% of its health lost", o.seconds, o.loss * 100) end
+    return r.vehicle .. " chosen (" .. table.concat(each, "; ") .. ")"
+  end,
+  gather_unseen = function() return "I couldn't look through the base for what it takes" end,
+  -- `items`: {item, n} that nothing gives; `because`: what the plan of the gathering said of it.
+  gather_short = function(r, to, say)
+    local none = {}
+    for _, x in ipairs(r.items) do none[#none + 1] = x.n .. " " .. x.item end
+    none = table.concat(none, ", ")
+    return "I can't make it either: " .. (r.because and ("I'm short of " .. none .. ". " .. say(r.because, to)) or "no source I may use has " .. none)
+  end,
+  survivor_fled = function(r, to, say) return "a survivor ran to the nest at " .. serpent.line(r.at) .. " that I can't take on: " .. say(r.because, to) end,
+  artillery_left = function(r, to, say) return "the artillery left " .. r.n .. " standing: " .. say(r.because, to) end,
+  hurt_retreat = function(r)
+    local said = "I was getting badly hurt"
+    if r.at then said = said .. ": " .. r.nests .. " nests and " .. r.worms .. " worms left at " .. pos_text.short(r.at) end
+    if r.ammo then said = said .. "; I had " .. r.rounds .. " rounds of " .. r.ammo .. (r.shots and (" for about " .. r.shots .. " shots") or "") end
+    return said .. ". It takes better armor or shields, artillery or a tank"
+  end,
+  out_of_fuel = function() return "out of fuel" end,
+  stuck_on_way_back = function() return "stuck on the way back" end,
+  wrecked_left = function(r) return "wrecked (" .. r.health .. " health left)" end,
+  veh_ran_dry = function(r) return "the " .. r.vehicle .. " ran out of fuel and I got out" end,
+  clear_stalled = function(r)
+    return "nothing has fallen in " .. r.minutes .. " minutes (" .. r.left .. " of " .. r.all .. " nests and worms stand; I was at '" .. tostring(r.stage) .. "'): giving up here"
+  end,
+  same_gear = function(r, to, say) return say(r.because, to) .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end,
+  ran_out = function(r) return "I ran out of " .. r.ammo end,
+  siege_no_shot = function(r, to, say)
+    return "no shot from the siege's position: " .. r.gun .. " reaches " .. r.reach .. " tiles and I couldn't get that near what is left of the nest: " .. say(r.because, to)
+  end,
+  atomic_unfired = function(r)
+    return string.format("the atomic rocket wasn't fired: %.0f tiles from the impact (the launcher's reach %.0f), gun %s in hand (slot %s, wanted %s), %s in its slot, nearest hostile %s",
+      r.off, r.reach, r.gun or "none", tostring(r.selected), tostring(r.wanted), r.slot and (r.slot.name .. " x" .. r.slot.count) or "nothing",
+      r.nearest and string.format("%.0f tiles", r.nearest) or "none")
+  end,
+  atomic_chosen = function(r, to, say) return "no other way beat this group: " .. (r.because and say(r.because, to) or "") end,
   -- `name`: the thing inside the blast; `mine`, else `force`: whose it is.
   would_hit = function(r) return "it would reach " .. (r.mine and ("my " .. r.name) or (r.name .. (r.force and (" of force " .. r.force) or ""))) end,
   would_hit_me = function() return "it would reach me" end,
@@ -52,6 +253,11 @@ return {
   end,
   artillery_not_placed = function(r, to, say) return "the artillery couldn't be placed, so nothing was fortified: " .. say(r.because, to) end,
   artillery_unfortified = function(r, to, say) return "the artillery stands at " .. serpent.line({x = r.at.x, y = r.at.y}) .. ", but no turrets or walls round it: " .. say(r.because, to) end,
+  -- Why a support turret that is had stays behind a siege (`item`: the turret).
+  support_no_ground = function(r) return "the " .. r.item .. " is left out: I found no ground it could shoot the nest from in safety" end,
+  support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
+  support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than it saves" end,
+  support_trip_unquiet = function(r) return "the " .. r.item .. " is left out: with enemies about me or on the way, I don't go for it" end,
   grid_roboport_idle = function() return "a roboport with no construction robots to charge stays out" end,
   grid_left_out = function() return "the grid's plan left it out" end,
   -- `more`: what of them lies where it isn't fetched from, or "".

@@ -21,6 +21,18 @@ return {
     return "The vehicle destroyed buildings of yours on the way: " .. table.concat(said, ", ") ..
       (#r.things > NAMED and (" and " .. (#r.things - NAMED) .. " more") or "")
   end,
+  -- Remnants a character can mine (knowledge/remnants): `left_by`, what leaves them when destroyed; `minutes`, how long they last.
+  remnants_none = function(r)
+    return "none left to mine: they are what " .. (r.left_by[1] and ("a destroyed " .. table.concat(r.left_by, " or ")) or "something destroyed") ..
+      " leaves, gone after " .. r.minutes .. " minutes"
+  end,
+  remnants_over = function(r)
+    return "that was all of them: they are what " .. (r.left_by[1] and ("a destroyed " .. table.concat(r.left_by, " or ")) or "something destroyed") ..
+      " leaves, gone after " .. r.minutes .. " minutes"
+  end,
+  remnants_left = function(r)
+    return r.n .. (r.n == 1 and " more lies" or " more lie") .. " where I don't go (by enemy nests, or out of reach): left there"
+  end,
   -- `plant`, `secs`: mining, with only plants near home that are still growing.
   growing = function(r)
     return r.plant .. " near home still growing, ready in " .. r.secs .. " s; call remind_me(seconds=" ..
