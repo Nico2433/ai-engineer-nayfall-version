@@ -5336,6 +5336,7 @@
     "move_off_line": "function",
     "move_stack": "function",
     "natural_name": "function",
+    "off_bodies": "function",
     "owned_selected": "function",
     "owner_since": "function",
     "owners_hear": "function",
