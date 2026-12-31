@@ -97,6 +97,23 @@ const SHORE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {},
     "#;
 
 pub(super) async fn cases(server: &Server) -> R<()> {
+    // A plan's boiler is lit with what the fuel round would burn: the coal it is short of, not the silo's rocket fuel.
+    case(
+        server,
+        "first_fuel",
+        &[
+            SHORE,
+            r#"e.remove_item{name = "coal", count = 45} e.insert{name = "rocket-fuel", count = 50}
+        local P = mod('autopilot_place') local stage, asked = P.stage, nil
+        P.stage = function(_, _, args) asked = args.extra and args.extra[1] and args.extra[1][1] return "done", {out = {code = "probe"}} end
+        local ok, err = pcall(plant)
+        P.stage = stage rec.auto = was e.clear_items_inside()
+        assert(ok, err)
+        assert(asked == "coal", "the boiler is to be lit with " .. tostring(asked) .. " " .. serpent.line(last))"#,
+        ]
+        .concat(),
+    )
+    .await?;
     let science = |name: &'static str, body: &'static str| {
         let code = [
             SCIENCE,
