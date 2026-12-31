@@ -452,7 +452,8 @@ end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: what get_items' take would bring, asked of the
 -- same row (`build`; `by`: the player whose order it is). `need`: how many are asked for, as what is worth the walk goes by it; nil: all
--- there is to bring (a given chest too far off for so few isn't had). `material`: it is for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
+-- there is to bring (a given chest too far off for so few isn't had). `material`: it is
+-- for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
 -- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
   local asked = supply.have(rec, "build", {by = by, own_part = true})
