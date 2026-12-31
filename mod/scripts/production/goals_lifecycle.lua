@@ -356,21 +356,6 @@ function P.init(M, shared)
     end
   end
 
-  -- A column an earlier build stopped for something on a lost part's spot goes on with its other parts (on_configuration_changed).
-  function M.unstop_columns()
-    for _, id in ipairs(sorted.keys(storage.engineers)) do
-      for _, goal in ipairs(ledger.book(id).list) do
-        if goal.was_complete then
-          if goal.status == "BLOCKED" then
-            goal.status, goal.reason, goal.blockers, goal.wake, goal.ground_taken, goal.parts_checked = "COMPLETE", nil, nil, nil, nil, nil
-            M.touch(goal, id)
-          elseif goal.paused_from == "BLOCKED" then goal.paused_from = "COMPLETE" end
-          goal.was_complete = nil
-        end
-      end
-    end
-  end
-
   -- The owner said stop: their goals pause too (the goal tool resumes them). Keep-busy's own are paused as its switch,
   -- which stop turns off, pauses them.
   function M.pause_all(rec)

@@ -40,6 +40,21 @@ function P.init(M)
   end
 
 
+  -- A column an earlier build stopped for something on a lost part's spot goes on with its other parts (on_configuration_changed).
+  function M.unstop_columns()
+    for _, id in ipairs(sorted.keys(storage.engineers)) do
+      for _, goal in ipairs(ledger.book(id).list) do
+        if goal.was_complete then
+          if goal.status == "BLOCKED" then
+            goal.status, goal.reason, goal.blockers, goal.wake, goal.ground_taken, goal.parts_checked = "COMPLETE", nil, nil, nil, nil, nil
+            M.touch(goal, id)
+          elseif goal.paused_from == "BLOCKED" then goal.paused_from = "COMPLETE" end
+          goal.was_complete = nil
+        end
+      end
+    end
+  end
+
   -- What goal `g` can be counted on for, a minute: its rate; of a column that lost a machine, what those that stand give (the recipe
   -- with the fewest of its own standing limits it).
   function M.counts_for(rec, g)
