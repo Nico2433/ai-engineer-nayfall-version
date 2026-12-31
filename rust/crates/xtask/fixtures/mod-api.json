@@ -1441,6 +1441,7 @@
     "NO_PROGRESS": "number",
     "POINT_RADIUS": "number",
     "SCAN": "number",
+    "SIEGE_STALL": "number",
     "SIGHT": "number",
     "SUPPORT_MOST": "number",
     "alive": "function",
@@ -1458,6 +1459,7 @@
     "positions": "function",
     "reach_of": "function",
     "shield_of": "function",
+    "stalled": "function",
     "targets": "function",
     "worm_range": "function"
   },
