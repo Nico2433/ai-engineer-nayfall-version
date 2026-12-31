@@ -4618,6 +4618,7 @@
     "boiler_by": "function",
     "coal_on_belts": "function",
     "engines_standing": "function",
+    "free": "function",
     "grown": "function",
     "growth_area": "function",
     "growth_dir": "function",
