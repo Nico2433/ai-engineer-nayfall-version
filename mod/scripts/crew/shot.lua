@@ -81,6 +81,15 @@ function M.clear_to_fire(rec, ammo_name, position, by)
   end
   return true
 end
+local BLAST_WAIT = 5 * 60 -- refused this long for something of ours: given up (a clear called off, a spidertron sent home)
+-- Whether that wait is over: `on` (a job, one of a fleet) keeps since when (`blocked_since`); `refused`: whether it is refused now.
+function M.waited(on, refused)
+  if not refused then on.blocked_since = nil return false end
+  on.blocked_since = on.blocked_since or game.tick
+  if game.tick - on.blocked_since <= BLAST_WAIT then return false end
+  on.blocked_since = nil
+  return true
+end
 -- The same rule for a vehicle that aims by itself (`by.body`, `by.range`): every enemy in its reach is a possible target. `by.self`: one
 -- so near that the blast reaches the vehicle counts too. `by.but`: a type that isn't counted as ours (the fleet's own spidertrons).
 function M.aim_may_fire(rec, ammo_name, by)
@@ -218,7 +227,9 @@ function M.engage(rec, without)
   end
   if #guns == 0 then return nil end
   local held = rec.engage
-  local target, best = threat.priority(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES), e.position, threat.worn(e), held)
+  local round = 0 -- (the slowest of them, a second at most: what comes meanwhile can't be answered)
+  for _, s in ipairs(guns) do round = math.min(math.max(round, 1 / s.stats.rate), 1) end
+  local target, best = threat.priority(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES), e.position, threat.worn(e), held, nil, round)
   if not best then return nil end
   local hp = target.health
   local d = util.distance(e.position, target.position)

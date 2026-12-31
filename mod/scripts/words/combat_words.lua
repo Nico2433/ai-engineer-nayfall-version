@@ -132,6 +132,7 @@ return {
     for _, h in ipairs(r.held) do parts[#parts + 1] = h.name .. " x" .. h.n .. (h.why and (" (not usable: " .. say(h.why, to) .. ")") or "") end
     return #parts > 0 and table.concat(parts, ", ") or "no ammo for its guns"
   end,
+  blast_held = function(r) return (r.name and ("your " .. r.name .. " at " .. r.at) or "something of ours") .. " is within " .. r.ammo .. "'s blast: not fired" end,
   blast_on_yours = function(r) return "its blast (" .. r.blast .. " tiles) reaches your " .. r.name end,
   blast_wider = function(r) return "its blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
   ammo_blast_wider = function(r) return r.ammo .. "'s blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,

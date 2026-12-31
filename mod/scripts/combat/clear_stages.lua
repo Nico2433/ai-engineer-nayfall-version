@@ -3,6 +3,7 @@
 local util = require("scripts.core.util")
 local geometry = require("scripts.core.geometry")
 local words = require("scripts.words.init")
+local shots = require("scripts.crew.shot")
 local enemies = require("scripts.core.enemies")
 local how_near = require("scripts.knowledge.calm")
 local arms = require("scripts.knowledge.arms")
@@ -27,7 +28,6 @@ local choose = clear_estimate.choose
 local board_load = clear_estimate.board_load
 local CALM = clear_scan.CALM
 local GROUP_TICKS = clear_scan.GROUP_TICKS
-local BLAST_WAIT = 5 * 60 -- held fire this long with something of ours in the blast: called off
 local NO_PROGRESS = clear_scan.NO_PROGRESS
 local alive = clear_scan.alive
 local positions = clear_scan.positions
@@ -560,13 +560,11 @@ function stages.fight(rec, job)
   motion.step(rec, job.move)
   local area = gun == plan.gun and (plan.blast or 0) > 0 and plan.ammo or nil
   if area and shot and game.tick % 5 == 0 then
-    if not engineer.shoot_guard or engineer.shoot_guard(rec, area, shot.position) then job.blocked_since = nil
-    else
-      job.blocked_since = job.blocked_since or game.tick
-      if game.tick - job.blocked_since > BLAST_WAIT then
-        cease(rec)
-        return finish(rec, job, "something of ours is within " .. area .. "'s blast: not fired")
-      end
+    local ok, hit = true, nil
+    if engineer.shoot_guard then ok, hit = engineer.shoot_guard(rec, area, shot.position) end
+    if shots.waited(job, not ok) then
+      cease(rec)
+      return finish(rec, job, words.say({code = "blast_held", ammo = area, name = hit and hit.name, at = hit and serpent.line(util.pos(hit.position))}))
     end
   end
   shoot(rec, shot, e.position, range, area)
