@@ -133,7 +133,7 @@ local EDGE_TICKS = 30 -- the edge of the worms' reach is looked for this often
 -- While who it follows attacks nests or worms (knowledge/struck) it goes no nearer than where none reaches: behind them when
 -- that spot is out of reach, else as far as that on the way there. Whether it is held back there now.
 local function held_back(rec, job, at)
-  if not struck.by(job.with, 600) then job.edge = nil return false end
+  if not struck.helping(rec) then job.edge = nil return false end
   local e, edge = rec.entity, job.edge
   if not edge or game.tick - edge.tick >= EDGE_TICKS or util.distance(edge.at, at) > FOLLOW_MOVED then
     local spot = behind(e.surface, e.name, at, e.position)

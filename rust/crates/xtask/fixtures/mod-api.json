@@ -5258,6 +5258,7 @@
   },
   "struck": {
     "by": "function",
+    "helping": "function",
     "note": "function"
   },
   "supply": {

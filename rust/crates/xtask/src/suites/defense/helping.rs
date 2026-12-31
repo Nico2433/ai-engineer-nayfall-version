@@ -208,7 +208,7 @@ async fn helping(server: &Server) -> R<()> {
         "biters with the other gun: {before} then {with_biters}"
     );
     // They hit the nest and run back 40 tiles with biters at their heels, their hits still fresh: it comes away with them and shoots
-    // the biters with the other gun.
+    // the biters with the other gun. (The nest it may still shoot on the way: biters on them are no reason to leave it.)
     modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity local s=e.surface \
       for _,u in pairs(s.find_entities_filtered{type={'unit','turret','unit-spawner'},force='enemy'}) do u.destroy() end \
       local function enemy(n,x,y) local u=s.create_entity{name=n,position={x,y},force='enemy'} u.disabled_by_script=true return u end \
@@ -329,10 +329,74 @@ async fn evadethrough(server: &Server) -> R<()> {
     Ok(())
 }
 
+async fn job_of_first(server: &Server) -> R<String> {
+    let got = modl(
+        server,
+        "local j=storage.engineers[0].job rcon.print(j and j.kind or 'none')",
+    )
+    .await?;
+    Ok(got.trim().to_string())
+}
+
+/// `HELP`'s two, the followed one at (6,0) unless `they` says else, `more` done after.
+async fn helped(server: &Server, name: &str, more: &str) -> R<Feed> {
+    let mut feed = Feed::new(server.game(name));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.game
+        .test_engineer(1, 1, Some("Second"), Some((6.0, 0.0)))
+        .await?;
+    feed.poll().await?;
+    modl(server, HELP).await?;
+    modl(server, more).await?;
+    Ok(feed)
+}
+
+/// While it helps, only what can bite IT sends it off or holds its escape: a biter at the followed one's side does neither.
+async fn helpevade(server: &Server) -> R<()> {
+    // Legs that outrun a big biter, so it would keep its distance from one; they stand past where it may go (the worm), the biter
+    // at their side and in its gun's reach, too far to bite it.
+    let _feed = helped(server, "defense-helpevade", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface e.get_inventory(defines.inventory.character_armor).clear() \
+      e.insert{name='power-armor-mk2'} local g=e.get_inventory(defines.inventory.character_armor)[1].grid for i=1,2 do g.put{name='exoskeleton-equipment'} end local p=g.put{name='fission-reactor-equipment'} \
+      for _,q in pairs(g.equipment) do q.energy=q.max_energy end f.teleport({16,0}) storage.biter=s.create_entity{name='big-biter',position={14,-3},force='enemy'} storage.biter.disabled_by_script=true storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    let mut jobs = Vec::new();
+    for _ in 0..20 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 15).await?;
+        jobs.push(job_of_first(server).await?);
+    }
+    check!(
+        "defense/helpevade",
+        jobs.iter().all(|j| j == "follow"),
+        "it goes on helping: {jobs:?}"
+    );
+    // A hit always starts it; it is over once nothing that can bite it is left, whoever is still about.
+    modl(server, "local e=storage.engineers[0].entity e.damage(1,'enemy','physical',storage.biter) rcon.print(1)").await?;
+    check_eq!(
+        "defense/helpevade",
+        job_of_first(server).await?,
+        "evade",
+        "a hit"
+    );
+    // (Three quiet seconds and a little: not long enough to get 40 tiles off the biter first.)
+    for _ in 0..14 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 15).await?;
+    }
+    check_eq!(
+        "defense/helpevade",
+        job_of_first(server).await?,
+        "follow",
+        "back to helping"
+    );
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
-    if wanted("helping") {
+    if wanted("helpevade") {
         session
-            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helping)
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpevade)
             .await?;
     }
     if wanted("struck") {

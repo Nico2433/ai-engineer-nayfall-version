@@ -11,6 +11,7 @@ local engineer = require("scripts.crew.engineer")
 local motion = require("scripts.crew.motion")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
+local struck = require("scripts.knowledge.struck")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local step_pick = require("scripts.combat.step_pick")
@@ -413,6 +414,16 @@ local function evade(rec, job, tag)
   job.started, job.last_seen = game.tick, game.tick
   jobs.over(rec, tag or "evade", job)
 end
+-- Which of `list` send it off before a hit, or hold its escape. While it helps who it follows (struck.helping) only what can bite
+-- it within a second, and the worms and guns that have it in reach: biters on them are no attack on it. How it flees counts all.
+local function counted(rec, list)
+  if not struck.helping(rec) then return list end
+  local out = {}
+  for _, en in ipairs(list) do
+    if enemies.is_gun(en.type) or threat.can_bite(en, rec.entity.position, 1) then out[#out + 1] = en end
+  end
+  return out
+end
 -- Before the first hit: its gun has `target` in reach (`look`, every 15 ticks). What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
 -- (the running job set aside and resumed after), unless nothing can be gained by moving: enemies that outrun it with no turret to
@@ -424,6 +435,7 @@ function M.engaged(rec, target)
   if game.tick < (d.calm_until or 0) then return end
   if not enemies.moves(target.type) then return end
   local hostile = hostile_near(e, 32)
+  if struck.helping(rec) and #counted(rec, attackers(e, hostile)) == 0 then return end
   local now = stance(rec, hostile)
   if now == "standing" then return end
   rec.defense = d
@@ -689,7 +701,7 @@ jobs.kinds.evade = {
         for _, en in ipairs(job.snap) do if en.valid then hostile[#hostile + 1] = en end end
       end
       local list = attackers(e, hostile)
-      if M.flight_over(job, list, now) then
+      if M.flight_over(job, counted(rec, list), now) then
         (rec.defense or {}).calm_until = now + CALM
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}
       end

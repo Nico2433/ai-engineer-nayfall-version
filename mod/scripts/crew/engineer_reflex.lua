@@ -98,9 +98,8 @@ function M.sight(rec)
   local job = rec.job
   local purpose, ask = job and job.kind == "evade" and "escape" or "defence", nil
   -- (Following somebody who attacks a nest or a worm: it helps them.)
-  local with = job and job.kind == "follow" and job.with
-  local group = with and with.valid and struck.by(with, 600)
-  if group then purpose, ask = "helping", {group = group, with = with.position, from = e.position} end
+  local beside = job and job.kind == "follow" and struck.helping(rec)
+  if beside then purpose, ask = "helping", {group = beside.group, with = beside.with.position, from = e.position} end
   local got = F.choose(rec, purpose, ask)
   if got.few then job.few = got.few end -- (following tells of it: job/kind_walk)
   return {target = got.target}
