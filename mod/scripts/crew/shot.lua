@@ -1,5 +1,5 @@
--- What it fires at and with which gun (`engineer.choose`); and the engineer's own gun holds fire when its shot
--- would reach own things (`engineer.shoot_guard`).
+-- What it fires at and with which gun (`engineer.choose`, one row an asker: by itself on foot and from a seat, in an escape,
+-- cutting into a job's shot); and the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
@@ -280,14 +280,72 @@ local function best(rec, row)
   if target and F.reserved(rec) == ammo.name then target = nil end
   return {target = target, slot = index, range = range, held = rec.engage}
 end
+-- Who counts for cutting into a job's shot: everything hostile that walks about, and that it may fire at.
+local function moving(rec, from, range)
+  local e, out = rec.entity, {}
+  for _, u in ipairs(enemies.near(e.surface, e.force, from, range)) do
+    if enemies.moves(u.type) and M.may_shoot(rec, u) then out[#out + 1] = u end
+  end
+  return out
+end
+-- The one that matters most to what is worn (threat.priority).
+local function priority(rec, row, ask)
+  return threat.priority(row.who(rec, ask.from, ask.range), ask.from, threat.worn(rec.entity), ask.held, ask.range)
+end
+-- The nearest, looked for every few ticks; and what to hold till the next look.
+local function nearest(rec, row, ask)
+  local e, c = rec.entity, ask.held
+  if not c or game.tick - c.tick >= 5 then
+    c = {tick = game.tick, unit = geometry.nearest(row.who(rec, e.position, ask.range), e.position)}
+  end
+  return c.unit and c.unit.valid and c.unit or nil, c
+end
+-- From a seat the gun is the vehicle's: only the target, and the one held while it is the same.
+local function seated(rec, row, ask)
+  local target, held = row.order(rec, row, ask), ask.held
+  if target and not (held and held.target == target) then held = {target = target, tick = game.tick} end
+  return {target = target, range = ask.range, held = held}
+end
+M.BADLY_HURT = 0.5 -- of its health: below this a job's gun, and the rounds a siege counts on, may be used to save it
+local CUT_KILL_SECONDS = 3 -- another gun that kills an enemy close by within this takes it
+function M.guarded(rec, ammo, at) return F.shoot_guard ~= nil and not F.shoot_guard(rec, ammo, at) end
+-- The slot of a loaded gun other than `slot` that does (no blast, nothing of ours in its way).
+local function other_gun(rec, slot, foe)
+  local e = rec.entity
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local resist = threat.resistances(foe.prototype)
+  for i = 1, #guns do
+    local a = ammo[i]
+    if i ~= slot and guns[i].valid_for_read and a.valid_for_read and threat.blast(a.name) == 0 then
+      local stats = threat.shot_stats(e.force, gunproto.attack(guns[i].prototype), a.name)
+      if foe.health <= threat.per_shot(threat.ammo(a.name), resist, stats.mult) * stats.rate * CUT_KILL_SECONDS
+          and util.distance(e.position, foe.position) >= (stats.dead or 0) and not M.guarded(rec, a.name, foe.position) then return i end
+    end
+  end
+end
+-- A job's gun is `ask.slot`: an enemy that close gets the other loaded gun when that one kills it well, or the job's own when the
+-- engineer is badly hurt. No target: the job's shot stands.
+local function other(rec, row, ask)
+  local e = rec.entity
+  local foe, held = row.order(rec, row, ask)
+  if foe then
+    local slot = other_gun(rec, ask.slot, foe)
+    if slot then return {target = foe, slot = slot, held = held} end
+    if e.health < e.max_health * M.BADLY_HURT then return {target = foe, slot = ask.slot, held = held} end
+  end
+  return {held = held}
+end
 local ROWS = {
   defence = {who = roaming, order = engaged, gun = best}, -- on foot, by itself
   escape = {who = escaping, order = engaged, gun = best}, -- the same, in an escape
+  seat = {who = roaming, order = priority, gun = seated}, -- by itself, from a vehicle
+  cut_in = {who = moving, order = nearest, gun = other}, -- into a job's shot
 }
--- {target, slot, range, held} for `purpose` (a row of ROWS); `target` nil: nothing to fire at. `held`: what was chosen last
--- (on foot `rec.engage`, which M.engage keeps).
-function M.choose(rec, purpose)
+-- {target, slot, range, held} for `purpose` (a row of ROWS); `target` nil: nothing to fire at. `ask`: facts and the plan's gun
+-- (from, range, slot), never an order. `held`: what was chosen last; it goes in and comes back, and the asker keeps it (on foot
+-- `rec.engage`, which M.engage keeps itself).
+function M.choose(rec, purpose, ask)
   local row = ROWS[purpose]
-  return row.gun(rec, row)
+  return row.gun(rec, row, ask)
 end
 return M

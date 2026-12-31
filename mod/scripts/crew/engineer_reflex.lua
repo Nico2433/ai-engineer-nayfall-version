@@ -1,11 +1,8 @@
 -- Its own defence: aiming at the biter that matters most (on foot with no gun picked: the nearest), a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
-local geometry = require("scripts.core.geometry")
-local util = require("scripts.core.util")
-local enemies = require("scripts.core.enemies")
 local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
-local threat = require("scripts.knowledge.threat")
 local arms = require("scripts.knowledge.arms")
+local BADLY_HURT = require("scripts.crew.shot").BADLY_HURT
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, choose, use_capsules are read through it when called)
 function M.init(facade) F = facade end
@@ -36,7 +33,6 @@ end
 --   3. Else its own defence (`want.defence`), which never goes over a job's ask of the same tick.
 -- `want`: slot (the gun to have in hand, of `vehicle` or the engineer), at (where to fire) or hold (don't), guard (the ammo to ask
 -- the own-buildings guard about before firing), may_cut (tiles), defence. What isn't said stays as it is.
-local BADLY_HURT = 0.5 -- of its health: below this the rounds a siege counts on may be used to save it
 -- The ammo a siege under way or ahead counts on (`plan.mags` of `plan.ammo`), while no more than that is held: not the reflex's to
 -- use, unless its life hangs on it. Nil when none is held back.
 function M.reserved(rec)
@@ -47,39 +43,10 @@ function M.reserved(rec)
   -- (The count takes in what is in the gun.)
   if e.get_item_count(keeps.ammo) <= keeps.mags then return keeps.ammo end
 end
-local KILL_SECONDS = 3 -- another gun that kills an enemy close by within this takes it
 function M.lock(job) job.hold_gun = true end
 function M.unlock(job) job.hold_gun = nil end
 function M.locked(job) return job ~= nil and job.hold_gun == true end
 
-local function guarded(rec, ammo, at) return F.shoot_guard ~= nil and not F.shoot_guard(rec, ammo, at) end
--- The slot of a loaded gun other than `slot` that does (no blast, nothing of ours in its way).
-local function other_gun(rec, slot, foe)
-  local e = rec.entity
-  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
-  local resist = threat.resistances(foe.prototype)
-  for i = 1, #guns do
-    local a = ammo[i]
-    if i ~= slot and guns[i].valid_for_read and a.valid_for_read and threat.blast(a.name) == 0 then
-      local stats = threat.shot_stats(e.force, gunproto.attack(guns[i].prototype), a.name)
-      if foe.health <= threat.per_shot(threat.ammo(a.name), resist, stats.mult) * stats.rate * KILL_SECONDS
-          and util.distance(e.position, foe.position) >= (stats.dead or 0) and not guarded(rec, a.name, foe.position) then return i end
-    end
-  end
-end
--- The enemy on the move nearest within `radius`, looked for every few ticks.
-local function close_by(rec, radius)
-  local e, c = rec.entity, rec.close_by
-  if not c or game.tick - c.tick >= 5 then
-    local near = {}
-    for _, u in ipairs(enemies.near(e.surface, e.force, e.position, radius)) do
-      if enemies.moves(u.type) and F.may_shoot(rec, u) then near[#near + 1] = u end
-    end
-    c = {tick = game.tick, unit = geometry.nearest(near, e.position)}
-    rec.close_by = c
-  end
-  return c.unit and c.unit.valid and c.unit or nil
-end
 -- A job running for turrets of its own (`turrets`: where they are, nil when it runs anywhere else) says whether it may fire
 -- (`job.fires`): a gun that slows the walk is held until it stands there. Firing as it ran, they close round it and it never gets
 -- there. Toward home or open ground they catch it anyway, and a gun that doesn't slow it shoots on.
@@ -97,13 +64,13 @@ function M.aim(rec, want)
     if M.locked(rec.job) or rec.asked == game.tick then return end
   else rec.asked = game.tick end
   local slot, at, hold = want.slot, want.at, want.hold
-  local foe = want.may_cut and close_by(rec, want.may_cut)
-  if foe then
-    local other = other_gun(rec, slot, foe)
-    if other then slot, at = other, foe.position
-    elseif e.health < e.max_health * BADLY_HURT then at = foe.position end
+  -- (An enemy that close: which gun, and whether it is turned on it, crew/shot says.)
+  if want.may_cut then
+    local cut = F.choose(rec, "cut_in", {range = want.may_cut, slot = slot, held = rec.close_by})
+    rec.close_by = cut.held
+    if cut.target then slot, at = cut.slot, cut.target.position end
   end
-  if at and want.guard and guarded(rec, want.guard, at) then hold = true end
+  if at and want.guard and F.guarded(rec, want.guard, at) then hold = true end
   if rec.job and rec.job.fires == false then hold = true end
   local shooter = want.vehicle or e
   if slot and shooter.selected_gun_index ~= slot then shooter.selected_gun_index = slot end
@@ -142,9 +109,8 @@ function M.defend(rec, seen)
     local range, ammo_name = M.vehicle_range(v)
     local target
     if range > 0 then
-      local held = rec.aimed
-      target = threat.priority(enemies.near(e.surface, e.force, v.position, range, enemies.ROAMING_TYPES), v.position, threat.worn(e), held, range)
-      if target and not (held and held.target == target) then rec.aimed = {target = target, tick = game.tick} end
+      local seat = F.choose(rec, "seat", {from = v.position, range = range, held = rec.aimed})
+      target, rec.aimed = seat.target, seat.held
       if target and F.shoot_guard and not F.shoot_guard(rec, ammo_name, target.position) then target = nil end
     end
     if target then
