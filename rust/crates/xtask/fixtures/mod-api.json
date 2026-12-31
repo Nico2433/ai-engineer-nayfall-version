@@ -2786,6 +2786,7 @@
     "gone_from_game": "function",
     "gone_resume": "function",
     "gun_holds_off": "function",
+    "import_unread": "function",
     "lightning_too_little": "function",
     "loop_needs_burners": "function",
     "mined_out_reason": "function",
@@ -4438,6 +4439,7 @@
     "on_graph": "function",
     "planned": "function",
     "rate": "function",
+    "unread": "function",
     "watch": "function"
   },
   "own_trips": {
