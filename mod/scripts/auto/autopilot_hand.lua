@@ -13,7 +13,6 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
-local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local compat = require("scripts.compat.loader")
@@ -515,8 +514,9 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   -- (A standing one: what it holds counts, and too little of another fuel is taken back, or ours doesn't go in.)
   local add_fuel, fuel_out = lit, nil
   if furnace then
-    add_fuel, fuel_out = feed.lacking(furnace, feed.joules(proto, recipe.prototype, runs), fuel_item)
-    add_fuel = math.min(add_fuel, lit)
+    -- (No more is asked of the slot than `lit` burns for: what it holds counts against a recipe machine's two.)
+    local joules = math.min(feed.joules(proto, recipe.prototype, runs), lit * prototypes.item[fuel_item].fuel_value)
+    add_fuel, fuel_out = feed.lacking(furnace, joules, fuel_item)
   end
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
