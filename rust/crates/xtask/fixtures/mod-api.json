@@ -3497,6 +3497,7 @@
     "engineer_dead": "function",
     "engineer_elsewhere": "function",
     "engineer_gone": "function",
+    "far": "function",
     "few_for_nests": "function",
     "few_ore_tiles": "function",
     "follow_barred": "function",
