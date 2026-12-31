@@ -77,8 +77,8 @@ local function promised(rec, chest, item)
 end
 
 -- What a given chest keeps of `item` for what it feeds: "all" of the ammo or fuel an arm brings from it to a turret or a burner, true
--- (its share, base_supply.share) for another machine, else nothing. A `part` (on the build's own list: the chest was given for it) is
--- kept only for a machine known to need it; what parts are made of also for what can't be told.
+-- (its share, base_supply.share) for another machine that needs it. A `part` (on the build's own list: the chest was given for it) is
+-- kept only for such a machine; what parts are made of keeps "all" for what can't be told too (a belt): the share is for a machine.
 local function kept(fed, item, part, feeds)
   local unsure, known, proto = fed.loader, false, prototypes.item[item]
   for _, m in ipairs(fed) do
@@ -88,7 +88,8 @@ local function kept(fed, item, part, feeds)
       known, unsure = known or need, unsure or need == nil
     end
   end
-  return known or unsure and not part
+  if known then return true end
+  return unsure and not part and "all"
 end
 
 -- The most to take of `item` from `chest` when beside it for something it needs (job/working_stock.lua): half of what it has to
