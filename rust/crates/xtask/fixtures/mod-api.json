@@ -1012,7 +1012,8 @@
     "row": "function"
   },
   "bounded": {
-    "bounded": "function"
+    "bounded": "function",
+    "next_step": "function"
   },
   "bridge": {
     "clear": "function",
@@ -2775,6 +2776,7 @@
     "for_player": "function",
     "ghosts_unbuilt": "function",
     "goal_no_farm": "function",
+    "goal_told": "function",
     "gone_from_game": "function",
     "gone_resume": "function",
     "gun_holds_off": "function",
@@ -3448,6 +3450,7 @@
   "init": {
     "made": "function",
     "say": "function",
+    "told": "function",
     "waited": "function",
     "wrap": "function"
   },
@@ -3537,6 +3540,7 @@
     "source_changed_hands": "function",
     "source_gone": "function",
     "stands_there": "function",
+    "supply_ask": "function",
     "take_anothers": "function",
     "take_feeds": "function",
     "take_fuel": "function",
