@@ -274,3 +274,48 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     Ok(())
 }
+
+/// Cases that need a mod of their own in the game.
+pub(super) const MODDED: &[&str] = &["aai_gone"];
+
+/// A mod by the name of AAI Programmable Vehicles whose remote interface loses the unit it was asked about, and on asking has
+/// none of `get_units` at all.
+pub(super) fn fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aai-programmable-vehicles","version":"9.9.9","title":"unit swap fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let control = r#"local unit = {
+  get_unit_by_entity = function(v) storage.vehicle = v return {unit_id = 7, mode = "vehicle"} end,
+  set_unit_command = function() storage.vehicle.destroy() end,
+}
+local whole = {get_units = function() return {} end}
+for k, v in pairs(unit) do whole[k] = v end
+remote.add_interface("aai-programmable-vehicles", whole)
+remote.add_interface("aie-aai", {strip = function()
+  remote.remove_interface("aai-programmable-vehicles")
+  remote.add_interface("aai-programmable-vehicles", unit)
+end})"#;
+    (
+        "aai-programmable-vehicles".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("control.lua".into(), control.into()),
+        ],
+    )
+}
+
+/// Getting into a vehicle never ends in a Lua error for what that mod does or lacks.
+pub(super) async fn modded(server: &Server) -> R<()> {
+    case(
+        server,
+        "aai_gone",
+        r#"local P, U = mod('aai_vehicles'), mod('util')
+        local function board() local v = put('car', 10.5, 10.5) local ok, out = pcall(P.boarding, v) return ok, out, v end
+        local ok, out = board()
+        assert(not ok and tostring(U.words(out)):find("isn't there any more", 1, true), 'gone: ' .. tostring(ok) .. ' ' .. tostring(U.words(out)))
+        remote.call('aie-aai', 'strip')
+        local ok2, out2, v = board()
+        assert(ok2 and out2 == v and v.valid, 'no get_units: ' .. tostring(ok2) .. ' ' .. tostring(U.words(out2)))
+        v.destroy()"#,
+    )
+    .await?;
+    Ok(())
+}

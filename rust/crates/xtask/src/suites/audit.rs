@@ -72,6 +72,18 @@ pub async fn run() -> R<()> {
         .await?;
     }
     remnants::own_world(space_age).await?;
+    if outer::MODDED.iter().filter(|name| wanted(name)).count() > 0 {
+        let options = StartOptions {
+            space_age,
+            fixture_mods: vec![outer::fixture()],
+            ..StartOptions::port(ports::AUDIT)
+        };
+        with_server("audit", options, async |server: &Server| {
+            ready(server).await?;
+            outer::modded(server).await
+        })
+        .await?;
+    }
     // (Every one asked, so that each counts as run.)
     if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
         return Ok(());
