@@ -71,7 +71,7 @@ fn scenes() -> Vec<Scene> {
             "tool('craft',{recipe='iron-chest',count=40})",
             &[
                 "said:find('There is enough to be had for 25: ask for 25.',1,true)~=nil",
-                "said:find('200 iron-plate in the chest at (20.5,8.5): the rest stays for what draws on it',1,true)~=nil",
+                "said:find('200 iron-plate in the steel-chest at (20.5,8.5): that chest keeps it for a machine that uses it',1,true)~=nil",
                 "said:find('ping it',1,true)==nil",
             ],
         ),
