@@ -109,6 +109,12 @@ local RECIPE_SLICE = 1400
     tiers = tiers or {}
     -- (`by_hand`: true, what can be made from what is here; or the caller's own test of it.)
     local here = type(by_hand) == "function" and by_hand or rctx and (by_hand and function(item) return reach.makeable(rctx, item) end or M.had_here(force, rctx))
+    -- (Recipe after recipe asks of the same ingredient, and a block's test walks its whole bill: once each a choice.)
+    local test, said = here, {}
+    here = test and function(item)
+      if said[item] == nil then said[item] = test(item) and true or false end
+      return said[item]
+    end
     -- (A recipe the force has and may use: goals plan with no hidden one.)
     local function open(item)
       local r = handcraft.enabled_for(force, item)
