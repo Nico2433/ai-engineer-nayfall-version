@@ -604,7 +604,7 @@ local function coal_mine(rec, w)
     plan = nil
     local anchor = s.mine_anchor
     if not anchor then
-      local bases = util.enemy_bases(e.surface, locate.home(rec), 256 + util.NEST_CLEARANCE)
+      local bases = util.enemy_bases(e.surface, locate.home(rec), 256 + util.NEST_CLEARANCE, e.force)
       local coal = jobs.nearest(e.surface, {"coal"}, locate.home(rec), nil, 256, bases)
       if not coal then
         s.skipped.coal_mine = true

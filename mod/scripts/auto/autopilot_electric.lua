@@ -67,7 +67,7 @@ local function epair_spot(rec, pair)
   local usable = poles.usable(e, rec)
   local avoid = claims.keep_out(rec)
   for _, box in ipairs(pair.off or {}) do avoid[#avoid + 1] = box end
-  local bases = util.enemy_bases(e.surface, from, 30 + util.NEST_CLEARANCE)
+  local bases = util.enemy_bases(e.surface, from, 30 + util.NEST_CLEARANCE, e.force)
   local ax, ay = math.floor(from.x), math.floor(from.y)
   -- (The candidates lie within 20 of the drill, their parts a few tiles past that.)
   local taken = claims.round(avoid, geometry.box_around(from, 26))
@@ -131,7 +131,7 @@ ap_build.build_electric = function(rec, w, goal)
   if load > MAX_LOAD then return nil, {code = "drills_no_spare_power", percent = math.floor(load * 100)} end
   local anchor = w.first[key(goal)]
   if not anchor then
-    local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE)
+    local bases = util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE, e.force)
     anchor = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
     if not anchor then return nil, {code = "no_safe_ore", ore = goal.ore, reach = 256}, true end
   end
