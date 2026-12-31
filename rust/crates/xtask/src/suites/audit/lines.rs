@@ -50,7 +50,16 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         "judge_modules",
         &[CLEAN, GROUP, r#"for dx = -1, 1 do s.create_entity{name = 'bulk-inserter', position = {0.5 + dx, 1.5}, direction = 0, force = f} end
         assert(m.get_module_inventory().insert{name = 'speed-module-3', count = 2} == 2, 'modules')
-        "#, JUDGE, r#"assert(said:find('assembling%-machine%-3s in place of the assembling%-machine%-2s, their modules moved over, it would give'), said)"#].concat(),
+        "#, JUDGE, r#"assert(said:find('assembling%-machine%-3s in place of the assembling%-machine%-2s, their modules moved over, it would give'), said)
+        -- (A reading under way as the mod is updated holds the old build's check, its errors sentences: dropped with what mods change.)
+        local J = mod('group_judge')
+        storage.readings = {[rec.id] = {stage = 'check', at = {x = 0.5, y = 3.5}, surface = s, force = f,
+          checking = {result = {errors = {'the inserter at (1,2) takes from nothing'}}}}}
+        local kept = {} for k, v in pairs(storage) do kept[k] = v end
+        mod('kept').changed('mods')
+        assert(storage.readings == nil, 'a reading of the old build is kept')
+        for k, v in pairs(kept) do if k ~= 'readings' then storage[k] = v end end -- (the other cases' caches)
+        assert(J.ask(rec, 0.5, 3.5).looking, 'not read anew') J.tick() storage.readings = nil"#].concat(),
     )
     .await?;
     // A river five wide across a run, wherever it lies: the run gets over it.
