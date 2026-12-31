@@ -109,7 +109,7 @@
 1 where-from auto/autopilot_keep: stays, because it asks supply, row feed, for whose order it is
 2 where-from auto/autopilot_upkeep: stays, because the round asks supply, row fuel; the coal it counts only picks the fuel to ask for first
 1 where-from combat/ammo_upgrade: stays, because it asks supply, row rounds
-4 where-from combat/clear_estimate: what a clear's estimate and its siege count: go in steps 5 and 9
+2 where-from combat/clear_estimate: stays, because it only names, in a refusal's words, an electric turret the given chests hold
 6 where-from combat/kit_fetch: stays, because its own gear chests come first and supply, row gear, brings the rest; what a chest keeps is counted by supply.gear_has
 4 where-from combat/kit_stock: stays, because it asks where gear may be put, takes back what it put away itself, and asks supply, row gear_near, for the rest
 1 where-from job/blueprint_source: stays, because it reads blueprints where they lie and takes nothing out

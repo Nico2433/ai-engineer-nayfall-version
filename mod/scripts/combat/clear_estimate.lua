@@ -3,6 +3,7 @@
 local gunproto = require("scripts.core.gun_proto")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
+local sorted = require("scripts.core.sorted")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
 local words = require("scripts.words.init")
@@ -543,14 +544,22 @@ local function atomic_plan(rec, group)
   local e = rec.entity
   if e.vehicle then return nil, {code = "atomic_in_vehicle"} end
   local guns = e.get_inventory(defines.inventory.character_guns)
-  local gun, ammo, quality, radius, range
+  local gun, ammo, quality, radius, fetch, range
   local held = e.get_main_inventory().get_contents()
   local slots = e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #slots do if slots[i].valid_for_read then held[#held + 1] = {name = slots[i].name, quality = slots[i].quality.name, count = slots[i].count} end end
-  -- Not in the pack: the chests it may take from (jobs.allowed_chests) - fetched only if this plan is the one chosen.
-  local from_chest
-  for _, st in ipairs((supply_given.holdings(jobs.allowed_chests(rec, nil, nil, true)))) do
-    if prototypes.item[st.name].type == "ammo" and (threat.blast(st.name) or 0) > BIG_BLAST then held[#held + 1] = st end
+  -- Not in the pack: had where the engine says (defense.supplies) - fetched only if this plan is the one chosen.
+  local carried = {}
+  for _, st in ipairs(held) do carried[st.name] = true end
+  for _, name in ipairs(arms.items_of_type("ammo")) do
+    if not carried[name] and (threat.blast(name) or 0) > BIG_BLAST and arms.launcher(guns, name) then
+      for _, q in ipairs(sorted.keys(prototypes.quality)) do
+        if q ~= "quality-unknown" and defense.supplies(rec, name, 1, q).lines[1] then
+          held[#held + 1] = {name = name, quality = q, fetch = true}
+          break
+        end
+      end
+    end
   end
   for _, st in ipairs(held) do
     local item = prototypes.item[st.name]
@@ -558,7 +567,7 @@ local function atomic_plan(rec, group)
     if own and own > BIG_BLAST and not (ammo and own >= radius) then
       -- (Of the launchers that take it, the one that reaches farthest; the first on a tie. Not the last one found.)
       local pick, pick_range = arms.launcher(guns, st.name)
-      if pick then gun, ammo, quality, radius, from_chest, range = pick, st.name, st.quality, own, st.chest, pick_range end
+      if pick then gun, ammo, quality, radius, fetch, range = pick, st.name, st.quality, own, st.fetch, pick_range end
     end
   end
   if not ammo then return nil, {code = "atomic_none_held"} end
@@ -605,7 +614,7 @@ local function atomic_plan(rec, group)
       return nil, {code = "atomic_outrun", unit = u.name, theirs = sp * 60, mine = speed * 60}
     end
   end
-  return {gun = gun, ammo = ammo, quality = quality, range = range, radius = radius, from_chest = from_chest, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
+  return {gun = gun, ammo = ammo, quality = quality, range = range, radius = radius, fetch = fetch, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
     spawners = best.spawners, worms = best.worms, n = 0, each = 0}
 end
 local function choose(rec, job, group)
