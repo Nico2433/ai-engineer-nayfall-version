@@ -27,17 +27,20 @@ local function stored(rec, e)
   for _, x in ipairs(index.every(e.surface, e.force, STORES)) do
     local chest = containers.is_chest(x.type)
     -- (What may be named to the owner as a place to take from.)
-    local inv = jobs_chests.may_name(rec, x, res) and (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
+    -- (Nor what lies in a chest that asks the robots for it, or what they are already coming to take.)
+    local inv = not containers.asks(x) and jobs_chests.may_name(rec, x, res) and (chest and x.get_inventory(defines.inventory.chest) or not chest and x.get_output_inventory())
     if inv and not inv.is_empty() then
       local d
       for _, s in ipairs(inv.get_contents()) do
         if s.quality ~= "normal" then goto other end
+        local n = s.count - containers.promised(x, s.name)
+        if n <= 0 then goto other end
         d = d or util.distance(x.position, e.position)
         local t = out[s.name]
         if not t then t = {total = 0} out[s.name] = t end
-        t.total = t.total + s.count
-        if t.entity == x then t.n = t.n + s.count
-        elseif not t.entity or d < near[s.name] then t.entity, t.n, near[s.name] = x, s.count, d end
+        t.total = t.total + n
+        if t.entity == x then t.n = t.n + n
+        elseif not t.entity or d < near[s.name] then t.entity, t.n, near[s.name] = x, n, d end
         ::other::
       end
     end
