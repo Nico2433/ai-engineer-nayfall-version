@@ -60,6 +60,18 @@ const SCENES: &[Scene] = &[
             "(function() local n=0 for _,l in ipairs(S.where(rec,{item='gun-turret',need=4,row='gear'}).lines) do n=n+l.avail end return n==4 end)()",
         ],
     },
+    Scene {
+        name: "everything carried put into a chest by order, then belts it plans itself",
+        on: false,
+        setup: "own(rec,chest(6.5,0.5)) e.insert{name='transport-belt',count=40}",
+        act: "tool('insert',{all=true,x=6.5,y=0.5})",
+        meanwhile: belts_built!("40"),
+        want: &[
+            "T.started==true",
+            "at(6.5,0.5,'transport-belt')==40",
+            "s.count_entities_filtered{name='transport-belt'}==0",
+        ],
+    },
 ];
 
 pub(super) async fn cases(server: &Server) -> R<()> {

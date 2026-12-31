@@ -100,6 +100,7 @@ local function store_tick(rec, job)
   if not next(put) then
     util.fail(next(left) and ("Nothing went in: the " .. job.target.name .. " is full or takes none of it") or "Nothing in your inventory to put in")
   end
+  for name in pairs(put) do mark(rec, job.target, name) end -- (into a set: the order is no decision)
   return {into = job.target.name, inserted = tally(put), did_not_fit = tally(left)}
 end
 
