@@ -221,7 +221,7 @@ pub(super) async fn c79_pickup(server: &Server, feed: &mut Feed) -> R<()> {
 
 /// 0.2.80, the spidertron's ammo by the situation (`defense.tune_vehicle_ammo`): the trunk holds both rockets that blast and plain ones. Far from
 /// everything with a dense group in the blast: area ammo in all but the one launcher kept plain; enemies coming within the blast + margin of the
-/// vehicle: all plain; a building of ours within it: all plain; only plain rockets held: nothing swaps and the gap is said in one line.
+/// vehicle: all plain; a building of ours within it of the target: all plain (one beside the vehicle: only its own aim goes off); only plain rockets held: nothing swaps and the gap is said in one line.
 pub(super) async fn c79_tune(server: &Server) -> R<()> {
     tidy(server).await?;
     let lua = format!(
@@ -236,7 +236,8 @@ pub(super) async fn c79_tune(server: &Server) -> R<()> {
          local function group(at) for i=1,6 do mk('small-biter',{{at[1]+(i%3)*0.6,at[2]+math.floor(i/3)*0.6}},'enemy') end end \
          local v=fresh(true) group({{60,90}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.dense_far=slots(v) \
          v=fresh(true) group({{60,90}}) mk('small-biter',{{62,61}},'enemy') D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.enemy_close=slots(v) \
-         v=fresh(true) group({{60,90}}) mk('wooden-chest',{{63,60}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.own_in_blast=slots(v) \
+         v=fresh(true) group({{60,90}}) mk('wooden-chest',{{63,90}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.own_in_blast=slots(v) \
+         v=fresh(true) group({{60,90}}) mk('wooden-chest',{{63,60}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.beside=slots(v) out.beside_aim=v.vehicle_automatic_targeting_parameters.auto_target_without_gunner \
          v=fresh(false) group({{60,90}}) local res=D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.plain_only=slots(v) out.swapped=res and res.swapped out.gap=D.area_gap(r,v,nil) \
          v=fresh(true) group({{60,90}}) local inv=v.get_inventory(defines.inventory.spider_ammo) for i=1,#inv do inv[i].set_stack{{name='explosive-rocket',count=20}} end \
          mk('wooden-chest',{{60+math.floor(mod('knowledge.threat').blast('explosive-rocket'))+7,60}}) D.tune_vehicle_ammo(r,v,{{x=60,y=90}}) out.aim_by_ours=v.vehicle_automatic_targeting_parameters.auto_target_without_gunner \
@@ -267,7 +268,12 @@ pub(super) async fn c79_tune(server: &Server) -> R<()> {
     check!(
         "defense/c79-tune",
         area(&out["own_in_blast"]) == 0,
-        "a building of ours within the blast + margin: every launcher plain: {out}"
+        "a building of ours within the blast + margin of the target: every launcher plain: {out}"
+    );
+    check!(
+        "defense/c79-tune",
+        area(&out["beside"]) == 3 && out["beside_aim"] == false,
+        "a building of ours beside the vehicle, the target far: area rockets for the target, its own aim off: {out}"
     );
     check!(
         "defense/c79-tune",
