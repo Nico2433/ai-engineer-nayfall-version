@@ -3,7 +3,7 @@
 2 tell combat/defense_upkeep: stays, because only it knows the rounds can't be had: once, until they can
 3 job combat/defense_upkeep: stays, because loading the turrets is its own round; what it fetches is supply's answer
 3 tell combat/defense_reaction: it says what the body does about the bite, whether it is said being crew/deaths'; and that a turret went onto claimed ground (claims.say_taken, which also marks it for the status)
-1 tell combat/defense_artillery: a gun that found no room off claimed ground is said, and marked for the status (claims.say_taken): into its answer, the asker to tell
+1 tell combat/defense_artillery: stays, because the ground claimed is its owner's to hear about, whoever ordered the gun (claims.say_taken, which also marks it for the status)
 1 tell combat/mend: stays, because the missing pack is its own answer: once, until there is one
 3 tell combat/kit_stock: stays, because only it knows what found no chest, and what its own pass swapped
 4 job combat/kit_stock: stays, because putting gear away and restocking are the kit's own errands; where from is supply's answer
@@ -20,5 +20,5 @@
 1 tell job/jobs_ghost_rules: stays, because it says what it leaves to the robots, once until they are done
 1 craft job/jobs_ghost_rules: stays, because crafts says which craft gives way; it is asked only when the part can't be had otherwise
 1 job combat/defense_status: stays, because arming is this job; what it fetches is the kit's and supply's answer
-1 tell job/jobs_walking: a build order's job that skips a step for a gun still ends well, so its asker never sees the no: waits for the asker to read the skipped steps
+1 tell job/jobs_walking: stays, because a build order that skips a step for a gun still ends well, so its asker sees no failure to tell
 1 tell production/research_own: stays, because it takes back only what it queued, and only it knows why
