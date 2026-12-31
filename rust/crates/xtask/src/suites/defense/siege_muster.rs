@@ -49,6 +49,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(o, leaps).await?;
         session.server(options(), topped).await?;
         session.server(options(), keeps_off).await?;
+        let mut o = options();
+        o.fixture_mods = vec![siege_supplies::stopped_fixture()];
+        session.server(o, through_trees).await?;
     }
     if wanted("siegemove") {
         session.server(options(), moves).await?;
@@ -129,6 +132,31 @@ async fn keeps_off(server: &Server) -> R<()> {
         case,
         v["after"].as_f64() >= Some(66.5),
         "nor does the estimate's next stand: {v}"
+    );
+    Ok(())
+}
+
+/// Trees stand in the way at the gun's distance on every side, and water leaves one side only a stand far nearer with a clear
+/// line: it keeps its distance and shoots its way through.
+async fn through_trees(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let _feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 200, 0).await?;
+    let got = modl(server, "local e=storage.engineers[0].entity local s=e.surface e.teleport({0,0}) \
+        s.request_to_generate_chunks({60,0},6) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{area={{-60,-140},{200,140}}}) do if v~=e then v.destroy() end end \
+        local tiles={} for x=-60,200 do for y=-140,140 do local wet=x>=20 and x<70 and math.abs(y)<=4 \
+          tiles[#tiles+1]={name=wet and 'water' or 'grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        local n=s.create_entity{name='biter-spawner',position={100,0},force='enemy'} n.disabled_by_script=true \
+        for i=0,719 do local a=math.rad(i/2) s.create_entity{name='tree-01',position={100+50*math.cos(a),50*math.sin(a)}} end \
+        local p=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher'}) \
+        rcon.print(helpers.table_to_json{far=mod('util').distance(p.stand,n.position),blocked=p.blocked,reached=p.reached})").await?;
+    let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
+    println!("{case}: through trees {v}");
+    check!(
+        case,
+        v["far"].as_f64() >= Some(66.5) && v["reached"] == true && v["blocked"].as_i64() > Some(0),
+        "it keeps the gun's distance with rounds in the way, and doesn't take a near stand for its clear line: {v}"
     );
     Ok(())
 }

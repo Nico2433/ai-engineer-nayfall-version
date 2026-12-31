@@ -341,7 +341,7 @@ async fn siege_dry(server: &Server) -> R<()> {
 }
 
 /// The vanilla rocket with a body, as a mod's sniper round has: the first tree in its way takes it.
-fn stopped_fixture() -> (String, Vec<(String, String)>) {
+pub(super) fn stopped_fixture() -> (String, Vec<(String, String)>) {
     let info = r#"{"name":"aie-stopped","version":"0.0.1","title":"rockets trees stop fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
     let data = r#"local r = data.raw.projectile["rocket"]
 r.collision_box, r.force_condition = {{-0.3, -0.5}, {0.3, 0.5}}, "not-same""#;
