@@ -142,7 +142,7 @@ pub(super) fn two_in() -> (String, Vec<(String, String)>) {
     )
 }
 
-/// The force's production on, iron ore near, and a chest of steel nothing fills any more: no source, and nothing else is.
+/// The force's production on, iron ore near, and steel only in a chest that asks for it: no source, and nothing else is.
 pub(super) async fn unfed(server: &Server) -> R<()> {
     stage(server).await?;
     modj(server, "local f = game.forces.player for _, n in ipairs({'steel-processing', 'automation-2'}) do f.technologies[n].researched = true end \
@@ -150,13 +150,13 @@ pub(super) async fn unfed(server: &Server) -> R<()> {
         game.surfaces[1].create_entity{name = 'iron-ore', position = {-30.5, 30.5}, amount = 1000} \
         game.surfaces[1].create_entity{name = 'coal', position = {-33.5, 30.5}, amount = 1000} \
         game.surfaces[1].create_entity{name = 'copper-ore', position = {-36.5, 30.5}, amount = 1000} \
-        local c = game.surfaces[1].create_entity{name = 'steel-chest', position = {-8.5, 30.5}, force = f} c.insert{name = 'steel-plate', count = 500} rcon.print('{}')").await?;
+        local c = game.surfaces[1].create_entity{name = 'requester-chest', position = {-8.5, 30.5}, force = f} c.insert{name = 'steel-plate', count = 500} rcon.print('{}')").await?;
     let id = ask(server).await?;
     let (got, said) = machines(server, &id).await?;
     check!(
         T,
         got == json!({"assembling-machine-1": true}) && said.contains("there is no steel-plate"),
-        "a chest nothing fills is no source, and a furnace line that could be built is no steel: {got} {said}"
+        "a requester chest is no source, and a furnace line that could be built is no steel: {got} {said}"
     );
     Ok(())
 }
