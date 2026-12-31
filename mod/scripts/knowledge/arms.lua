@@ -37,6 +37,7 @@
 --   filter     function(name) -> bool: only these;   score  function(name) -> number: replaces the value
 --   room       the widest blast (radius + margin) that fits where the turret stands (`blast_room`); with `turret` named and no room given,
 --              what its own body leaves (a turret never fires ammo whose blast reaches the dead zone's edge)
+local barred = require("scripts.core.barred")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
@@ -95,13 +96,14 @@ end
 
 -- The item names of a type, sorted.
 local by_type = {}
-function M.items_of_type(kind)
+local function every_of_type(kind)
   if not by_type[kind] then
     local out = sorted.keys(prototypes.get_item_filtered{{filter = "type", type = kind}})
     by_type[kind] = out
   end
   return by_type[kind]
 end
+function M.items_of_type(kind) return barred.of(every_of_type(kind)) end
 
 -- The guns a character can carry as its own: every gun item but the hidden ones (a tank's cannon, a spidertron's launchers are items of type gun
 -- so that vehicles have guns; they belong to the vehicle - one in a character's slot was fetched or kept as a "backup" nobody could use).
@@ -109,11 +111,11 @@ local hand
 function M.hand_guns()
   if not hand then
     hand = {}
-    for _, g in ipairs(M.items_of_type("gun")) do
+    for _, g in ipairs(every_of_type("gun")) do
       if not prototypes.item[g].hidden then hand[#hand + 1] = g end
     end
   end
-  return hand
+  return barred.of(hand)
 end
 
 -- The vehicles that exist as items (a car, a tank, a spidertron: what places a `car` or `spider-vehicle` entity), sorted: {item, type}.
@@ -421,7 +423,7 @@ function M.pick(ctx)
   local cands, off = {}, nil
   local room = ctx.room or (ctx.turret and M.turret_room(ctx.turret)) or nil
   for _, a in ipairs(ctx.list or M.ammo_list()) do
-    if ctx.cats[a.category] and not (ctx.hand and threat.bomb(a.name)) and (not ctx.filter or ctx.filter(a.name)) then
+    if ctx.cats[a.category] and not barred.has(a.name) and not (ctx.hand and threat.bomb(a.name)) and (not ctx.filter or ctx.filter(a.name)) then
       local n = count(a.name)
       if n >= least then
         local hit = M.blast_hit(ctx.e, a.name, ctx.at, ctx.ignore) or too_wide(a.name, room)
@@ -434,7 +436,7 @@ function M.pick(ctx)
     end
   end
   if #cands == 0 then return nil, nil, 0, off end
-  local loaded = ctx.loaded
+  local loaded = not barred.has(ctx.loaded) and ctx.loaded or nil
   if loaded and (ctx.loaded_n or 0) > 0 then
     local stays, better = nil, {}
     for _, c in ipairs(cands) do
@@ -578,7 +580,7 @@ function M.warm_placing(entity_type) placing_items(entity_type) end
 function M.available(force, entity_type, held_of)
   for _, it in ipairs(placing_items(entity_type)) do
     local recipe = not it.power and handcraft.enabled_for(force, it.name)
-    if not it.power and (held_of(it.name) > 0 or (recipe and recipe.enabled)) then return true end
+    if not (it.power or barred.has(it.name)) and (held_of(it.name) > 0 or (recipe and recipe.enabled)) then return true end
   end
   return false
 end
@@ -666,7 +668,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
   local out, why = {}, {}
   for _, it in ipairs(placing_items(entity_type)) do
     local n = it.name
-    if not it.power or (at and e and M.powered(e, at, it.proto)) then
+    if not barred.has(n) and (not it.power or (at and e and M.powered(e, at, it.proto))) then
       local recipe = handcraft.enabled_for(force, n)
       local held = held_of(n) > 0
       if held or (recipe and recipe.enabled) then

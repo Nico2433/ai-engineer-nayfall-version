@@ -1,5 +1,6 @@
 -- Tools the helper app (and so the AI) can call for one owner's engineer. Their schemas are in
 -- catalog.lua; tool_args.lua checks a call against its schema, and handlers still fail cleanly on bad values.
+local barred = require("scripts.core.barred")
 local catalog = require("scripts.core.catalog")
 local sorted = require("scripts.core.sorted")
 local tasks = require("scripts.job.tasks")
@@ -202,7 +203,7 @@ end
 function M.run(id, name, args)
   local rec = engineer.rec(id)
   local before = rec and rec.job
-  local result = dispatch(id, name, args)
+  local result = barred.during(rec, dispatch, id, name, args)
   say_started(id, before, result)
   local after = engineer.rec(id)
   if after and began(after, name, args, before, result) then

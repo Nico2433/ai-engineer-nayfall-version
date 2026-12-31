@@ -33,6 +33,7 @@ Data decides, words only tell (docs/architecture.md).
 
 | File | What it does |
 |---|---|
+| `core/barred.lua` | What an engineer is told not to use (`defense arm` without), asked by whoever chooses gear |
 | `core/util.lua` | The facade: re-exports everything below |
 | `core/access.lua` | Who may use an engineer; `bind_speaker` at poll time, `asking` for a turn or queued task; which app is whose |
 | `core/budget.lua` | The tick's planning budget and the turns that share it between engineers |
