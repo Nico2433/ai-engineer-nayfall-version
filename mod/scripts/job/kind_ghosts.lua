@@ -665,7 +665,8 @@ local kind_ghosts = {
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil
       end
-      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts", by)
+      -- (The take left the part's far stock for the whole of it: not gone there for the few that can be made next.)
+      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts", by, unreached)
       if not ok then util.unexpected("ghosts: getting items", action) end
       if not ok then
         job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(action) == "table" and action.message or tostring(action))

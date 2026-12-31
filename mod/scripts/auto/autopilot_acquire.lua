@@ -522,7 +522,7 @@ local function get_items(rec, w, list, label, opts)
   local unread, far_off
   local function places(name, need, most, exclude)
     local a = supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
-      look = look, made_of = not parts[name], own_part = true})
+      look = look, made_of = not parts[name], own_part = true, near = parts[name] and opts and opts.near})
     if a.state == "wait" then unread = unread or name end
     if parts[name] and a.no and a.no.code == "far" then far_off = words.made(a.no) end
     return a.lines
