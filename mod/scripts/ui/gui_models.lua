@@ -1,6 +1,7 @@
 -- The owner's model lists in the window: the provider and model drop-downs, what a pick means.
 local locate = require("scripts.core.where")
 local state = require("scripts.ui.gui_state")
+local captions = require("scripts.core.names")
 local PANEL = state.PANEL
 local LAYOUT = state.LAYOUT
 local M = {}
@@ -15,7 +16,7 @@ local CAPTION_MAX = 44
 -- A caption cut to fit its drop-down or label (the full text stays in the tooltip).
 local function cut(text, max)
   text = tostring(text)
-  return #text > max and text:sub(1, max - 3) .. "..." or text
+  return #text > max and captions.cut(text, max - 3) .. "..." or text
 end
 
 -- A drop-down's rows and the one selected: the one in use, else a first row asking to choose, standing for `false`. A row already

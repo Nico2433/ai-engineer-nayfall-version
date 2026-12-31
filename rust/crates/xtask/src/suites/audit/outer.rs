@@ -282,6 +282,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(#faults == 0, table.concat(faults, '; '))"#,
     )
     .await?;
+    // A model's label is cut between letters, never inside one.
+    case(
+        server,
+        "cut_label",
+        r#"local G, M = mod('gui'), mod('gui_models')
+        local was, long = G.models_of, string.rep('a', 40) .. 'é and more'
+        G.models_of = function() return {providers = {{label = string.rep('b', 20) .. 'é and more', id = 'p', entries = {{name = 'm', model_label = long}}}},
+          names = {'m'}, labels = {long}, active = 'm', pending = 'n'} end
+        local row = {aie_provider = {}, aie_model = {}, model_pending = {}, parent = {tags = {}}}
+        local ok, err = pcall(M.fill_models, {index = 1}, row)
+        G.models_of = was
+        assert(ok, tostring(err))
+        assert(row.aie_model.items[1] == string.rep('a', 40) .. '...', row.aie_model.items[1])
+        assert(row.aie_provider.items[1] == string.rep('b', 20) .. '...', row.aie_provider.items[1])"#,
+    )
+    .await?;
     if wanted("danger_words") {
         danger_words(server).await?;
     }
