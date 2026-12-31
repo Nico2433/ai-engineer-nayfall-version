@@ -280,7 +280,7 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
     // it, and fires from behind the front.
     modl(server, "storage.long=true game.forces.player.set_ammo_damage_modifier('rifle-bullet', -0.6) rcon.print(1)").await?;
     let leaps = play(server, &mut feed, "biter-spawner", 0, false, false, false).await?;
-    // The same deep nest under a gun that stands farther off than the mortar reaches: none is planned, and it says why, once.
+    // The same deep nest under a gun that reaches farther than the mortar: the stand comes in to the mortar's reach.
     modl(server, "storage.deep=true rcon.print(1)").await?;
     let before = feed.of("goal_note").len();
     let deep = play(
@@ -356,11 +356,11 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
     println!("{case}: deep {deep} {told:?}");
     check!(
         case,
-        deep["planned"] == json!("none")
-            && told.len() == 1
-            && told[0].contains("sniper-rifle")
-            && told[0].contains("reaches 50"),
-        "a mortar no stand reaches from is not planned, and that is said once with both reaches: {deep} {told:?}"
+        deep["planned"] == json!("mortar-turret")
+            && deep["dealt"].as_f64() > Some(0.0)
+            && deep["nearest"].as_f64() > Some(36.0)
+            && told.is_empty(),
+        "under a longer gun the stand comes in to the mortar's reach, and the mortar fires: {deep} {told:?}"
     );
     println!(
         "{case}: laid {laid}\n{case}: far {far}\n{case}: ahead {ahead}\n{case}: guarded {guarded}"
