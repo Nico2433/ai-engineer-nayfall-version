@@ -78,6 +78,7 @@ const SCENES: [(&str, &str, bool, u64, &str); 5] = [
 
 pub(super) async fn own_blast(server: &Server) -> R<()> {
     let mut feed = kitnext::world(server).await?;
+    let mut wrong = Vec::new();
     for (name, stands, all, left, says) in SCENES {
         modl(server, &format!("{STAGE}{stands} rcon.print(1)")).await?;
         let late = name.ends_with("on the way");
@@ -120,11 +121,14 @@ pub(super) async fn own_blast(server: &Server) -> R<()> {
         let q: Value =
             serde_json::from_str(modl(server, LOST).await?.trim()).map_err(|e| e.to_string())?;
         println!("{name}: {q}: {told}");
-        check!(
-            "defense/blast",
-            q["lost"].as_f64() == Some(0.0) && q["nests"] == json!(left) && told.contains(says),
-            "{name}: our walls untouched, {left} nest(s) left, `{says}` named: {q}: {told}"
-        );
+        if !(q["lost"].as_f64() == Some(0.0) && q["nests"] == json!(left) && told.contains(says)) {
+            wrong.push(format!("{name}: {q}"));
+        }
     }
+    check!(
+        "defense/blast",
+        wrong.is_empty(),
+        "our walls untouched, the nests left as told: {wrong:#?}"
+    );
     Ok(())
 }
