@@ -16,7 +16,7 @@ fn look(hit: &str, body: &str) -> String {
     )
 }
 
-pub(super) async fn struck(server: &Server) -> R<()> {
+async fn struck(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-struck"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(120, true)).await?;
@@ -143,7 +143,7 @@ async fn state(server: &Server) -> R<Value> {
 const THEY_HIT: &str = "local f=storage.engineers[1].entity local t=storage.worm.valid and storage.worm or storage.nest \
   if t.valid then t.damage(1,'player','physical',f,f) end rcon.print(1)";
 
-pub(super) async fn helping(server: &Server) -> R<()> {
+async fn helping(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-helping"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(120, true)).await?;
@@ -207,6 +207,16 @@ pub(super) async fn helping(server: &Server) -> R<()> {
             && with_biters["bullets"].as_f64() < before["bullets"].as_f64(),
         "biters with the other gun: {before} then {with_biters}"
     );
+    // Few rockets left: they are its own, and it says so.
+    modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
+    modl(server, THEY_HIT).await?;
+    wait_ticks(server, 60).await?;
+    let said = modl(
+        server,
+        "rcon.print(tostring(storage.engineers[0].job.helping_said))",
+    )
+    .await?;
+    check_eq!("defense/helping", said.trim(), "true", "few rockets, told");
     // They walk away: it stops helping and follows.
     modl(server, "storage.worm.destroy() storage.worm=game.surfaces[1].create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true \
       for _,u in pairs(game.surfaces[1].find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end storage.engineers[1].entity.teleport({-50,0}) rcon.print(1)").await?;
@@ -221,5 +231,19 @@ pub(super) async fn helping(server: &Server) -> R<()> {
             && still["rockets"] == left["rockets"],
         "it went after them and lets the nest be: {still}"
     );
+    Ok(())
+}
+
+pub(super) async fn cases(session: &Session) -> R<()> {
+    if wanted("helping") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helping)
+            .await?;
+    }
+    if wanted("struck") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), struck)
+            .await?;
+    }
     Ok(())
 }

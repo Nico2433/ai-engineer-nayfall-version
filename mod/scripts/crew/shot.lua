@@ -163,6 +163,13 @@ end
 local KEEP, KEEP_TICKS = threat.KEEP, threat.KEEP_TICKS
 -- A heavy gun (a shot several times another's, fired slower, as combat/gear judges it) is left out for what the other one kills within this.
 local HEAVY_SHOT, KILL_SECONDS = 3, 3
+-- What gun `s` is worth against `foe` from here, whether or not it reaches yet; 0: it can't hurt it.
+local function worth(e, s, foe)
+  -- (At least 1 of health: on a sliver every gun would read as one that can't hurt it.)
+  local value = arms.gun_value(e.force, s.gun, {{resist = threat.resistances(foe.prototype), health = math.max(foe.health, 1), weight = 1,
+    at = util.distance(e.position, foe.position)}}, s.ammo)
+  return value > arms.NOTHING * 1.01 and value or 0
+end
 -- {slot, target} for the moment, or nil when no loaded gun is for anything in view. The gun may not reach its target yet: it is taken
 -- in hand and waits.
 function M.engage(rec, without)
@@ -184,14 +191,10 @@ function M.engage(rec, without)
   local held = rec.engage
   local target, best = threat.priority(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES), e.position, threat.worn(e), held)
   if not best then return nil end
-  local tresist = threat.resistances(target.prototype)
   local hp = target.health
   local d = util.distance(e.position, target.position)
-  -- What each gun is worth against it, whether or not it reaches yet.
   local function value_of(s)
-    -- (At least 1 of health: on a sliver every gun would read as one that can't hurt it.)
-    local value = arms.gun_value(e.force, s.gun, {{resist = tresist, health = math.max(hp, 1), weight = 1, at = d}}, s.ammo)
-    if value <= arms.NOTHING * 1.01 then value = 0 end -- (it can't hurt it: not a gun to take)
+    local value = worth(e, s, target)
     -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
     local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
     if rounds < 10 and target ~= best then value = value * rounds / 10 end
@@ -415,12 +418,6 @@ end
 local DEFENCE = {who = roaming, order = engaged, gun = best} -- on foot, by itself
 local CLOSE = 12 -- tiles: who is this near it, or who it follows, is dealt with before what they attack
 local FEW = 10   -- rounds left in the gun kept for them: under this they are for its own life
--- What gun `s` is worth against `foe` from here.
-local function worth(e, s, foe)
-  local value = arms.gun_value(e.force, s.gun, {{resist = threat.resistances(foe.prototype), health = math.max(foe.health, 1), weight = 1,
-    at = util.distance(e.position, foe.position)}}, s.ammo)
-  return value > arms.NOTHING * 1.01 and value or 0
-end
 -- Whether somebody is close enough to `at` to be dealt with before what is being attacked.
 local function bites_now(rec, at) return moving(rec, at, CLOSE)[1] ~= nil end
 -- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are). The loaded gun worth the most
@@ -445,12 +442,9 @@ local function kept(rec, row, ask)
   end
   if not own then return best(rec, DEFENCE) end
   if own.count * (prototypes.item[own.ammo].magazine_size or 1) < FEW then
-    if not rec.job.helping_said then
-      rec.job.helping_said = true
-      util.emit(rec.id, "goal_note", {goal = rec.job.describe, item = own.ammo,
-        result = "I have few rounds left for the nests and worms: I keep them to defend myself"})
-    end
-    return best(rec, DEFENCE)
+    local got = best(rec, DEFENCE)
+    got.few = own.ammo -- (the asker's to tell)
+    return got
   end
   local other = #guns > 1 and {without = own.slot} or nil
   if bites_now(rec, e.position) or bites_now(rec, ask.with) then return best(rec, DEFENCE, other) end

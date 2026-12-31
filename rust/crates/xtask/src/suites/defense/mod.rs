@@ -96,7 +96,6 @@ use combatfix::*;
 use fights::*;
 use fortify::*;
 use ground::*;
-use helping::{helping, struck};
 use hunt::hunt;
 use kit::*;
 use kitammo::{
@@ -570,16 +569,7 @@ pub async fn run() -> R<()> {
         armlevels::cases(session).await?;
         calm::cases(session).await?;
         trip_ways::cases(session).await?;
-        if wanted("helping") {
-            session
-                .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helping)
-                .await?;
-        }
-        if wanted("struck") {
-            session
-                .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), struck)
-                .await?;
-        }
+        helping::cases(session).await?;
         if wanted("bystanders") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), bystanders)

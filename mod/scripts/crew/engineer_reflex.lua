@@ -99,7 +99,13 @@ function M.sight(rec)
   local with = job and job.kind == "follow" and job.with
   local group = with and with.valid and struck.by(with, 600)
   if group then purpose, ask = "helping", {group = group, with = with.position, from = e.position} end
-  return {target = F.choose(rec, purpose, ask).target}
+  local got = F.choose(rec, purpose, ask)
+  if got.few and not job.helping_said then
+    job.helping_said = true
+    util.emit(rec.id, "goal_note", {goal = job.describe, item = got.few,
+      result = "I have few rounds left for the nests and worms: I keep them to defend myself"})
+  end
+  return {target = got.target}
 end
 
 -- `seen`: what `sight` answered this tick, when somebody looked in between.
