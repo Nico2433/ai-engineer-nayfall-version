@@ -109,3 +109,65 @@ pub(super) async fn ordered_chest(server: &Server) -> R<()> {
     )
     .await
 }
+
+/// The unasked takes out of its own chests keep to supply's row `build`: what an order put there stays, so does a fed machine's
+/// half, and the step says how many it takes.
+pub(super) async fn role_chests(server: &Server) -> R<()> {
+    case(
+        server,
+        "role_chests",
+        r#"local function clear() for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end end
+        clear() mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil rec.defense = {kit_on = false}
+        e.teleport({0, 0})
+        local was, built, marks = rec.auto, rec.built, rec.put_away
+        local AP, bad = mod('autopilot'), {}
+        local function own(n, x, y) local m = put(n, x, y) rec.built[m.unit_number] = m return m end
+        -- One chest of `n` `item`: marked as an order's, or (`recipe`) with an arm that feeds a machine making that.
+        local function chest(item, n, marked, recipe)
+          clear() e.clear_items_inside() rec.put_away, storage.goals, storage.base_supply = nil, {}, nil
+          rec.auto, rec.built = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}
+          local c = own("steel-chest", 4.5, 4.5) c.insert{name = item, count = n}
+          if marked then mod('put_away').mark(rec, c, item) end
+          if recipe then
+            own("assembling-machine-1", 7.5, 4.5).set_recipe(recipe)
+            s.create_entity{name = "inserter", position = {5.5, 4.5}, direction = defines.direction.west, force = f}
+          end
+          return c
+        end
+        local function check(what, want, c, a)
+          local got = 0
+          for _, st in ipairs(a and a.args.steps or {}) do
+            if st.action == "take" and st.x == c.position.x and st.y == c.position.y then got = got + (st.count or 1e9) end
+          end
+          if got ~= want then bad[#bad + 1] = what .. ": takes " .. (got >= 1e9 and "all" or got) .. ", not " .. want end
+        end
+        -- (`least`: supply's own trips are dropped, so that what is taken is what the raw stone's branch takes.)
+        local function stone(what, want, c, least)
+          local w = AP.survey(rec) w.chests = {c}
+          -- (The stone itself then: a part asked for isn't fetched again for what it is made of.)
+          check(what, want, c, AP.get_items(rec, w, {{least and "stone" or "stone-furnace", least and 5 or 1}}, "x", {least = least}))
+        end
+        local function plates(what, want, c)
+          local w = AP.survey(rec) w.chests, w.plate_chests = {}, {c}
+          check(what, want, c, AP.get_items(rec, w, {{"iron-gear-wheel", 5}}, "x", {least = 1000}))
+        end
+        local function round(what, want, c)
+          local w = AP.survey(rec) w.plate_chests, w.furnaces, w.burners = {c}, {}, {}
+          check(what, want, c, mod('autopilot_upkeep').maintenance(rec, w))
+        end
+        local ok, err = pcall(function()
+          stone("stone an order put there", 0, chest("stone", 100, true))
+          stone("stone a stack or less, kept for the arm's machine", 0, chest("stone", 40, false, "stone-furnace"))
+          stone("half the stone of a chest an arm takes from", 60, chest("stone", 120, false, "stone-furnace"), 1000)
+          plates("plates an order put there", 0, chest("iron-plate", 90, true))
+          plates("plates kept for the arm's machine", 0, chest("iron-plate", 80, false, "iron-gear-wheel"))
+          round("the round, plates an order put there", 0, chest("iron-plate", 200, true))
+          round("the round, plates over the arm's machine's share", 50, chest("iron-plate", 150, false, "iron-gear-wheel"))
+        end)
+        clear() rec.auto, rec.built, rec.put_away, storage.goals = was, built, marks, {} e.clear_items_inside()
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil
+        assert(ok, err)
+        assert(#bad == 0, table.concat(bad, "; "))"#,
+    )
+    .await
+}
