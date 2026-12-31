@@ -94,6 +94,46 @@ fn kept() -> Vec<Scene> {
             &["at(20.5,8.5)==100"],
         ),
         scene(
+            "a requester chest it built itself is no source of its works",
+            "local c=own(rec,chest(6.5,0.5,'iron-plate',500,'requester-chest')) ",
+            "T.had=S.have(rec,'build')('iron-plate',100) local st={} S.take_steps(rec,'iron-plate',100,st,{row='build',part=true}) pcall(J.start,rec,'steps',{steps=st}) ",
+            "",
+            &[
+                "T.had==0 or T.had",
+                "at(6.5,0.5)==500",
+                "#B.chests_holding(rec,'iron-plate')==0",
+            ],
+        ),
+        scene(
+            "nor of its arming",
+            "local c=own(rec,chest(6.5,0.5,'iron-plate',500,'requester-chest')) ",
+            "T.had=S.have(rec,'gear')('iron-plate',100) local st={} S.take_steps(rec,'iron-plate',100,st,{row='gear',part=true}) pcall(J.start,rec,'steps',{steps=st}) ",
+            "",
+            &[
+                "T.had==0 or T.had",
+                "at(6.5,0.5)==500",
+                "#B.chests_holding(rec,'iron-plate')==0",
+            ],
+        ),
+        scene(
+            "nor of an order",
+            "local c=own(rec,chest(6.5,0.5,'iron-plate',500,'requester-chest')) ",
+            "T.had=S.have(rec,'order')('iron-plate',100) local st={} S.take_steps(rec,'iron-plate',100,st,{row='order',part=true}) pcall(J.start,rec,'steps',{steps=st}) ",
+            "",
+            &[
+                "T.had==0 or T.had",
+                "at(6.5,0.5)==500",
+                "#B.chests_holding(rec,'iron-plate')==0",
+            ],
+        ),
+        scene(
+            "one it built and was pointed at is given",
+            "local c=own(rec,chest(6.5,0.5,'iron-plate',500,'requester-chest')) ping(6.5,0.5) ",
+            "local st={} S.take_steps(rec,'iron-plate',100,st,{row='order',part=true}) pcall(J.start,rec,'steps',{steps=st}) ",
+            "",
+            &["at(6.5,0.5)==400"],
+        ),
+        scene(
             "a mall chest an arm fills and nothing draws from gives all of it",
             "local c=own(rec,fed(20.5,8.5,'iron-plate',400)) ",
             "local st={} S.take_steps(rec,'iron-plate',400,st,{row='build',part=true}) pcall(J.start,rec,'steps',{steps=st}) ",
