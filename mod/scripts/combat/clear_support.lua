@@ -96,7 +96,7 @@ end
 -- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
 -- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
 -- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil; what is to be said once about one that stays away;
--- when none is laid, why one that is had stays behind (for the clear's estimate: nothing its owner has to act on); and, when
+-- when none is laid, why one that is had stays behind (for the clear's estimate: nothing its owner has to act on); and
 -- true when the base isn't read yet and the siege can wait for it (`ask.waits`): not "none" yet, and nothing is looked up
 -- (clear_stages.pick waits, by supply's one clock); or the turret it holds and goes without, its rounds not read in that time.
 function M.support(rec, ask)
