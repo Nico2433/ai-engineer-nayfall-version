@@ -42,23 +42,44 @@ end
 -- tiles), not by what one hit does to one target: an explosive rocket over a plain one that hits harder alone.
 function D.group_score(name) return arms.rank(name) * math.max(1, math.min(8, math.pi * area_radius(name) ^ 2 / 4)) end
 
--- How a gun's plain rounds rank before what they do, the general gun's order: `rounds` enough of them, then those that hit what is
--- near. (`dead` hangs on the gun as well as on the round: `ap`.) The plan and the hand both ask it. Not for the priority gun's choice
--- against the toughest: that one is fired from afar.
-function D.tier(force, ap, name, rounds)
-  return (rounds >= D.ENOUGH and 2 or 0) + (threat.shot_stats(force, ap, name).dead == nil and 1 or 0)
+-- Those that come up to it bite from nearer than this. A round that hits them counts for that only if, taken over all of them, one
+-- dies to it in NEAR_KILL seconds: in play wooden darts killed charging medium biters (2.4 s each) that rifle rounds flew past for
+-- ever, and against big ones (100 s each) did nothing.
+local NEAR_REACH, NEAR_KILL = 6, 10
+local function hurts_near(st, name, foes)
+  local info, time, n = threat.ammo(name), 0, 0
+  for _, en in ipairs(foes or {}) do
+    if en.range > 0 and en.range < NEAR_REACH and en.weight > 0 then
+      local dps = threat.per_shot(info, en.resist, st.mult) * st.fired + threat.over_time(info, en.resist, st.mult)
+      time, n = time + en.weight * en.health / math.max(dps, 0.01), n + en.weight
+    end
+  end
+  return time <= NEAR_KILL * n
 end
+
+-- How a gun's plain rounds rank before what they do, the general gun's order: `rounds` enough of them, then those that hit what is
+-- near and hurt what comes there (`foes`: whom it is armed against, or nil). (`dead` hangs on the gun as well as on the round:
+-- `ap`.) The plan and the hand both ask it. Only for the gun for the bulk: one that out-reaches it, and the priority gun, are fired
+-- from afar (`D.enough_tier`).
+function D.tier(force, ap, name, rounds, foes)
+  local st = threat.shot_stats(force, ap, name)
+  return (rounds >= D.ENOUGH and 2 or 0) + (st.dead == nil and hurts_near(st, name, foes) and 1 or 0)
+end
+function D.enough_tier(rounds) return rounds >= D.ENOUGH and 2 or 0 end
 
 -- A gun's standing with an ammo: its range, whether it hits an area, damage a second with it (`dps`, on paper) and what the choice of
 -- the gun for the bulk goes by (`worth`: against those it is armed for). A gun with less than enough of it ranks
--- after the guns that have it (`enough`). Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
+-- after the guns that have it (`enough`). `far`: it is fired from afar, what flies past near counts for nothing. Returns two: as a plain gun (its best ammo without a blast, against those it is armed for)
 -- and as an area gun (its best by what the blast does to a group); nil where it has no such ammo.
-function D.gun(facts, g)
+function D.gun(facts, g, far)
   local ap = gunproto.attack(prototypes.item[g])
   local cats = arms.categories(ap)
   local function rounds_of(name) return facts.n(name) * magazine(name) end
   local avail = function(name) return facts.can(name) and 1 or 0 end
-  local tier = function(name) return D.tier(facts.force, ap, name, rounds_of(name)) end
+  local function tier(name)
+    if far then return D.enough_tier(rounds_of(name)) end
+    return D.tier(facts.force, ap, name, rounds_of(name), facts.enemies)
+  end
   -- The ammo the gun has loaded now: kept unless another is clearly better (15% more damage: arms.pick's rule, the one arm and the fill
   -- use too) - the loadout doesn't flip between two near ammos as stock counts change.
   local loaded
@@ -120,9 +141,12 @@ function D.roles(facts)
   --   backup   - a gun that out-reaches the general one, else one clearly stronger up close;
   --   spare    - a slot still empty: the best other gun at hand, of another kind.
   local plains, areas = {}, {}
-  local function add_to(list, info)
+  local function measure(info)
     local st = threat.shot_stats(facts.force, gunproto.attack(prototypes.item[info.name]), info.ammo)
     info.alpha, info.rate, info.near = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.fired, st.dead == nil
+  end
+  local function add_to(list, info)
+    measure(info)
     list[#list + 1] = info
   end
   for _, g in ipairs(names) do
@@ -200,6 +224,15 @@ function D.roles(facts)
   for _, p in ipairs(general and pool or {}) do
     if p.name == worn and p ~= heavy and p.enough == general.enough and p.near == general.near and coverage(general) <= coverage(p) * arms.KEEP then
       general = p
+    end
+  end
+  -- A gun that out-reaches it is fired from afar: its rounds are the ones that do the most, near or not.
+  for _, p in ipairs(general and plains or {}) do
+    if p ~= general and p.range > general.range then
+      local plain = D.gun(facts, p.name, true)
+      for k, v in pairs(plain) do p[k] = v end
+      p.far = true
+      measure(p)
     end
   end
   local notes = {}

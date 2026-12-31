@@ -320,9 +320,9 @@ pub(super) async fn bomb_held(server: &Server) -> R<()> {
 pub(super) fn fast_rounds() -> StartOptions {
     let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
     let info = r#"{"name":"fast-rounds","version":"1.0.0","title":"fast rounds","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
-    let data = r#"for _, spec in ipairs{{"fast-round", 4.5}, {"fast-area-round", 4.5, true}, {"slow-round", 1}} do
+    let data = r#"for _, spec in ipairs{{"fast-round", 4.5}, {"fast-area-round", 4.5, true}, {"slow-round", 1}, {"far-round", 4.5, false, 40}} do
   local p = table.deepcopy(data.raw.projectile["shotgun-pellet"])
-  local hurt = {type = "damage", damage = {amount = 10, type = "physical"}}
+  local hurt = {type = "damage", damage = {amount = spec[4] or 10, type = "physical"}}
   if spec[3] then hurt = {type = "nested-result", action = {type = "area", radius = 0.75, action_delivery = {type = "instant", target_effects = {hurt}}}} end
   p.name, p.collision_box, p.acceleration, p.hit_at_collision_position = spec[1] .. "-projectile", {{-0.5, -1}, {0.5, 1}}, -0.018, nil
   p.force_condition, p.action = "not-same", {type = "direct", action_delivery = {type = "instant", target_effects = {hurt}}}
@@ -330,7 +330,13 @@ pub(super) fn fast_rounds() -> StartOptions {
   m.name = spec[1]
   m.ammo_type = {target_type = "direction", action = {type = "direct", action_delivery = {type = "projectile", projectile = p.name, starting_speed = spec[2], max_range = 40}}}
   data:extend{p, m}
-end"#;
+end
+local near = table.deepcopy(data.raw.ammo["firearm-magazine"])
+near.name, near.ammo_type = "near-round", {action = {type = "direct", action_delivery = {type = "instant", target_effects = {type = "damage", damage = {amount = 9.5, type = "physical"}}}}}
+data:extend{near}
+local long = table.deepcopy(data.raw.gun["submachine-gun"])
+long.name, long.attack_parameters.range, long.attack_parameters.damage_modifier = "long-smg", 40, 0.5
+data:extend{long}"#;
     o.fixture_mods = vec![(
         "fast-rounds".to_string(),
         vec![
@@ -446,7 +452,7 @@ pub(super) async fn fly_past(server: &Server) -> R<()> {
         server,
         &format!(
             "local threat,arms,gp=mod('knowledge.threat'),mod('knowledge.arms'),mod('core.gun_proto') local r=storage.engineers[0] local e={E} local s=e.surface mod('jobs').cancel(r) e.clear_items_inside() e.teleport({{0,0}}) \
-             local past,near for look=1,2 do for _,g in ipairs(arms.hand_guns()) do local ap=gp.attack(prototypes.item[g]) for _,a in ipairs(arms.ammo_list()) do if arms.categories(ap)[a.category] and threat.blast(a.name)==0 then \
+             local past,near for look=1,2 do for _,g in ipairs(arms.hand_guns()) do local ap=gp.attack(prototypes.item[g]) for _,a in ipairs(arms.ammo_list()) do if arms.categories(ap)[a.category] and threat.blast(a.name)==0 and a.name~='near-round' and a.name~='far-round' and g~='long-smg' then \
              local st=threat.shot_stats(e.force,ap,a.name) local v=threat.per_shot(threat.ammo(a.name),{{}},st.mult)*st.rate if look==1 and st.dead and (not past or v>past[3]) then past={{g,a.name,v}} end \
              if look==2 and not st.dead and g~=past[1] and st.rate>=1 and st.range<=20 and v>0 and (not near or v<near[3]) then near={{g,a.name,v}} end end end end end \
              for i,x in ipairs({{past,near}}) do e.get_inventory(defines.inventory.character_guns)[i].set_stack{{name=x[1]}} e.get_inventory(defines.inventory.character_ammo)[i].set_stack{{name=x[2],count=prototypes.item[x[2]].stack_size}} e.insert{{name=x[2],count=200}} end \
@@ -482,6 +488,39 @@ pub(super) async fn fly_past(server: &Server) -> R<()> {
         case,
         armed["ammo"].is_string() && armed["past"] == false,
         "the gun for the bulk is armed with rounds that hit what is near: {armed}"
+    );
+    // Rounds that hit what is near count for that only when they hurt what comes there: a submachine gun with them and with rounds
+    // that fly past in the pack, against medium biters, then with behemoths among them; and as the gun beside one that reaches less
+    // far, which fires from afar whoever comes.
+    let near = modj(
+        server,
+        &format!(
+            "local threat,arms,gp,gear=mod('knowledge.threat'),mod('knowledge.arms'),mod('core.gun_proto'),mod('combat.gear') local e={E} e.clear_items_inside() \
+             e.force.set_ammo_damage_modifier('bullet',0) e.force.set_gun_speed_modifier('bullet',0) \
+             for _,n in ipairs({{'near-round','far-round'}}) do e.insert{{name=n,count=100}} end \
+             local function count(n) return e.get_item_count(n) end \
+             local medium={{threat.entry(prototypes.entity['medium-biter'],10)}} \
+             local mixed={{threat.entry(prototypes.entity['behemoth-biter'],10),threat.entry(prototypes.entity['medium-biter'],4)}} \
+             local function ammo(foes,role) local plan=gear.roles(e,count,foes) local by_hand=gear.load(e,'submachine-gun',{{holder=e.get_main_inventory(),cats=arms.categories(gp.attack(prototypes.item['submachine-gun'])),hand=true,enemies=foes,plan=function() return plan end,e=e,at=e.position}}) return (plan[role] and plan[role].ammo or '-')..' '..tostring(by_hand) end \
+             e.insert{{name='submachine-gun',count=1}} local out={{medium=ammo(medium,'general'),mixed=ammo(mixed,'general')}} \
+             e.insert{{name='long-smg',count=1}} \
+             local r=gear.roles(e,count,medium) local other='-' for _,k in ipairs(gear.ROLE_KEYS) do if r[k] and r[k].name=='long-smg' then other=k end end \
+             out.role=other out.general=r.general.name local plan=r local by_hand=gear.load(e,'long-smg',{{holder=e.get_main_inventory(),cats=arms.categories(gp.attack(prototypes.item['long-smg'])),hand=true,enemies=medium,plan=function() return plan end,e=e,at=e.position}}) \
+             out.beside=(r[other] and r[other].ammo or '-')..' '..tostring(by_hand) rcon.print(helpers.table_to_json(out))"
+        ),
+    )
+    .await?;
+    println!("flypast, what hurts near: {near}");
+    let (close, far) = ("near-round near-round", "far-round far-round");
+    check!(
+        case,
+        near["medium"] == close && near["mixed"] == far,
+        "the near rounds are taken for what comes near only while they hurt it: {near}"
+    );
+    check!(
+        case,
+        near["general"] == "submachine-gun" && near["beside"] == far,
+        "the gun that fires from afar takes what does most: {near}"
     );
     Ok(())
 }
