@@ -250,6 +250,25 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(near == 'coal' and theirs ~= 'coal', 'ours ' .. tostring(near) .. ', theirs ' .. tostring(theirs))"#,
     )
     .await?;
+    // Research taken back or a team reset: blocked goals and farms are looked at again at once, as after research.
+    case(
+        server,
+        "research_back",
+        r#"local tech = f.technologies['automation-2']
+        local function book() storage.goals = {[rec.id] = {replan_at = 1e9, list = {{id = 'g1', status = 'BLOCKED', tasks = {},
+          farm = {at = true, force = f.name, loop_at = 1e9}}}}} return storage.goals[rec.id] end
+        local b = book()
+        tech.researched = false
+        local reversed = {b.replan_at, b.list[1].farm.loop_at or 'none'}
+        tech.researched = true
+        local other = game.forces['aie-reset'] or game.create_force('aie-reset')
+        b = book()
+        other.reset()
+        local reset = b.replan_at
+        storage.goals = {}
+        assert(reversed[1] == 0 and reversed[2] == 'none' and reset == 0, 'reversed ' .. serpent.line(reversed) .. ', reset ' .. reset)"#,
+    )
+    .await?;
     if wanted("danger_words") {
         danger_words(server).await?;
     }
