@@ -85,14 +85,14 @@ function M.keeps_off(entity)
   return math.max(M.NEST_CLEARANCE, M.reach(entity, 8))
 end
 
--- A spawner with loaded turrets of ours by it holds ground only out to the nearest of them: beyond the turret is ours. Not a worm:
+-- A spawner with turrets of ours by it that can fire holds ground only out to the nearest of them: beyond the turret is ours. Not a worm:
 -- it shoots over them.
 local TURRETS = {"ammo-turret", "electric-turret", "fluid-turret"}
 local HELD_LEAST = 12
 local function held_to(spawner, reach, force)
   local at = spawner.position
   for _, t in ipairs(spawner.surface.find_entities_filtered{position = at, radius = reach, force = force, type = TURRETS}) do
-    if t.type ~= "ammo-turret" or not t.get_inventory(defines.inventory.turret_ammo).is_empty() then
+    if M.can_fire(t) then
       reach = math.min(reach, math.max(HELD_LEAST, geometry.distance(t.position, at)))
     end
   end

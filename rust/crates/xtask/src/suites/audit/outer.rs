@@ -46,5 +46,33 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ),
     )
     .await?;
+    // A turret holds a nest's ground for us only when it could shoot: the same question as everywhere else.
+    case(
+        server,
+        "dead_turret",
+        r#"local E, out = mod('enemies'), {}
+        for x = 0, 64, 32 do s.request_to_generate_chunks({x, 1100}, 1) end s.force_generate_chunk_requests()
+        local tiles = {} for x = -20, 99 do for y = 1070, 1129 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
+        local function clear() for _, x in pairs(s.find_entities_filtered{area = {{-20, 1070}, {100, 1130}}}) do if x ~= e then x.destroy() end end end
+        clear() s.peaceful_mode = false
+        local nest = s.create_entity{name = 'biter-spawner', position = {50, 1100}, force = 'enemy'}
+        -- (A spot 30 tiles from the nest, the turret between, 15 from each.)
+        local spot = {x = 20, y = 1100}
+        local function ours(name, fill)
+          local t = put(name, 35, 1100)
+          if fill then fill(t) end
+          local held = not E.base_near(E.enemy_bases(s, spot, 64, f), spot)
+          t.destroy()
+          out[#out + 1] = name .. (fill and ' ready' or ' not') .. (held and ' holds' or ' does not')
+        end
+        ours('laser-turret') ours('flamethrower-turret') ours('gun-turret')
+        ours('laser-turret', function(t) t.energy = 1e6 end)
+        ours('flamethrower-turret', function(t) t.insert_fluid{name = 'crude-oil', amount = 100} end)
+        ours('gun-turret', function(t) t.insert{name = 'firearm-magazine', count = 10} end)
+        clear() s.peaceful_mode = true
+        assert(table.concat(out, ', ') == 'laser-turret not does not, flamethrower-turret not does not, gun-turret not does not, '
+          .. 'laser-turret ready holds, flamethrower-turret ready holds, gun-turret ready holds', table.concat(out, ', '))"#,
+    )
+    .await?;
     Ok(())
 }
