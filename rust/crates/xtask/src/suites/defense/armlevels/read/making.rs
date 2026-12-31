@@ -227,9 +227,10 @@ pub(super) async fn claimed(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
         "local r=storage.engineers[0] rcon.print(mod('crafts').queued(r,'heavy-armor'))";
     for kit in [false, true] {
         reset(server, feed).await?;
-        modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*10}==i.amount*10) end \
-            e.character_crafting_speed_modifier=-0.9 rcon.print(1)").await?;
-        let step = modl(server, "local r=storage.engineers[0] local A=mod('autopilot') A.get_items(r,A.survey(r),{{'heavy-armor',1}},'armclaimed') rcon.print(mod('crafts').queued(r,'heavy-armor'))").await?;
+        // (In one command: between two, the engineer's own care queued the armor first, and the step's order wasn't the goal's.)
+        let step = modl(server, "local e=storage.engineers[0].entity for _,i in ipairs(prototypes.recipe['heavy-armor'].ingredients) do assert(e.insert{name=i.name,count=i.amount*10}==i.amount*10) end \
+            e.character_crafting_speed_modifier=-0.9 \
+            local r=storage.engineers[0] local A=mod('autopilot') A.get_items(r,A.survey(r),{{'heavy-armor',1}},'armclaimed') rcon.print(mod('crafts').queued(r,'heavy-armor'))").await?;
         let answer = if kit {
             modl(server, "local r=storage.engineers[0] mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) rcon.print(1)").await?
         } else {

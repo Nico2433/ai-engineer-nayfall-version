@@ -13,6 +13,8 @@ local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
+local step_pick = require("scripts.combat.step_pick")
+local wrap, choose, by_worms = step_pick.wrap, step_pick.choose, step_pick.by_worms
 local reload_safety = require("scripts.combat.reload_safety")
 local arms = require("scripts.knowledge.arms")
 local flight = require("scripts.knowledge.refuge")
@@ -159,9 +161,14 @@ local function flee_to(rec, job, list, now)
   return toward(to.at, "away from them")
 end
 M.flee_to = flee_to
-local function attackers(hostile)
+-- Of `hostile`, who would attack the body `e` where it stands: no nest, and no worm that doesn't reach it (calm.reach).
+local function attackers(e, hostile)
   local out = {}
-  for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" and enemies.can_fire(en) then out[#out + 1] = en end end
+  for _, en in ipairs(hostile) do
+    if en.type ~= "unit-spawner" and enemies.can_fire(en) and (en.type ~= "turret" or util.distance(en.position, e.position) <= how_near.reach(en)) then
+      out[#out + 1] = en
+    end
+  end
   return out
 end
 -- A carried turret that can be put down in a fight and has ammo held. None with a minimum range: what is on the engineer is inside it.
@@ -186,7 +193,7 @@ local function under_guns(e, list)
 end
 
 -- Who near the body would attack it: what a flight runs from.
-function M.after_it(e) return attackers(hostile_near(e, 40)) end
+function M.after_it(e) return attackers(e, hostile_near(e, 40)) end
 
 -- What the selected gun reaches.
 local function gun_reach(e)
@@ -196,7 +203,7 @@ local function gun_reach(e)
 end
 local function stance(rec, hostile)
   local e = rec.entity
-  local list = attackers(hostile)
+  local list = attackers(e, hostile)
   -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
   local hurt_at = 0.35
   for _, en in ipairs(list) do
@@ -261,6 +268,7 @@ end
 local function probe(e, fires)
   fires = fires or hazards(e)
   local inside = burning(fires, e.position, 1.6) > 0
+  local worms = how_near.worms_by(e)
   local out = {}
   for i, d in ipairs(STEP_DIRS) do
     local a = math.rad(d[1])
@@ -268,37 +276,14 @@ local function probe(e, fires)
     local entry = {a = a, dir = defines.direction[d[2]], free = false, cost = 0}
     if standable(e, target) then
       local on = burning(fires, target, 1.6)
-      local beyond = burning(fires, {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}, 1.6)
+      local further = {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}
+      local beyond = burning(fires, further, 1.6)
+      entry.enters, entry.leaves = by_worms(worms, e.position, target, further)
       entry.free, entry.cost = true, (inside and 2 or 1.5) * math.min(on, 3) + (inside and 1 or 0.5) * math.min(beyond, 3)
     end
     out[i] = entry
   end
   return out
-end
-local function wrap(a)
-  while a > math.pi do a = a - 2 * math.pi end
-  while a <= -math.pi do a = a + 2 * math.pi end
-  return a
-end
--- The best of the probed directions toward the angle `want`; and, when that angle falls between it and the next free one, that
--- neighbour with the share of the ticks to walk it (a player's heading is no eight-way snap: alternating the two gives the angle).
-local function choose(dirs, want)
-  local best, best_score
-  for i, d in ipairs(dirs) do
-    if d.free then
-      local score = math.cos(d.a - want) - d.cost
-      if not best_score or score > best_score then best, best_score = i, score end
-    end
-  end
-  if not best then return nil end
-  local delta = wrap(want - dirs[best].a)
-  if math.abs(delta) > 0.05 and math.abs(delta) <= math.pi / 4 + 0.1 then
-    local next = (best - 1 + (delta > 0 and 1 or -1)) % 8 + 1
-    if dirs[next].free and dirs[next].cost <= dirs[best].cost + 0.25 then
-      return dirs[best].dir, dirs[next].dir, math.min(1, math.abs(delta) / (math.pi / 4))
-    end
-  end
-  return dirs[best].dir
 end
 -- The best of the eight directions toward (dx, dy) whose next step is ground to stand on, keeping off burning ground.
 local function step_toward(e, dx, dy, fires)
@@ -313,7 +298,7 @@ local function nearest_of(e, list) return geometry.nearest(list, e.position) end
 local function kite_vector(rec, hostile, fires)
   local e = rec.entity
   rec.defense = rec.defense or {}
-  local list = attackers(hostile)
+  local list = attackers(e, hostile)
   local nearest, nd = nearest_of(e, list)
   if not nearest then return nil end
   local i = e.selected_gun_index or 1
@@ -678,7 +663,7 @@ jobs.kinds.evade = {
     -- In a vehicle: off, away from whatever is hitting it (the driver's fire is engineer.defend's).
     local v = e.vehicle
     if v and v.valid and M.combat_drive then
-      local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
+      local nearest = nearest_of(e, attackers(e, hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
         motion.stop(v)
@@ -703,7 +688,7 @@ jobs.kinds.evade = {
         hostile = {}
         for _, en in ipairs(job.snap) do if en.valid then hostile[#hostile + 1] = en end end
       end
-      local list = attackers(hostile)
+      local list = attackers(e, hostile)
       if M.flight_over(job, list, now) then
         (rec.defense or {}).calm_until = now + CALM
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}

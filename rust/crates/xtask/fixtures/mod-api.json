@@ -1223,6 +1223,7 @@
     "turret": "number",
     "way": "function",
     "withdraw": "number",
+    "worms_by": "function",
     "would_help": "function"
   },
   "calm_round": {
@@ -1571,6 +1572,7 @@
     "capsule_nothing": "function",
     "clear_short": "function",
     "clear_stalled": "function",
+    "clear_unread": "function",
     "electric_unpowered": "function",
     "enemies_at_turret": "function",
     "errands_off": "function",
@@ -5213,6 +5215,11 @@
   },
   "status": {
     "kind": "function"
+  },
+  "step_pick": {
+    "by_worms": "function",
+    "choose": "function",
+    "wrap": "function"
   },
   "steps": {
     "MAX": "number",

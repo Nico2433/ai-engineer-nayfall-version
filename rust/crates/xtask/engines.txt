@@ -183,7 +183,7 @@
 1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
 1 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count tool/tools_action: stays, because it hands to_hand to the job engine and counts nothing
-2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
+2 look-clock combat/clear_stages: stays, because a gather brings nothing to make from an unread base: at the one clock's 10 s the clear would be refused for parts lying unread, so it waits a minute, then says gather_unseen
 1 look-clock combat/door: asks whether it was all read, to say so
 1 look-clock job/obtain: stays, because it only asks whether the base is read
 1 count auto/autopilot_keep: part: keeping labs fed says it is still looking
