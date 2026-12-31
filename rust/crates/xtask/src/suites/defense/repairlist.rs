@@ -223,7 +223,7 @@ async fn mend_held(server: &Server) -> R<()> {
         (
             "a turret among worms",
             "e.insert{name = 'firearm-magazine', count = 50} local t = s.create_entity{name = 'gun-turret', position = {90, 0}, force = e.force} mod('core.built').add(rec, t) \
-             for _, p in pairs({{117, 0}, {90, 27}}) do s.create_entity{name = 'small-worm-turret', position = p, force = 'enemy'} end",
+             for _, p in pairs({{116, 0}, {90, 26}, {64, 0}, {90, -26}}) do s.create_entity{name = 'small-worm-turret', position = p, force = 'enemy'} end",
         ),
     ] {
         ask(&format!(
