@@ -2,7 +2,6 @@
 
 local handcraft = require("scripts.core.handcraft")
 local sorted = require("scripts.core.sorted")
-local put_away = require("scripts.core.put_away")
 local P = {}
 local M = P -- (replaced by the facade in init: its hooks are read at call time)
 
@@ -26,11 +25,12 @@ function P.from_base(rec, list, raw, own, by)
   local names = sorted.keys(raw)
   for _, name in ipairs(names) do add(name, raw[name]) end
   if #order == 0 then return nil end
+  -- (Only the force's places: its own and what it was given come by supply's row `build`.)
+  local apart = M.apart(rec, by)
   for _, want in ipairs(order) do
     if not main or main.get_insertable_count({name = want[1], quality = "normal"}) > 0 then
-      -- (What an order put away is left there by its own works.)
-      local src, scanning = M.base.find(rec, want[1], "normal", want[2], not by and put_away.units(rec, want[1]) or nil)
-      if scanning then return nil, "looking through the base for " .. order[1][1] end
+      local src, scanning = M.base.find(rec, want[1], "normal", want[2], apart(want[1]))
+      if scanning then return nil, {code = "base_unread", item = order[1][1]} end
       if src then
         -- (`all`: the whole of it, for one that goes round several sources in one errand.)
         -- (A line's few coal a stop: along the belt in one go.)

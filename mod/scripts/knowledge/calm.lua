@@ -281,13 +281,13 @@ local function trip(e, to, own, died)
   if n > 0 then
     return "units", v, {code = "trip_units", n = n, within = M.corpse}
   end
-  if level == "death" then return level, v, "sure death (" .. M.seen(v) .. ")" end
+  if level == "death" then return level, v, {code = "trip_sure_death", because = M.sight(v)} end
   if level == "safe" then return nil, v end
   -- (Stronger too: what it has on pays less on this way than what it had on then would.)
   if died and not M.changed(died, v) and not (died.had and v.damage < 0.9 * estimate(e, to, true, list, nil, died.had).damage) then
     return "died", v, {code = "trip_died", worse = v.damage * 0.9 > died.damage, damage_then = died.damage, because = M.sight(v)}
   end
-  if own then return level, v, "a risky way (" .. M.seen(v) .. ")" end
+  if own then return level, v, {code = "trip_risky", because = M.sight(v)} end
   return nil, v, warning(v)
 end
 
@@ -370,7 +370,56 @@ local function ordered(e, to, short, stay, back)
   return nil, {code = "order_death", x = math.floor(to.x), y = math.floor(to.y), because = M.sight(v), help = M.help(v)}, v
 end
 
--- May the body go to `to`? By `who` asks: "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
+-- A clear's and a reload's rows stop at where a gun's reach ends, whatever it would cost: its range and the walker's margin.
+local LEAST = 16 -- tiles: a nest has no range, and a clear keeps this far off one
+function M.reach(f) return math.max(range_of(f.prototype), LEAST) + way.MARGIN end
+-- The first of `foes`, but those in `but`, whose reach a leg of the way through `points` comes within. `from`: walking away from one
+-- isn't passing it (no nearer to it than 4 short of where it stood).
+local function passed(points, foes, but, from)
+  local within = {}
+  for _, f in ipairs(foes) do
+    if not (but and but[f.unit_number]) then
+      local reach = M.reach(f)
+      if from then reach = math.min(reach, geometry.distance(from, f.position) - 4) end
+      within[#within + 1] = {thing = f, reach = reach}
+    end
+  end
+  for i = 2, #points do
+    for _, w in ipairs(within) do
+      if geometry.to_segment(w.thing.position, points[i - 1], points[i]) < w.reach then return w.thing end
+    end
+  end
+end
+-- "clear": `path`, the points of the walk from where it stands, passes no nest or worm but those of `but` (the group it dashes at,
+-- {[unit number] = true}).
+local function clear_row(e, o)
+  local far = 0
+  for _, p in ipairs(o.path) do far = math.max(far, geometry.distance(e.position, p)) end
+  local thing = passed(o.path, enemies.near(e.surface, e.force, e.position, far + 50, enemies.BASE_TYPES), o.but, e.position)
+  return {go = thing == nil, thing = thing}
+end
+-- "reload": neither `to` nor the way `path` to it, when given, is within reach of a worm or another's gun. (Units a reload weighs by
+-- its own guns and the turrets': combat/reload_safety.)
+local function reload_row(e, to, o)
+  local points = o.path or {to, to}
+  local far = 0
+  for _, p in ipairs(points) do far = math.max(far, geometry.distance(to, p)) end
+  local thing = passed(points, enemies.near(e.surface, e.force, to, far + 64, GUNS))
+  return {go = thing == nil, thing = thing}
+end
+
+-- A waypoint round what reaches the way of `e` to `to`, or nil. By who asks: "clear" (`but`: the group it dashes at, {[unit number] =
+-- true}): each nest and worm by M.reach, both sides tried. (A walk's is calm_round.way_round, asked as its path is judged.)
+function M.round(e, to, who, about_way)
+  assert(who == "clear", "calm: no way round for: " .. tostring(who))
+  local but, circles = about_way.but, {}
+  for _, t in ipairs(enemies.near(e.surface, e.force, e.position, geometry.distance(e.position, to) + 60, enemies.BASE_TYPES)) do
+    if not but[t.unit_number] then circles[#circles + 1] = {x = t.position.x, y = t.position.y, r = M.reach(t)} end
+  end
+  return calm_round.abreast(circles, e.position, to)
+end
+
+-- May the body go to `to`? By `who` asks: "clear" and "reload" (the rows above); "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
 -- as far as isn't), "work" (the mod's own on the way of its job: below MUCH of what it can take, never by a nest nor among a CROWD, but `wins`: weighed up to meet them; `back`), "trip" (one that can wait: its
 -- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged
 -- by). The answer: `go`, `code` (what speaks against it: "death", "risky", "near", "died"; "risky" is nothing against work), `by`
@@ -379,6 +428,8 @@ end
 -- Changes nothing.
 function M.may(e, to, who, about_way)
   local o = about_way or {}
+  if who == "clear" then return clear_row(e, o) end
+  if who == "reload" then return reload_row(e, to, o) end
   if who == "order" then
     local spot, line, v = ordered(e, to, o.short, o.stay, o.back)
     return {go = spot ~= nil, code = not spot and "death" or line and "risky" or nil, by = spot, words = line and words.say(line), v = v}
@@ -524,7 +575,6 @@ local function ahead(e, walk, path)
   for _, f in ipairs(enemies.near(e.surface, e.force, e.position, NEAR_BODY, enemies.ROAMING_TYPES)) do
     if attacks(f) then list[#list + 1] = f end
   end
-  if walk.by then return list[1] and list or nil end
   local kept = M.guns_along(e, walk, path)
   local now = (walk.index or 1) + 1 -- (of the points, whose first is where it stood)
   for _, f in ipairs(kept.list) do
@@ -565,6 +615,12 @@ function M.turns(e, to, who, back, own, path, first, on)
       list = list and list[1] and list
       local more = list and after(e, on)
       level, v = judged(e, to, false, list, points, nil, nil, more == ALONE and more or nil)
+      -- (On a leg round one worm or turret, the others that reach the leg itself: what comes after it is looked at from its end.)
+      local kept = on.by and level ~= "death" and M.guns_along(e, on, path)
+      if kept and kept.list[1] then
+        local l, w = judged(e, on.by, false, kept.list, thinned(kept.points))
+        if l == "death" then level, v = l, w end
+      end
     else
       local list, tiles = ahead(e, on, path)
       if not list then return nil end
@@ -574,7 +630,7 @@ function M.turns(e, to, who, back, own, path, first, on)
     end
     -- (The mod's own work: what worms and turrets do to it counts from half of what it can take, no rounds of its own stop them, and a body
     -- hit flees and comes by again. The way round them has been tried by now. An order goes unless it is sure death.)
-    if who == "work" and level ~= "safe" and (v.by_guns or 0) > GUNS_MOST * v.pool then level = "death" end
+    if who == "work" and not on.by and level ~= "safe" and (v.by_guns or 0) > GUNS_MOST * v.pool then level = "death" end
     if level == "death" then
       if first then return nil, {code = "not_gone_death", because = M.sight(v), stays = stays(v)} end
       return nil, {code = "turned_death", because = M.sight(v), stays = stays(v)}

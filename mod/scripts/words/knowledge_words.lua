@@ -14,6 +14,8 @@ return {
   not_gone_death = function(r, to, say) return "Not gone: going there is sure death (" .. say(r.because, to) .. ")" end,
   turned_reaches = function(r, to, say) return "Turned back: a worm or turret reaches the way there (" .. say(r.because, to) .. ")" end,
   -- Why a trip isn't begun: `n` units within `within` tiles.
+  trip_sure_death = function(r, to, say) return "sure death (" .. say(r.because, to) .. ")" end,
+  trip_risky = function(r, to, say) return "a risky way (" .. say(r.because, to) .. ")" end,
   trip_units = function(r) return "deadly: " .. r.n .. " hostile units near the corpse or on the way (within " .. r.within .. " tiles)" end,
   -- `worse`: it looks worse than what that trip was judged by, `damage_then` of damage.
   trip_died = function(r, to, say)

@@ -32,7 +32,7 @@ function P.init(M, shared)
   local VERIFY_SHARE = shared.VERIFY_SHARE
 
   -- Whether `g` is a goal added to feed others.
-  function M.is_supply(g) return g.add_tag ~= nil and g.add_tag:find("^supply") ~= nil end
+  M.is_supply = ledger.is_supply
 
   -- Whether `g` is given what the base supplies (the engineer or the bus carries it to its machines): a line or an
   -- outpost makes its own, and a supply goal asks for none.

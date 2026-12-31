@@ -64,6 +64,7 @@ mod scorched;
 mod searches;
 mod seat;
 mod siege;
+mod siege_acid;
 mod siege_guns;
 mod siege_supplies;
 mod siege_support;
@@ -114,6 +115,7 @@ use sally::*;
 use scorched::scorched;
 use searches::searches;
 use siege::*;
+use siege_acid::{guard_acid, siege_acid};
 use siege_support::*;
 use storm_under::storm_under;
 use targets::*;
@@ -651,13 +653,13 @@ pub(super) const CASES: &[&str] = &[
     "discharge", "keepwait", "fights", "gleba", "storm", "stormwork", "stormunder", "lignumis",
     // (The cases of the default server's body.)
     "arm", "fortify", "biters", "upkeep", "counters", "artillery", "vehicle", "attacked", "scripted", "attacknote",
-    "fighttold", "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "heal",
+    "fighttold", "comesthrough", "spiderleft", "sally", "sallytwo", "sallytime", "reach", "loadedonce", "kit", "kitchests", "gearback", "heal",
     "acid", "acidstand", "kiting", "kitetrace", "vweapons", "shotgun", "crafted", "carried", "capprobe",
-    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegeunder", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "whofires", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "aimparked", "aimgone", "turretgone", "pellets", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "huntfar", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunswap", "gunagain", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmkept", "calmghost", "calmcloser", "calmarm", "calmbehind", "calmbeside", "calmgate", "calmcomes", "calmfetch", "calmend", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "wayback", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "armrole", "armpays", "armorder", "armsecond", "armfluid", "kitmade", "armmade", "armtwo", "armalone", "armholds", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stoprounds", "stopkit", "stoporders", "armwaiting", "armstand", "armbrings", "armtwice", "armagain", "armclaimed", "armsome", "armslow", "armready", "armworn", "armbetter", "vehbreaks", "armfed", "armparts", "armstray",
+    "gridoffer", "kitfuel", "vehfuel", "slotamount", "turretammo", "upgradewaits", "upgradeahead", "reading", "overrun", "gunpart", "gunsiege", "siegerounds", "siegeout", "siegeover", "siegeclose", "siegeshut", "siegeunder", "siegeacid", "guardacid", "siegewalk", "siegespot", "siegepocket", "siegesecond", "seatreload", "whofires", "clearbitten", "clearkeeps", "clearfallback", "clearmeasure", "clearleft", "clearmaking", "clearresists", "clearfleet", "clearsettled", "aimparked", "aimgone", "turretgone", "pellets", "siegedepth", "noround", "fallturrets", "fallstay", "huntsaid", "wayout", "again", "threeways", "huntfar", "judges", "gunsupplies", "gunground", "gundry", "guntrees", "gunbehind", "guncreep", "gunswap", "gunagain", "gunmany", "gunfollow", "keepout", "keepcopy", "keepitem", "holdammo", "holdturret", "holdcloud", "holdrunout", "holdblast", "upgradeholds", "clearsizing", "mendheld", "ammoback", "ownpack", "owedleft", "askonly", "bittensilo", "stopmend", "robotsask", "mendorder", "triploads", "bombheld", "flypast", "wormwalk", "nopacks", "craftsources", "craftslots", "kitrole", "armfar", "gunvalue", "hunt", "powered", "ridehit", "ground", "turrets", "calmworm", "calmsmall", "calmmodded", "calmown", "calmpeace", "calmaway", "calmunread", "calmkept", "calmghost", "calmcloser", "calmarm", "calmbehind", "calmbeside", "calmgate", "calmcomes", "calmfetch", "calmend", "calmgrab", "calmagain", "calmwarn", "calmlast", "calmacross", "calmpast", "calmback", "calmahead", "calmfew", "calmround", "calmpack", "wayback", "tripguns", "tripshore", "armrounds", "armturrets", "armroom", "armmain", "armkind", "armsupport", "armwaits", "armurgent", "armheld", "armfull", "armrole", "armpays", "armorder", "armsecond", "armfluid", "kitmade", "armmade", "armtwo", "armalone", "armholds", "armbomb", "stoptable", "stopnext", "stopclear", "stopgoal", "stopcraft", "stopbitten", "stoprounds", "stopkit", "stoporders", "armwaiting", "armstand", "armbrings", "armtwice", "armagain", "armclaimed", "armsome", "armslow", "armready", "armworn", "armbetter", "vehbreaks", "armfed", "armparts", "armstray",
     "posts",
     "bystanders",
     "flee",
-    "fleeways", "runheld", "fleeworm", "wayedge", "waybehind", "waycrowd", "waylost", "wayorder", "wayblock", "waytake", "wayinsert", "waylake", "wayagain", "wayarmor", "waybuilt", "waystep", "waybeside", "waygoal", "fleewater", "fleehome",
+    "fleeways", "runheld", "fleeworm", "wayedge", "waybehind", "waycrowd", "waylost", "wayorder", "wayblock", "waytake", "wayinsert", "waylake", "wayagain", "wayarmor", "waybuilt", "waystep", "waybeside", "wayone", "wayleg", "waygoal", "fleewater", "fleehome",
 ];
 
 async fn body(server: &Server) -> R<()> {
@@ -746,6 +748,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if start(server, "kitchests").await? {
         kit_chests(server, &mut feed).await?;
+    }
+    if start(server, "gearback").await? {
+        gear_back(server, &mut feed).await?;
     }
     if start(server, "heal").await? {
         heal(server, &mut feed).await?;

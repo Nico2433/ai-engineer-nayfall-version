@@ -7,6 +7,7 @@ local geometry = require("scripts.core.geometry")
 local deaths = require("scripts.crew.deaths")
 local jobs_walking = require("scripts.job.jobs_walking")
 local how_near = require("scripts.knowledge.calm")
+local words = require("scripts.words.init")
 local stopped = require("scripts.crew.stopped")
 local gui = require("scripts.ui.gui")
 local approach = jobs_walking.approach
@@ -89,24 +90,25 @@ function M.grab_under_fire(rec)
   end)
 end
 
--- Why an ordered trip to the corpse `c` isn't begun (knowledge/calm.may, a trip), or nil; with the figures it was judged by and the line
+-- Why an ordered trip to the corpse `c` isn't begun (knowledge/calm.may, a trip), a reason, or nil; with the figures it was judged by and the line
 -- the reply says of a risky way. An arming under way is waited for: the way is asked again as it sets out (the job's tick).
 local function refused(rec, c, armed)
   local e = rec.entity
   -- (Arming under way: judged again once armed, but what it reads now is said with the reply.)
   if M.arming(rec) and not armed then
     local no, _, warning = refused(rec, c, true)
-    local now = no and ("As I am now: " .. no:gsub("^Not started: ", "")) or warning
-    return nil, nil, now and ("I judge the trip again once I'm armed, and may refuse it then. " .. now) or nil
+    local now = no and {code = "as_now", because = no} or warning
+    return nil, nil, now and words.say({code = "judge_again", because = now}) or nil
   end
   local trip = how_near.may(e, c.entity.position, "trip", {asked = true, died = c.tried})
   local v, why = trip.v, trip.words
   if trip.go then return nil, v, why end
-  local left = deaths.seconds_left(c)
-  local lasts = left and (". The corpse lasts " .. math.ceil(left / 60) .. " more minutes") or ""
-  if trip.code == "death" then why = "the trip to the corpse at " .. serpent.line(c.position) .. " is " .. why end
-  return "Not started: " .. why .. ". What would make it possible: " .. how_near.would_help(v) .. lasts, v
+  if trip.code == "death" then why = {code = "corpse_trip", spot = serpent.line(c.position), because = why} end
+  return {code = "trip_blocked", because = why, help = how_near.help(v), left = deaths.seconds_left(c)}, v
 end
+
+-- A refusal of `refused`'s ends the order, or the trip, in its words.
+local function fail(no) util.fail(words.say({code = "not_started", because = no})) end
 
 -- The next corpse of an explicit trip: ranked, not `skipped`, and not `refused`. Returns the entry, or nil and the reason the first one
 -- was refused (nil when none is left at all).
@@ -168,7 +170,7 @@ local kind_recover = {
       if not c then util.fail("None of the engineer's own corpses is at " .. serpent.line({x = args.x, y = args.y}) .. " (the corpses of other players are never taken)") end
       if c.entity.surface ~= e.surface then util.fail("The corpse is on " .. c.entity.surface.name .. ", another surface") end
       local no, odds, warning = refused(rec, c)
-      if no then util.fail(no) end
+      if no then fail(no) end
       job.odds, job.warning = odds, warning
     else
       local all = deaths.corpses(rec)
@@ -176,7 +178,7 @@ local kind_recover = {
       if #deaths.ranked(all, e.surface, e.position) == 0 then util.fail("The corpses are on another surface") end
       local why
       c, why = next_corpse(rec, job)
-      if not c then util.fail(why) end
+      if not c then fail(why) end
       job.all, job.taken, job.recovered = true, 0, 0
     end
     job.corpse, job.target = c.entity, util.pos(c.entity.position)
@@ -195,7 +197,7 @@ local kind_recover = {
     local waited = not job.quiet and not job.odds and job.corpse and job.corpse.valid and deaths.find(rec, job.corpse)
     if waited then
       local no, odds, warning = refused(rec, waited)
-      if no then util.fail(no) end
+      if no then fail(no) end
       job.odds, job.warning = odds, warning or job.warning
     end
     local there = job.corpse and job.corpse.valid and job.corpse.surface

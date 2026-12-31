@@ -86,7 +86,7 @@ end
 
 -- One kind's answer with `stock` more turrets (`more` rounds) than the pack's `held` (`spare` rounds); nil: none is laid.
 local function count(e, held, stock, spare, more, targets, seconds, cost)
-  local most = math.min(clear_scan.TURRET_CAP, held + stock, math.floor((spare + more) / LEAST))
+  local most = math.min(clear_scan.SUPPORT_MOST, held + stock, math.floor((spare + more) / LEAST))
   -- (The first of the pack's is laid as it is; every other, and every one fetched, only for more than it costs to lay.)
   local n = math.min(held, most, 1)
   while n < most and saved(targets, seconds, n + 1) - saved(targets, seconds, n) > cost do n = n + 1 end
@@ -109,14 +109,14 @@ function M.support(rec, ask)
     local held = e.get_item_count(item)
     local stock, place, answer = 0, nil, nil
     if may_go then
-      stock, place, answer = base_holds(rec, item, math.max(clear_scan.TURRET_CAP - held, 1), ask.by)
+      stock, place, answer = base_holds(rec, item, math.max(clear_scan.SUPPORT_MOST - held, 1), ask.by)
       unread = unread or answer.state == "wait"
     end
     local rounds = {}  -- (by ammo: {stock, place})
     local ammo = ap and arms.pick{holder = {get_item_count = function(name)
       local spare = util.turret_spare(e, name)
       if may_go and not rounds[name] then
-        local n, at, a = base_holds(rec, name, clear_scan.TURRET_CAP * EACH, ask.by)
+        local n, at, a = base_holds(rec, name, clear_scan.SUPPORT_MOST * EACH, ask.by)
         unread = unread or a.state == "wait"
         rounds[name] = {n = n, place = at}
       end

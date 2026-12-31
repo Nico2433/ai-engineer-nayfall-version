@@ -2,7 +2,6 @@
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
 local words = require("scripts.words.init")
 local util = require("scripts.core.util")
-local arms_line = require("scripts.knowledge.arms_line")
 local enemies = require("scripts.core.enemies")
 local turret_filter = require("scripts.core.turret_filter")
 local base_supply = require("scripts.job.base_supply")
@@ -10,6 +9,7 @@ local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local crafts = require("scripts.crew.crafts")
 local build_site = require("scripts.job.build_site")
+local fight_turret = require("scripts.combat.fight_turret")
 local threat = require("scripts.knowledge.threat")
 local gunproto = require("scripts.core.gun_proto")
 local engineer = require("scripts.crew.engineer")
@@ -152,14 +152,13 @@ local function fortify_siege(rec, job)
       -- (Asked again here: the position moves up as the nests fall.)
       local spot = support_spot(e, sup, job.group, first, job.stand, i)
       if spot then
-        local t = build_site.place(rec, {name = sup.proto, position = spot, force = e.force,
-          direction = util.facing(prototypes.entity[sup.proto], ux, uy)}, {item = sup.item})
+        local t = fight_turret.put(rec, {item = sup.item, name = sup.proto, at = spot,
+          direction = util.facing(prototypes.entity[sup.proto], ux, uy), ammo = sup.ammo, each = sup.each, told = job})
         if t then
           job.placed = job.placed + 1
           job.turrets[#job.turrets + 1] = t
           job.siege.support[#job.siege.support + 1] = t
           clear_walk.post(job, t, sup.item, true)
-          defense.load_turret(rec, job, t, sup.ammo, sup.each)
         end
       end
     end
@@ -187,22 +186,6 @@ function stages.siege_approach(rec, job)
   job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
 end
--- The target now, of those in the gun's reach: one no tree or rock is in the way of first, then a worm (they decide where the
--- position can be), else the nest feeding the waves; the nearest.
-local function siege_target(rec, job, plan)
-  local e, info = rec.entity, threat.ammo(plan.ammo)
-  local best, bd, bk
-  local group = alive(job.group)
-  for _, t in ipairs(group) do
-    local d = util.distance(e.position, t.position)
-    if d <= plan.range - 1 then
-      local k = (arms_line.blocked(rec, t, info) and 0 or 2) + (t.type == "turret" and 1 or 0)
-      if not best or k > bk or (k == bk and d < bd) then best, bd, bk = t, d, k end
-    end
-  end
-  -- (A nest or worm standing before it takes the round: that one first.)
-  return best and arms_line.first_hit(rec, best, group, info)
-end
 local function siege_end(rec, job)
   turret_filter.off(job)
   engineer.halt(rec)
@@ -217,6 +200,23 @@ local function close_on(e, left, range)
     if not nd or d < nd then near, nd = t, d end
   end
   if nd - (range - 1) <= CLOSE_TILES then return near end
+end
+-- The way off burning ground under it, to the spot the siege's own rule gives (`clear_siege_spot.off_fire`), and with none
+-- away from what is left; nil: nothing burns there.
+local function off_fire(rec, job, left, range)
+  local e, hold = rec.entity, job.burnt
+  local fires = H.hazards_at(e.surface, e.position, siege_spot.OFF_FIRE + 2)
+  local function burns(p) return H.burning(fires, p, 1.6) > 0 end
+  if not burns(e.position) then job.burnt = nil return nil end
+  local spot = hold.spot
+  -- (Asked again once it is there or that burns too; with none, not on every tick.)
+  if (not spot or burns(spot) or util.distance(e.position, spot) < 0.5) and game.tick >= (hold.look_at or 0) then
+    spot = siege_spot.off_fire(e, left, standing(job), range, burns)
+    hold.spot, hold.look_at = spot, game.tick + 30
+  end
+  -- (Straight for it: weighed against the fires on the way, a step turned back.)
+  if spot then return H.step_toward(e, spot.x - e.position.x, spot.y - e.position.y, {}) end
+  return H.way_out(e, hold, e.position.x - left[1].position.x, e.position.y - left[1].position.y)
 end
 function stages.siege_fire(rec, job)
   local e, plan = rec.entity, job.plan
@@ -254,7 +254,8 @@ function stages.siege_fire(rec, job)
       local d = util.distance(e.position, u.position)
       if enemies.moves(u.type) and (d <= ON_IT or d <= reaches(u.prototype) + 1) then near[#near + 1], cut = u, math.max(cut, d + 1) end
     end
-    job.cut, job.biter = cut, near[1] and {x = near[1].position.x, y = near[1].position.y}
+    local on_it = engineer.choose(rec, "siege_off", {about = near, slot = plan.gun}).target
+    job.cut, job.biter = cut, on_it and {x = on_it.position.x, y = on_it.position.y}
     rec.defense = rec.defense or {}
     -- (Kiting toward the turrets - back from the nest, never nearer to it.)
     job.move = #near > 0 and defense.kite(rec, near) or nil
@@ -264,7 +265,15 @@ function stages.siege_fire(rec, job)
       if not job.siege.met[u.unit_number] then job.siege.met[u.unit_number], job.siege.near = true, (job.siege.near or 0) + 1 end
     end
   end
-  local target = siege_target(rec, job, plan)
+  local target = engineer.choose(rec, "siege", {group = alive(job.group), ammo = plan.ammo, range = plan.range, slot = plan.gun}).target
+  -- (Burning ground under it and nothing near to keep off - a kite weighs the fires itself: off it, firing on what is in reach.)
+  local way = job.burnt and not job.move and off_fire(rec, job, left, plan.range)
+  if way then
+    job.current = nil
+    motion.step(rec, way)
+    engineer.aim(rec, target and {slot = plan.gun, at = target.position, may_cut = ON_IT} or {hold = true})
+    return
+  end
   if not target then
     -- (With biters on it, it goes on keeping them off: walking back for the reach at the same time, the two cancelled each other
     -- tick by tick and it stood there being bitten.)
@@ -364,18 +373,13 @@ local ON_ME = 15            -- enemies this near a rocket still waiting are deal
 -- Another loaded gun in hand and the trigger left to the reflex (crew/engineer_reflex), so the engineer defends itself while the
 -- rocket waits; false when it has no other gun.
 local function stand_by(rec, job, plan)
-  local e = rec.entity
   if not engineer.locked(job) then return true end
-  local slots = e.get_inventory(defines.inventory.character_ammo)
-  for i = 1, #slots do
-    if i ~= plan.gun and slots[i].valid_for_read and threat.blast(slots[i].name) == 0 then
-      cease(rec)
-      engineer.aim(rec, {slot = i})
-      engineer.unlock(job)
-      return true
-    end
-  end
-  return false
+  local other = engineer.choose(rec, "stand_by", {slot = plan.gun}).slot
+  if not other then return false end
+  cease(rec)
+  engineer.aim(rec, {slot = other})
+  engineer.unlock(job)
+  return true
 end
 function stages.atomic_fire(rec, job)
   local e, plan = rec.entity, job.plan

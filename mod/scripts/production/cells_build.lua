@@ -69,7 +69,7 @@ function P.init(M, shared)
     end
     local how, steps, partial = h.stage(rec, w, {label = goal.item .. " line", places = places, extra = extra, row = "goal"})
     if how == "wait" then return steps, partial end
-    if how == "taken" then return nil, goals.ground_words(rec, goal, steps), true end
+    if how == "taken" then return nil, goals.ground_words(rec, goal, steps), not goals.stood(goal) end
     if how == "done" then
       goal.block.placed = true
       return nil
@@ -129,7 +129,7 @@ function P.init(M, shared)
     local surface = e.surface
     local fuel = goals.burner_fuel(proto, surface, e.force, home)
     if fuel then return fuel, true, {} end
-    local held = feed.choose(rec, proto, nil, feed.asked(rec, goals.work_fuel(e, 1), home))
+    local held = feed.choose(rec, proto, nil, feed.asked(rec, goals.work_fuel(e, 1), home, goals.outside))
     if held and e.get_item_count({name = held, quality = "normal"}) > 0 then return held, false, {} end
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
@@ -186,7 +186,7 @@ function P.init(M, shared)
       count = math.min(FLUID_FUEL, e.get_item_count(fuel)), x = F.machine.position.x, y = F.machine.position.y}} or nil
     local how, steps, partial = h.stage(rec, w, {label = goal.item .. " fluid line", places = fluid_line.places(b, e.surface, e.force, goal, rec), extra = extra, row = "goal", behind = fill})
     if how == "wait" then return steps, partial end
-    if how == "taken" then return nil, goals.ground_words(rec, goal, steps), true end
+    if how == "taken" then return nil, goals.ground_words(rec, goal, steps), not goals.stood(goal) end
     if #steps == 0 then
       local ok, why = fluid_line.built(rec, goal)
       -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
@@ -369,7 +369,7 @@ function P.init(M, shared)
           local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
           if not (ifuel and ifuel.is_empty()) then return false end
           -- (The fuel the round would give it: what is held for something else isn't burnt.)
-          local ask = feed.asked(rec, goals.work_fuel(e, 1), ins.position)
+          local ask = feed.asked(rec, goals.work_fuel(e, 1), ins.position, goals.outside)
           local pick = feed.choose(rec, ins.prototype, ins, ask)
           local q = pick and ask.quality[pick] or "normal"
           local held = pick and e.get_item_count({name = pick, quality = q}) or 0
@@ -528,8 +528,8 @@ function P.init(M, shared)
   -- is still to be placed, or nil. Trees, rocks, items and characters are cleared or stepped round by the placing job; a
   -- part replaced by another of its kind (an upgraded machine) isn't in the way.
   -- A column whose ground was taken moves whole: what this engineer put up of it (rec.built) comes into its pack and a new
-  -- site is searched (near the named one, if any). The poles stay: what was built since may draw on them. A finished one is
-  -- never moved by itself: it is blocked (NO_PLACEMENT, which resume with x, y takes). Returns the step that does it (or nil
+  -- site is searched (near the named one, if any). The poles stay: what was built since may draw on them. One that stood is
+  -- never moved by itself: it goes on with its other parts, like every other kind. Returns the step that does it (or nil
   -- and why), or false to go on building here.
   local function move_site(rec, goal, h, b, list)
     local e = rec.entity
@@ -538,10 +538,7 @@ function P.init(M, shared)
       local other = in_the_way(rec, places)
       if not other then return false end
       local why = {code = "machines_ground", name = other.name, at = other.position, item = goal.item}
-      if goals.stood(goal) or goal.was_complete then
-        if goals.ground_blocks(rec, goal, "column", why) then return nil, why end
-        return false
-      end
+      if goals.stood(goal) then return false end
       goal.moving = true
       goals.touch(goal, rec.id)
       goal.trace[#goal.trace + 1] = words.say(why) .. ": they move elsewhere"
@@ -650,7 +647,7 @@ function P.init(M, shared)
     local room, back
     if b.bus then room, back = bus_ends(rec, h) end
     local how, first, second, _, code = h.stage(rec, w, {label = "machines for " .. goal.item, places = block_places(b, list), row = "goal", before = room})
-    if how == "taken" then return nil, goals.ground_words(rec, goal, first), true end
+    if how == "taken" then return nil, goals.ground_words(rec, goal, first), not goals.stood(goal) end
     local action, waiting, steps, partial
     if how == "wait" then action, waiting = first, second else steps, partial = first, second end
     if how == "wait" and back and back[1] then

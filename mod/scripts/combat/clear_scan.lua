@@ -18,11 +18,15 @@ local SIGHT = 100             -- the engineer sees this far by itself
 local BASE_RADIUS = 200       -- "near the base" without a radius
 local POINT_RADIUS = 32       -- round a named point
 local LINK = 20               -- nests and worms this close to each other are one group
-local TURRET_CAP = 12
+-- What an assault puts down at most: two rows of SIEGE's six, the second still short of what a gun turret reaches from the
+-- first's side (a siege has no such limit: it stands out of every reach and takes what the waves call for).
+local ASSAULT_CAP = 12
+local KIT_TURRETS = 12        -- what arm brings for a job it can't size
+local SUPPORT_MOST = 12       -- support turrets of one kind a siege counts
 local MARGIN = match.MARGIN   -- on the turrets the estimate asks for
 local GROUP_TICKS = 5 * 60 * 60
 local NO_PROGRESS = 40 * 60
-local CHEST_ROUNDS = 200      -- turret ammo fetched from chests, with up to TURRET_CAP turrets
+local CHEST_ROUNDS = 200      -- turret ammo fetched from chests, with up to KIT_TURRETS turrets
 local CALM = 10 * 60          -- no biter near this long after the shells: the survivors aren't coming
 local function hostile(force, entity) return enemies.hostile(force, entity) end
 -- Spawners and worms (any mod's: enemy `unit-spawner` and `turret` entities) round `center` (`radius` nil: on the whole surface).
@@ -210,4 +214,4 @@ local function craftable(e, name)
   return handcraft.count(e, name)
 end
 
-return {BASE_RADIUS = BASE_RADIUS, CALM = CALM, CHEST_ROUNDS = CHEST_ROUNDS, GROUP_TICKS = GROUP_TICKS, LINK = LINK, MARGIN = MARGIN, NO_PROGRESS = NO_PROGRESS, POINT_RADIUS = POINT_RADIUS, SCAN = SCAN, SIGHT = SIGHT, TURRET_CAP = TURRET_CAP, alive = alive, counts = counts, craftable = craftable, dash = dash, fight = fight, foes = foes, foot_cost = foot_cost, shield_of = shield_of, groups = groups, healing = healing, home = home, hostile = hostile, keeping_up = keeping_up, positions = positions, reach_of = reach_of, targets = targets, worm_range = worm_range}
+return {BASE_RADIUS = BASE_RADIUS, CALM = CALM, CHEST_ROUNDS = CHEST_ROUNDS, GROUP_TICKS = GROUP_TICKS, LINK = LINK, MARGIN = MARGIN, NO_PROGRESS = NO_PROGRESS, POINT_RADIUS = POINT_RADIUS, SCAN = SCAN, SIGHT = SIGHT, ASSAULT_CAP = ASSAULT_CAP, KIT_TURRETS = KIT_TURRETS, SUPPORT_MOST = SUPPORT_MOST, alive = alive, counts = counts, craftable = craftable, dash = dash, fight = fight, foes = foes, foot_cost = foot_cost, shield_of = shield_of, groups = groups, healing = healing, home = home, hostile = hostile, keeping_up = keeping_up, positions = positions, reach_of = reach_of, targets = targets, worm_range = worm_range}

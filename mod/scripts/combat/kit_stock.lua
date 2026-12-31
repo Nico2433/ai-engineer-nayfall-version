@@ -16,11 +16,11 @@ local arms = require("scripts.knowledge.arms")
 local storm = require("scripts.combat.storm")
 local memory = require("scripts.crew.memory")
 local jobs_chests = require("scripts.job.jobs_chests")
-local base_supply = require("scripts.job.base_supply")
 local supply = require("scripts.job.supply")
 local defense_equipment = require("scripts.combat.defense_equipment")
 local marks = require("scripts.crew.marks")
 local left_pack = require("scripts.crew.left_pack")
+local put_away_chests = require("scripts.core.put_away")
 local H = defense.h
 local M = require("scripts.combat.kit_shared")
 local kit_roles = require("scripts.combat.kit_roles")
@@ -82,7 +82,7 @@ function M.remember_kit_chest(rec, wants)
       if c.unit_number == best and not containers.hands_off(c) then chest = c end
     end
   end
-  if not (chest and chest.valid) or memory.role_of(rec, chest) then return nil end
+  if not (chest and chest.valid) or memory.role_of(rec, chest) or memory.room(rec, chest.surface) <= 0 then return nil end
   memory.designate(rec, chest, "kit")
   return "I took the gear from the chest at " .. serpent.line(util.pos(chest.position)) .. " and remembered it as my kit chest (tell me if it isn't)"
 end
@@ -100,36 +100,50 @@ local function put_away(rec, items, tiers, tag)
   end
   return steps, left
 end
+-- Why gear stays on it, of `usable` chests it may put it in: they are full, or there is none. `some`: a part of it went.
+function M.keeping_words(rec, usable, some)
+  if usable == nil then
+    usable = 0
+    for _, c in ipairs(memory.chests(rec, "kit")) do if not put_away_chests.worked(c) then usable = usable + 1 end end
+  end
+  if usable == 0 then
+    return "I'm keeping my spare gear on me: give me a kit chest here (memory chest, role kit) that no loader or arm works on."
+  end
+  return "All " .. usable .. " chests I can use for gear are full" .. (some and "; the rest of the gear stays on me" or ": nothing was stored") .. ". Ask your owner for another chest."
+end
+-- Gear goes to the chest it came from or a kit chest; what its player asks to have stowed may also go to a storage chest or one
+-- they pointed at. Never to whichever chest is nearest.
 function M.stow(rec, args)
-  local e = rec.entity
   local first = args.first and args.first[1] and args.first -- (what was borrowed: the chest it came from before any)
   local tiers, whose = {first or nil}, {first and "the chest I borrowed it from" or nil}
-  -- (`args.kit`: the idle give-back of what is beyond the loadout goes to the kit chests first.)
-  if args.kit and #memory.chests(rec, "kit") > 0 then tiers[#tiers + 1], whose[#whose + 1] = memory.chests(rec, "kit"), "the kit chest" end
-  if #memory.chests(rec, "storage") > 0 then tiers[#tiers + 1], whose[#whose + 1] = memory.chests(rec, "storage"), "your storage chest" end
-  local allowed = jobs.allowed_chests(rec, nil, nil, true)
-  if #allowed > 0 then tiers[#tiers + 1], whose[#whose + 1] = allowed, "the chest you pointed at" end
-  if #tiers == (first and 1 or 0) then
-    local near = e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = containers.CHEST_TYPES}
-    table.sort(near, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
-    local res = base_supply.reservations(e.surface)
-    for i = #near, 1, -1 do if not jobs_chests.may_name(rec, near[i], res) then table.remove(near, i) end end
-    if near[1] then tiers[#tiers + 1], whose[#whose + 1] = near, "the nearest chest of yours" end
+  if #memory.chests(rec, "kit") > 0 then tiers[#tiers + 1], whose[#whose + 1] = memory.chests(rec, "kit"), "the kit chest" end
+  local own = args.kit or args.first -- (on its own judgement)
+  if not own then
+    if #memory.chests(rec, "storage") > 0 then tiers[#tiers + 1], whose[#whose + 1] = memory.chests(rec, "storage"), "your storage chest" end
+    local allowed = jobs.allowed_chests(rec, nil, nil, true)
+    if #allowed > 0 then tiers[#tiers + 1], whose[#whose + 1] = allowed, "the chest you pointed at" end
+    if #tiers == 0 then util.fail("No chest to store things in: give me a kit chest here (memory chest, role kit) or point at a storage chest") end
   end
-  if #tiers == 0 then if args.first then return {} end util.fail("No chest to store things in: none designated as storage, none pinged and none of yours within 40 tiles") end
   local items = {}
   for _, s in ipairs(args.items or M.surplus(rec)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
   local steps, left = put_away(rec, items, tiers, "stow")
   if #items == 0 then return {stowed = {}, note = "Nothing in the pack is gear I don't need: what is equipped, the kit's stock and the materials stay."} end
   local full
   if #left > 0 then
-    local count = 0
-    for _, list in ipairs(tiers) do count = count + #list end
-    full = "All " .. count .. " chests I can use are full" .. (#steps > 0 and "; the rest of the gear stays on me" or ": nothing was stored") .. ". Ask your owner for another chest."
+    local usable, seen = 0, {}
+    for _, list in ipairs(tiers) do
+      for _, c in ipairs(list) do
+        if c.valid and not seen[c.unit_number] then
+          seen[c.unit_number] = true
+          if not put_away_chests.worked(c) then usable = usable + 1 end
+        end
+      end
+    end
+    full = M.keeping_words(rec, usable, #steps > 0)
   end
   if #steps == 0 then
     -- (The owner's explicit call is always answered; the idle give-back says so once.)
-    if args.kit then memory.full_said(rec, true, full) end
+    if own then memory.full_said(rec, true, full) end
     return {stowed = {}, full = full, note = full}
   end
   if args.kit and #left == 0 then memory.full_said(rec, false) end
@@ -146,15 +160,11 @@ function M.stow(rec, args)
   started.note = "job_done says what went in. What is equipped, the kit's stock and materials stay on me."
   return started
 end
--- The gear back where it came from: `origin` ({[unit] = true}, the chests arm fetched from) first, then every kit chest, then the other
--- chests at hand (chests_near). {steps, left}: insert steps per chest that takes it (a full one passes it on), what none took.
+-- The gear back where it came from: `origin` ({[unit] = true}, the chests arm fetched from) first, then every kit chest; no other chest. {steps, left}: insert steps per chest that takes it (a full one passes it on), what none took.
 function M.give_back(rec, items, origin, tag)
-  local near = M.chests_near(rec)
-  local first, rest = {}, {}
-  for _, c in ipairs(near) do if origin and origin[c.unit_number] then first[#first + 1] = c end end
-  for _, c in ipairs(near) do if not (origin and origin[c.unit_number]) then rest[#rest + 1] = c end end
-  local kit = memory.chests(rec, "kit")
-  local steps, left = put_away(rec, items, {first, kit, rest}, tag)
+  local first = {}
+  for _, c in ipairs(M.chests_near(rec)) do if origin and origin[c.unit_number] then first[#first + 1] = c end end
+  local steps, left = put_away(rec, items, {first, memory.chests(rec, "kit")}, tag)
   return steps, left
 end
 function M.kit_chest(rec) return memory.chest(rec, "kit") end -- (the first; the kit chests are memory.chests(rec, "kit"))
@@ -411,7 +421,8 @@ local function give_back_idle(rec, e, d)
   d.hoard_next, d.hoard_looked = game.tick + 1800, game.tick
   local items = M.hoard(rec)
   if #items == 0 then return false end
-  local kits = memory.chests(rec, "kit")
+  local kits = {}
+  for _, c in ipairs(memory.chests(rec, "kit")) do if not put_away_chests.worked(c) then kits[#kits + 1] = c end end
   if #kits == 0 then
     kept(rec, d, {"ai-engineer-chat.gear-no-chest"}, "Gear beyond my loadout is in my pack and no kit chest is known to put it in: tell me which chest is the kit chest.", #items, true)
     return false

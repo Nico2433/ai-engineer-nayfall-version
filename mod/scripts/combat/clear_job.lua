@@ -28,6 +28,7 @@ local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local remote = require("scripts.combat.vehicle_remote")
 local fleet = require("scripts.combat.clear_fleet")
+local clear_late = require("scripts.combat.clear_late")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
@@ -42,7 +43,7 @@ local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local POINT_RADIUS = clear_scan.POINT_RADIUS
 local SCAN = clear_scan.SCAN
-local TURRET_CAP = clear_scan.TURRET_CAP
+local KIT_TURRETS = clear_scan.KIT_TURRETS
 local alive = clear_scan.alive
 local counts = clear_scan.counts
 local fight = clear_scan.fight
@@ -290,7 +291,9 @@ function stages.hunt(rec, job)
   count_dead(job)
   if #units == 0 then
     cease(rec)
-    return finish(rec, job, nil)
+    local more, left = clear_late.last_look(rec, job, choose)
+    if more then next_stage(job, "pick") return end
+    return finish(rec, job, left)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
   if game.tick % 60 == 0 and not job.after_hunt then
@@ -310,12 +313,7 @@ function stages.hunt(rec, job)
         local plan, why, lacks = choose(rec, job, group)
         if plan or lacks then
           -- (Short of something for it: `pick` goes for that first, as for any group, and says it if it can't.)
-          group.followed = true
-          job.groups[#job.groups + 1] = group
-          for _, t in ipairs(group) do job.all[#job.all + 1] = t end
-          local spawners = counts(group)
-          job.total, job.spawners = job.total + #group, job.spawners + spawners
-          job.followed = (job.followed or 0) + 1
+          clear_late.take(job, group, true)
           next_stage(job, "pick")
           return
         end
@@ -429,6 +427,8 @@ local function run(rec, job)
   if job.turrets then clear_walk.tally(job) clear_walk.retake(rec, job) end
   -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
   if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
+  -- (Burning ground under it: off it before the stage goes on. The siege's fire stage sees to its own.)
+  if job.burnt and job.stage ~= "siege_fire" and H.step_off(rec, job, alive(job.group or {})[1]) then return end
   return stages[job.stage](rec, job)
 end
 jobs.kinds.clear = {
@@ -517,7 +517,7 @@ function M.sizer(rec, list)
     for _, g in ipairs(found) do
       local need = turret_need.need(e, g, foes(e, g), proto, ammo, stats)
       if not need then return nil end
-      n = math.max(n, math.min(need.n, TURRET_CAP))
+      n = math.max(n, need.n)
       magazines = magazines + need.magazines
       damage = damage + need.incoming * need.seconds / 2
     end
@@ -707,11 +707,14 @@ function M.tool(rec, args)
     ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil,
     foot_only = args.on_foot == true or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
+  -- (The ground the order named, for the last look: the same centre, radius and filters as the list above.)
+  job.ground = {x = geometry.pos(center).x, y = geometry.pos(center).y, r = far and 60 or math.min(radius, SCAN),
+    charted = not named or nil, polluted = args.polluted or nil, surface = e.surface.index}
   if remote.is_group(args) then return fleet.start(rec, args, job) end
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
   -- (`vehicle`: the one the owner named, so arm rides that one to far chests: defense_status.arm_up.)
-  local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP), sizer = M.sizer(rec, list)}, vehicle = args.vehicle}
+  local arm_args = {more = {turrets = KIT_TURRETS, turret_ammo = math.ceil(CHEST_ROUNDS / KIT_TURRETS), sizer = M.sizer(rec, list)}, vehicle = args.vehicle}
   -- Fetched first only for what the fight needs: when the estimate already passes with what the engineer and its vehicle hold, no trip
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.

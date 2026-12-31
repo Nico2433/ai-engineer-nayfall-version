@@ -10,7 +10,6 @@ local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local by_type = require("scripts.core.built")
 local barred = require("scripts.job.jobs_supply").barred
-local DRILL = ap_core.DRILL
 local PACK = ap_core.PACK
 local GEAR = ap_core.GEAR
 local state = ap_core.state
@@ -176,7 +175,7 @@ local function survey(rec)
         and util.drop_belt(entity) then
       -- A burner drill onto a belt (a goal's belt line, belt_line.lua): only refueled, while it has ore.
       if ore_under(entity) then w.burners[#w.burners + 1] = entity end
-    elseif t == "mining-drill" and name ~= DRILL then
+    elseif t == "mining-drill" and not burns(name) then
       -- Electric drills feed a belt (the coal line) or a furnace (a pair that replaced a burner one, which
       -- counts toward the pairs the same way).
       local target = util.drill_target(entity)
