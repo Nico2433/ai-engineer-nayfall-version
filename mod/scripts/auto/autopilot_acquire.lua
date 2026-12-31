@@ -463,20 +463,28 @@ function P.apart(rec, by)
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held, as get_items takes it: its own, given
--- chests and machines by supply's row `build` (`by`: the player whose order it is), the force's production as from_base
--- reaches it (by the index until looked through: supply.by_index; not its far chests: who asks a bill asks those with the
--- amount). `material`: it is for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
--- `need`: the amount asked about, as the take asks it (a given chest too far off for so few isn't had); else all there is.
+-- chests and machines by supply's row `build` (`by`: the player whose order it is), the force's far chests by the same, and the
+-- force's production near as from_base reaches it (by the index until looked through: supply.by_index).
+-- `material`: it is for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
+-- `need`: the amount asked about, as the take asks it (a place too far off for so few isn't had); else all there is.
+-- `whole`: how many a bill wants. A take goes to far chests only when they complete it, so short of it near they count only then, and are
+-- asked for the rest alone, as the take will be once it has what is near.
 -- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
   local look, apart = {}, P.apart(rec, by)
-  return function(item, material, need)
-    local n = 0
+  return function(item, material, need, whole)
+    whole = type(whole) == "number" and whole or nil -- (`free`'s second argument is no amount)
+    local n, mine, taken = 0, {}, {} -- (`taken`: the force's chests counted by their line, so the near sum leaves them out)
     for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, ours = not need, look = look, made_of = material}).lines) do
-      if line.whose ~= "force" then n = n + line.avail end
+      if line.whose ~= "force" then n, mine[line.unit] = n + line.avail, true
+      elseif line.far and not whole then n, taken[line.unit] = n + line.avail, true end
     end
-    local out = apart(item)
-    return n + M.base.available(rec, item, "normal", out) + supply.by_index(rec, item, "normal", out)
+    local out = setmetatable(taken, {__index = apart(item)})
+    n = n + M.base.available(rec, item, "normal", out) + supply.by_index(rec, item, "normal", out)
+    if whole and n < whole and supply.where(rec, {item = item, need = whole - n, row = "build", by = by, exclude = mine, ours = true, look = look, made_of = material}).state == "done" then
+      return whole
+    end
+    return n
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -535,12 +543,12 @@ local function get_items(rec, w, list, label, opts)
   for _, furnace in ipairs(w.furnaces or {}) do swept[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
   local parts = {}
   for _, item in ipairs(list) do parts[item[1]] = true end
-  -- (The force's places, near and far, are from_base's, below: it goes round several in one errand.)
+  -- (The force's near places are from_base's, below: it goes round several in one errand, and looks no farther than the view.)
   local function places(name, need, most, exclude)
     local out = {}
     for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
         ours = most, look = look, made_of = not parts[name], own_part = true}).lines) do
-      if line.whose ~= "force" then out[#out + 1] = line end
+      if line.whose ~= "force" or line.far then out[#out + 1] = line end
     end
     return out
   end
@@ -630,9 +638,15 @@ local function get_items(rec, w, list, label, opts)
     end
   end
   for _, t in ipairs(trips) do
-    local visit = take(t.line.entity, t.item, planned[t.key])
-    visit.step.upto = supply.upto(rec, t.line.entity, t.item)
-    todo[#todo + 1] = visit
+    local line, n = t.line, planned[t.key]
+    if line.whose == "force" then
+      local more = {exclude = {}, row = "build", by = opts and opts.by}
+      todo[#todo + 1] = {pos = line.entity.position, step = supply.step(rec, line, t.item, n, more)}
+    else
+      local visit = take(line.entity, t.item, n)
+      visit.step.upto = supply.upto(rec, line.entity, t.item)
+      todo[#todo + 1] = visit
+    end
   end
   if #todo > 0 then
     local job, left = round(rec, todo, "taking what's needed from its chests and buildings", {collects = true})

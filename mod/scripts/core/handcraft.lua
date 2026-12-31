@@ -278,7 +278,7 @@ function M.expand(e, list, opts)
       lends[name], n = lends[name] - use, n - use
     end
     if n > 0 and opts.stock then
-      if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name) or 0 end
+      if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name, nil, n) or 0 end
       local take = math.min(extra[name], n)
       if take > 0 then
         extra[name], n = extra[name] - take, n - take

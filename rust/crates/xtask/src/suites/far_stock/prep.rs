@@ -43,6 +43,22 @@ fn scenes() -> Vec<Scene> {
             "T.lack=J.bill_lacks(rec,{['iron-gear-wheel']=15})",
             &["T.lack=='18 iron-plate' or tostring(T.lack)"],
         ),
+        Scene {
+            name: "a bill has what lies far off ready made, though nothing it is made of is had: the take fetches it",
+            on: true,
+            setup: "fed(-139.5,-24.5,'inserter',60) f.recipes['inserter'].enabled=true",
+            act: "T.lack=J.bill_lacks(rec,{['inserter']=10})",
+            meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('inserter')<10 then local a,why=J.get_items(rec,{{'inserter',10}},'the bill') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            want: &["e.get_item_count('inserter')>=10 or tostring(T.why)", "T.lack==nil or T.lack"],
+        },
+        Scene {
+            name: "a bill has a part of its own that lies far off ready made: the take fetches it and crafts",
+            on: true,
+            setup: "fed(-139.5,-24.5,'iron-gear-wheel',80) e.insert{name='iron-plate',count=5} f.recipes['transport-belt'].enabled=true",
+            act: "T.lack=J.bill_lacks(rec,{['transport-belt']=10})",
+            meanwhile: "if rec.job==nil and e.crafting_queue_size==0 and e.get_item_count('transport-belt')<10 then local a,why=J.get_items(rec,{{'transport-belt',10}},'the bill') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            want: &["e.get_item_count('transport-belt')>=10 or tostring(T.why)", "T.lack==nil or T.lack"],
+        },
         scene(
             "better rounds: no walk for fewer than a turret is handed",
             true,
