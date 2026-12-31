@@ -86,10 +86,10 @@ local function trip(e, stops, stand)
 end
 
 -- One kind's answer with `stock` more turrets (`more` rounds) than the pack's `held` (`spare` rounds); nil: none is laid.
-local function count(e, held, stock, spare, more, targets, seconds, walk)
+local function count(e, held, stock, spare, more, targets, seconds, walk, comes_in)
   local most = math.min(clear_scan.SUPPORT_MOST, held + stock, math.floor((spare + more) / LEAST))
   -- (The first of the pack's is laid as it is; every other, and every one fetched, only for more than it costs to lay.)
-  local free = math.min(held, most, 1)
+  local free = comes_in and 0 or math.min(held, most, 1)
   local n = free
   while n < most and saved(targets, seconds, n + 1) - saved(targets, seconds, n) > LAY do n = n + 1 end
   -- (What is laid past that one has to pay for the walk, between them.)
@@ -111,17 +111,11 @@ function M.second(rec, ask)
   return want[1] and trip(e, want, ask.spot.stand) and want or nil
 end
 
--- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
--- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
--- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil; what is to be said once about one that stays away;
--- when none is laid, why one that is had stays behind (for the clear's estimate: nothing its owner has to act on); and
--- true when the base isn't read yet and the siege can wait for it (`ask.waits`): not "none" yet, and nothing is looked up
--- (clear_stages.pick waits, by supply's one clock); or the turret it holds and goes without, its rounds not read in that time.
-function M.support(rec, ask)
-  if ask.waits and not supply.look_over(rec) then return nil, nil, nil, true end
-  local e, group, spot = rec.entity, ask.group, ask.spot
-  local may_go = ask.fetch
-  local best, note, stays
+-- What there is of each turret besides the front one's (`ask.front`), held or in what it may take from (`ask.fetch`, for
+-- `ask.by`), with the rounds it would load: facts, no spot asked. Returns them ({item, proto (name), ap, ammo, range, held,
+-- stock, place, rounds, spent (the base's answer)}), whether the base isn't all read yet, and a held one whose rounds aren't.
+function M.kinds(rec, ask)
+  local e, may_go, out = rec.entity, ask.fetch, {}
   local turrets = kinds(ask.front)
   local unread, dry = false, nil -- (the base not read yet: nothing is said to be missing)
   for _, item in ipairs(sorted.keys(turrets)) do
@@ -145,6 +139,27 @@ function M.support(rec, ask)
       return spare + (rounds[name] and rounds[name].n or 0)
     end}, cats = arms.categories(ap), least = LEAST}
     if held > 0 and not ammo and unseen then dry = dry or item end
+    out[#out + 1] = {item = item, proto = proto.name, ap = ap, ammo = ammo, range = ammo and arms.range_with(ap, ammo), held = held, stock = stock,
+      place = place, rounds = rounds, answer = answer}
+  end
+  return out, unread, dry
+end
+
+-- `ask`: group, kinds (M.kinds': which of them it may lay, and `unread`, `dry` as it said), comes_in (the stand comes in for
+-- one: then the first too has to be worth it), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
+-- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
+-- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil; what is to be said once about one that stays away;
+-- when none is laid, why one that is had stays behind (for the clear's estimate: nothing its owner has to act on); and
+-- true when the base isn't read yet and the siege can wait for it (`ask.waits`): not "none" yet, and nothing is looked up
+-- (clear_stages.pick waits, by supply's one clock); or the turret it holds and goes without, its rounds not read in that time.
+function M.support(rec, ask)
+  if ask.waits and not supply.look_over(rec) then return nil, nil, nil, true end
+  local e, group, spot = rec.entity, ask.group, ask.spot
+  local may_go = ask.fetch
+  local best, note, stays
+  for _, kind in ipairs(ask.kinds) do
+    local item, proto, ap, ammo, held, stock, place, rounds, answer = kind.item, prototypes.entity[kind.proto], kind.ap, kind.ammo, kind.held,
+      kind.stock, kind.place, kind.rounds, kind.answer
     -- (Over every stand the siege will have (`ask.stands`, of one by leaps): laid where it first reaches from behind the
     -- front, carried until then, and counted on for the best it does from any of them.)
     local at, from, targets, any
@@ -164,10 +179,10 @@ function M.support(rec, ask)
     if at then
       local walk = motion.walk_seconds(e, 2 * geometry.distance(from, at))
       local spare, got = util.turret_spare(e, ammo), rounds[ammo] or {n = 0}
-      local own = any and count(e, held, 0, spare, 0, targets, ask.seconds, walk)
+      local own = any and count(e, held, 0, spare, 0, targets, ask.seconds, walk, ask.comes_in)
       local n = own
       local fetch
-      local with = any and stock + got.n > 0 and count(e, held, stock, spare, got.n, targets, ask.seconds, walk)
+      local with = any and stock + got.n > 0 and count(e, held, stock, spare, got.n, targets, ask.seconds, walk, ask.comes_in)
       if with then
         local each = math.max(math.min(math.floor((spare + got.n) / with), EACH), 1)
         local want = {}
@@ -194,7 +209,7 @@ function M.support(rec, ask)
       -- (By leaps every stand is near the gun's full reach from what is left: a turret that reaches less than all of them
       -- stands behind to no purpose. Had and left out for that, it is said: which gun, and both reaches.)
       local range = arms.range_with(ap, ammo)
-      if ask.stands and ask.gun.range > range + 6 then
+      if ask.stands and range < ask.gun.range then
         local why = {code = "support_short", item = item, range = math.floor(range), gun = ask.gun.name, reach = math.floor(ask.gun.range)}
         stays, note = stays or why, note or words.say(why)
       else
@@ -210,7 +225,7 @@ function M.support(rec, ask)
       end
     end
   end
-  return best, not unread and note or nil, not best and stays or nil, not best and unread and dry or nil
+  return best, not ask.unread and note or nil, not best and stays or nil, not best and ask.unread and ask.dry or nil
 end
 
 return M

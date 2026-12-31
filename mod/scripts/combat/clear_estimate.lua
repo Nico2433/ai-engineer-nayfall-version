@@ -453,6 +453,24 @@ local function siege_short(e, plan, left)
   return {code = "siege_ran_short", ammo = plan.ammo, left = siege_left(left), shots = shots, more = math.max(more, 1)}
 end
 -- `ban_said`: the assault's reason already tells the map's ban on building near nests.
+-- Of the supports there are (clear_support.kinds), those a stand is laid for and how far off it then is from the nearest nest:
+-- the ones that reach as far as the gun (`range`), and the gun sets it (`full`); with none, the one that reaches farthest, and
+-- its own reach does, the same tiles less. (One with nothing to load or none to be had stays in the list: that is said.)
+local function stand_reach(found, range, full)
+  local lay, reaching, farthest = {}, false, nil
+  for _, k in ipairs(found) do
+    local usable = k.ammo and k.held + k.stock > 0
+    if usable and k.range >= range then reaching = true end
+    if usable and (not farthest or k.range > farthest.range) then farthest = k end
+    if not usable then lay[#lay + 1] = k end
+  end
+  for _, k in ipairs(found) do
+    local usable = k.ammo and k.held + k.stock > 0
+    if usable and (reaching and k.range >= range or not reaching and k == farthest) then lay[#lay + 1] = k end
+  end
+  return lay, (reaching or not farthest) and full or farthest.range - siege_spot.LEAP_PAST
+end
+
 local function siege_plan(rec, group, ban_said, by, fetch, waits)
   local e = rec.entity
   local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
@@ -494,18 +512,44 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     end
   end
   if not front then return nil, {code = "siege_no_turret"} end
-  -- (Asked from where it will be laid: what is in the gun's way there is broken with rounds and seconds of its own.)
-  local own_shots = threat.rounds_for(gun.ammo, shots * SIEGE_SPARE)
+  -- (Asked from where it will be laid: what is in the gun's way there is broken with rounds and seconds of its own.) By leaps
+  -- the stand is at the shorter of the gun's reach and the support's (`hold`), and only a support that is laid brings it in.
+  local found, unread, dry = clear_support.kinds(rec, {front = front.proto, fetch = fetch, by = by})
+  local full, own_shots = gun.range - siege_spot.LEAP_PAST, threat.rounds_for(gun.ammo, shots * SIEGE_SPARE)
+  local lay, hold = stand_reach(found, gun.range, full)
   local size = math.max(prototypes.item[gun.ammo].magazine_size or 1, 1)
-  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, leap = true,
-    rounds_spare = e.get_item_count(gun.ammo) * size - own_shots})
-  if not (spot and spot.reached) then
-    return nil, {code = "siege_no_ground", depth = math.floor(pos.depth)}
+  local cover = gunproto.attack(prototypes.entity[front.proto]).range
+  local spot, result, stands, rounds, mags, why, waiting
+  for _ = 1, 2 do
+    spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, leap = true, hold = hold,
+      rounds_spare = e.get_item_count(gun.ammo) * size - own_shots})
+    if not (spot and spot.reached) then
+      return nil, {code = "siege_no_ground", depth = math.floor(pos.depth)}
+    end
+    if not spot.leaps then lay, hold = found, full end -- (a gun with little to spare stands as ever, with any support)
+    rounds = own_shots + spot.blocked
+    -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
+    mags = math.ceil(rounds / size)
+    result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
+      n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds + spot.blocked / gun.rate, rounds = rounds, reach = worst, depth = spot.depth, hold = hold}
+    result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
+    -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
+    if spot.leaps then
+      stands = siege_spot.stands_of(group, spot, gun.range, cover, hold)
+      result.stands, result.last = #stands, util.distance(stands[#stands].first, stands[#stands].at)
+    end
+    result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, kinds = lay, unread = unread, dry = dry,
+      comes_in = hold < full, spot = spot, seconds = result.seconds, stands = stands,
+      gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult, name = gun.name, range = gun.range}, short = result.may_end_short ~= nil, fetch = fetch, waits = waits, by = by})
+    waiting = waits and result.support_unread == true
+    if result.support or hold >= full or waiting then break end
+    -- (None is laid from nearer: the stand stays at the gun's reach, and it says why.)
+    why, lay, hold = {note = result.support_note, left = result.support_left}, {}, full
   end
-  local rounds = own_shots + spot.blocked
-  seconds = seconds + spot.blocked / gun.rate
-  -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
-  local mags = math.ceil(rounds / size)
+  if why then
+    result.support_left = why.left
+    result.support_note = why.note or why.left and words.say(why.left) or nil
+  end
   local own = {} -- (the gun's rounds are said first)
   lacking(e, short, own, gun.ammo, mags, e.get_item_count(gun.ammo) + craftable(e, gun.ammo))
   for _, part in ipairs(parts) do own[#own + 1] = part end
@@ -513,18 +557,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     short.way, short.said, short.dry = {code = "way_siege", gun = gun.name}, {code = "clear_short", parts = own}, gun.dry
     return nil, {code = "siege_with_short", gun = gun.name, because = short.said}, short
   end
-  local result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
-  result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
-  -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
-  local stands
-  if spot.leaps then
-    stands = siege_spot.stands_of(group, spot, gun.range, gunproto.attack(prototypes.entity[front.proto]).range)
-    result.stands, result.last = #stands, util.distance(stands[#stands].first, stands[#stands].at)
-  end
-  result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds, stands = stands,
-    gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult, name = gun.name, range = gun.range}, short = result.may_end_short ~= nil, fetch = fetch, waits = waits, by = by})
-  if result.support then result.seconds = seconds - result.support.saves end
+  if result.support then result.seconds = result.seconds - result.support.saves end
   -- (A second stand's worth, so that none behind it is taken up on the way: what the pack lacks of it, from its own chests.)
   if fetch and (result.stands or 1) > 1 then result.second = clear_support.second(rec, {front = result, spot = spot, by = by}) end
   return result

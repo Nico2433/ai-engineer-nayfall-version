@@ -43,7 +43,7 @@ function M.ready(rec, job, left, near)
     if own and util.distance(e.position, t.position) <= e.reach_distance then defense.load_turret(rec, job, t, own.ammo, own.each) end
   end
   local cover = gunproto.attack(prototypes.entity[plan.proto]).range
-  local to = siege_spot.leap_spot(e, left, job.stand, plan.proto, plan.range, cover, plan.n)
+  local to = siege_spot.leap_spot(e, left, job.stand, plan.proto, plan.range, cover, plan.n, plan.hold)
   if not to then return nil end
   if e.get_item_count(plan.turret) < plan.n and #s.stands > 1 then return nil, "back" end
   M.lighten(rec, job, to.first)

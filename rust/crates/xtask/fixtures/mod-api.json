@@ -1492,6 +1492,7 @@
     "ready": "function"
   },
   "clear_siege_spot": {
+    "LEAP_PAST": "number",
     "OFF_FIRE": "number",
     "clear_to_lay": "function",
     "gap": "function",
@@ -1513,6 +1514,7 @@
     "shoot": "function"
   },
   "clear_support": {
+    "kinds": "function",
     "second": "function",
     "support": "function"
   },

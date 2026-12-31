@@ -100,3 +100,98 @@ pub(super) async fn through_trees(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A gun that reaches 70 and a support turret that reaches `reach` (no nearer than `least`): other gear, by figures alone. (Its
+/// dart is weak, so it is never the front one.)
+fn gear_mod(reach: u32, least: u32) -> (String, Vec<(String, String)>) {
+    let info = r#"{"name": "other-gear-fixture", "version": "1.0.0", "title": "Other gear", "author": "test", "factorio_version": "2.1", "dependencies": ["base", "space-age"]}"#;
+    let data = format!(
+        r#"data.raw.gun['rocket-launcher'].attack_parameters.range = 70
+data.raw.gun['rocket-launcher'].attack_parameters.cooldown = 600
+local t = table.deepcopy(data.raw['ammo-turret']['gun-turret'])
+t.name, t.minable.result = 'dart-turret', 'dart-turret'
+local a = t.attack_parameters
+a.range, a.min_range, a.cooldown, a.ammo_category = {reach}, {least}, 30, 'dart'
+local d = table.deepcopy(data.raw.ammo['firearm-magazine'])
+d.name, d.ammo_category = 'dart', 'dart'
+d.ammo_type = {{action = {{type = 'direct', action_delivery = {{type = 'instant', target_effects = {{type = 'damage', damage = {{amount = 40, type = 'explosion'}}}}}}}}}}
+local i = table.deepcopy(data.raw.item['gun-turret'])
+i.name, i.place_result = 'dart-turret', 'dart-turret'
+data:extend{{{{type = 'ammo-category', name = 'dart'}}, t, d, i}}"#
+    );
+    (
+        "other-gear-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data),
+        ],
+    )
+}
+
+/// What the plan says with `held` support turrets against nests and `worm`s: how far off the stand is from them and what is laid.
+async fn asked(server: &Server, held: u32) -> R<Value> {
+    modl(server, &format!("local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={{kit_on=false}} r.memory=nil \
+        for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+        for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+        e.clear_items_inside() e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() e.teleport({{0,0}}) \
+        s.request_to_generate_chunks({{60,0}},5) s.force_generate_chunk_requests() \
+        for _,i in ipairs({{{{'rocket-launcher',1}},{{'rocket',600}},{{'gun-turret',12}},{{'piercing-rounds-magazine',400}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+        if {held}>0 then e.insert{{name='dart-turret',count={held}}} e.insert{{name='dart',count=200}} end storage.nest={{}} \
+        for _,p in ipairs({{{{100,0}},{{104,10}}}}) do table.insert(storage.nest,s.create_entity{{name='medium-worm-turret',position=p,force='enemy'}}) end \
+        for _,p in ipairs({{{{112,-4}},{{116,6}},{{118,-14}},{{108,-10}},{{122,0}},{{110,16}}}}) do table.insert(storage.nest,s.create_entity{{name='biter-spawner',position=p,force='enemy'}}) end rcon.print(1)")).await?;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let said = modl(server, "local r=storage.engineers[0] local plan,why=mod('clear_estimate').choose(r,{},storage.nest) local s=plan and plan.support \
+        rcon.print(helpers.table_to_json{method=plan and plan.method,hold=plan and plan.hold,front=plan and plan.turret,support=s and s.item or 'none',n=s and s.n or 0,note=plan and plan.support_note,why=why})").await?;
+    serde_json::from_str(said.trim()).map_err(|e| format!("{e}: {said}").into())
+}
+
+/// The stand is at the shorter of the two arms' reach, whatever they are: a support that reaches less than the gun brings it
+/// in, one that reaches as far leaves it to the gun, and one that won't be laid moves nothing and is said.
+pub(super) async fn by_reach(session: &Session, options: StartOptions) -> R<()> {
+    let case = "defense/siegeleap";
+    for (reach, least) in [(50, 0), (90, 0), (90, 80), (27, 0)] {
+        let mut o = options.clone();
+        o.fixture_mods = vec![gear_mod(reach, least)];
+        o.space_age = true;
+        session
+            .server(o, async |server| {
+                let _feed = kitnext::world(server).await?;
+                let five = asked(server, 5).await?;
+                println!("{case}: support {reach}/{least}, five held {five}");
+                check!(case, five["method"] == "siege", "a siege: {five}");
+                if (reach, least) == (50, 0) {
+                    check!(
+                        case,
+                        five["hold"] == 47 && five["support"] == "dart-turret",
+                        "a support that reaches less than the gun brings the stand in to it: {five}"
+                    );
+                    let two = asked(server, 2).await?;
+                    let none = asked(server, 0).await?;
+                    println!("{case}: two {two} none {none}");
+                    check!(case, two["n"] == 2 && two["hold"] == 47, "few of it held: those are laid: {two}");
+                    check!(case, none["hold"] == 67 && none["support"] == "none", "none held: the gun's distance: {none}");
+                } else if reach == 27 {
+                    check!(
+                        case,
+                        five["hold"] == 67 && five["support"] == "none" && five["note"].as_str().is_some_and(|n| n.contains("27") && n.contains("70")),
+                        "out of every reach wins: it stays behind, the gun's distance, and both reaches are said: {five}"
+                    );
+                } else if least == 0 {
+                    check!(
+                        case,
+                        five["hold"] == 67 && five["support"] == "dart-turret",
+                        "a support that outreaches the gun: the gun sets the distance: {five}"
+                    );
+                } else {
+                    check!(
+                        case,
+                        five["hold"] == 67 && five["support"] == "none",
+                        "a support that can't fire so near is left out: {five}"
+                    );
+                }
+                Ok(())
+            })
+            .await?;
+    }
+    Ok(())
+}

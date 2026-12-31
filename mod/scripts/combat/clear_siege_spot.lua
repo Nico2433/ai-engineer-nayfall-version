@@ -100,7 +100,7 @@ local function clear_along(list, f, ux, uy, d, want)
 end
 
 local M = {}
-M.OFF_FIRE = OFF_FIRE
+M.OFF_FIRE, M.LEAP_PAST = OFF_FIRE, LEAP_PAST
 
 -- Whether `n` turrets may go up round a body at `p` facing `first`: neither it nor the ends of their front (two rows of at
 -- most six, a little ahead: clear_walk.place) within reach of a worm or another's gun. (One question: the row judges each
@@ -143,7 +143,7 @@ local function stride(cover) return math.min(LEAP, cover - LEAP_COVER) end
 -- the nearest of what the one before had out of reach of a gun of `range`, never nearer it than out of its reach; `cover`: the
 -- front turrets' reach. (What was in reach from a stand has fallen by the next.)
 local STANDS_MOST = 12
-function M.stands_of(group, spot, range, cover)
+function M.stands_of(group, spot, range, cover, hold)
   local out = {{at = spot.stand, first = spot.first.position}}
   local left = group
   while #out < STANDS_MOST do
@@ -157,7 +157,7 @@ function M.stands_of(group, spot, range, cover)
     if not first then break end
     left = beyond
     local d = util.distance(at, first.position)
-    local on = math.min(stride(cover), d - reach_of(first) - SIEGE_MARGIN, d - (range - LEAP_PAST - LEAP_NEARER))
+    local on = math.min(stride(cover), d - reach_of(first) - SIEGE_MARGIN, d - ((hold or range - LEAP_PAST) - LEAP_NEARER))
     if on < 1 then break end
     out[#out + 1] = {at = geometry.toward(at, first.position, on), first = first.position}
   end
@@ -166,7 +166,7 @@ end
 -- The next stand of a siege by leaps, on from `from` (where its turrets are): straight at the nearest of `group`, else 45 degrees
 -- to a side; as far as the turrets there still cover (`cover`: their reach) and LEAP at most, less when that reaches all of
 -- `group`; never within a reach, on ground that takes `proto`, and with one of them in `range` of it. Nil: there is none.
-function M.leap_spot(e, group, from, proto, range, cover, n)
+function M.leap_spot(e, group, from, proto, range, cover, n, hold)
   local first
   for _, t in ipairs(group) do
     if not first or util.distance(from, t.position) < util.distance(from, first.position) then first = t end
@@ -177,7 +177,7 @@ function M.leap_spot(e, group, from, proto, range, cover, n)
     return true
   end
   local all = all_about(e, from, range * 2)
-  local keeps = math.min(range - LEAP_PAST - LEAP_NEARER, nearest_of(all, from)) - 0.01 -- (nearer already: no nearer than that)
+  local keeps = math.min((hold or range - LEAP_PAST) - LEAP_NEARER, nearest_of(all, from)) - 0.01 -- (nearer already: no nearer than that)
   local heading = math.atan2(f.y - from.y, f.x - from.x)
   for _, turn in ipairs({0, 45, -45}) do
     local a, p = heading + math.rad(turn), nil
@@ -307,7 +307,8 @@ end
 -- doesn't; with none it reaches from, the least deep; and on a way it reaches from, it stands out of the biters' notice, or as
 -- far that way as it reaches, or as far as there is ground to stand on; a way that holds it all goes before one that doesn't),
 -- again (a way's `way`: that one first, no farther out than out of every reach), from (the sides are taken as seen from there,
--- not from where it stands), rounds_spare (what is held past the siege's own shots, for what is in the way). Nil: no way
+-- not from where it stands), rounds_spare (what is held past the siege's own shots, for what is in the way), hold (by leaps, how far off the nearest nest it
+-- stands; default the gun's reach less LEAP_PAST). Nil: no way
 -- round takes turrets.
 -- Of the ways round, in order from the engineer's own side, one the gun reaches from; of those, one whose rounds in the way can
 -- be spared; then the least short of the gun's distance (in SHORT_STEP), then the fewest rounds, then the least short. A near
@@ -338,7 +339,7 @@ function M.positions(e, group, opts)
     if opts.range and not again then
       local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - WALK_SHORT))
       if leaps then
-        want = opts.range - LEAP_PAST
+        want = math.max(must, opts.hold or opts.range - LEAP_PAST)
         -- (Out past another nest where the gun still reaches one of the group from there; else this way falls short.)
         local past = clear_along(all, f, dx, dy, want, want)
         if past > want and reaches(geometry.toward(f, side, past)) then want = past end
@@ -349,7 +350,8 @@ function M.positions(e, group, opts)
     end
     -- (By leaps a way taken again, shallower, is as short as it is.)
     if leaps then
-      short = opts.range - LEAP_PAST - math.min(opts.range - LEAP_PAST, nearest_of(all, geometry.toward(f, side, dist)))
+      local hold = opts.hold or opts.range - LEAP_PAST
+      short = hold - math.min(hold, nearest_of(all, geometry.toward(f, side, dist)))
       if short < 0.1 then short = 0 end
     end
     far = math.max(far, dist)
