@@ -210,11 +210,14 @@ pub(super) async fn gear_back(server: &Server, feed: &mut Feed) -> R<()> {
                 .then_some(()))
         })
         .await;
-    let in_plain = num(
+    let in_plain: f64 = modl(
         server,
         "rcon.print(storage.plain.get_item_count('battery-equipment'))",
     )
-    .await?;
+    .await?
+    .trim()
+    .parse()
+    .unwrap_or(-1.0);
     check_eq!(
         case,
         in_plain,
@@ -230,7 +233,11 @@ pub(super) async fn gear_back(server: &Server, feed: &mut Feed) -> R<()> {
         json!({"action": "chest", "x": -122.5, "y": -113.5, "role": "storage"}),
     )
     .await?;
-    let count = num(server, "rcon.print(#storage.engineers[0].memory.chests)").await?;
+    let count: f64 = modl(server, "rcon.print(#storage.engineers[0].memory.chests)")
+        .await?
+        .trim()
+        .parse()
+        .unwrap_or(-1.0);
     check_eq!(case, count, 1.0, "that chest alone: {one}");
     modl(server, "local r=storage.engineers[0] local m=mod('memory') for i=0,10 do m.designate(r,assert(r.entity.surface.create_entity{name='wooden-chest',position={-128.5+i,-109.5},force='player'}),'storage') end rcon.print(1)").await?;
     let refused = feed
