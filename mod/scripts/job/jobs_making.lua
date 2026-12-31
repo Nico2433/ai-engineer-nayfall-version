@@ -48,14 +48,21 @@ local function smelted_from(rec, item, stock)
   -- (The game's own filter: the recipes making `item`, by name for the same answer on every peer; a walk over every recipe
   -- of the force read each one's product, 3 ms.)
   local names = sorted.keys(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}})
+  -- (The furnace says which recipe it takes an ore for, and what comes out of it: a recipe it wouldn't light counts only where
+  -- no way to `item` is one it would.)
+  local all, lit = {}, {}
   for _, name in ipairs(names) do
     local r = e.force.recipes[name]
     if r and r.enabled and handcraft.gives(r.prototype, item) and util.crafted_by(r, SMELTING) and #r.ingredients == 1
       and reach.surface_ok(r.prototype, e.surface) then
-      local ore = r.ingredients[1].name
-      if in_store(rec, ore, stock) > 0 then return r end
-      near = near or (sources.hand_near(e.surface, ore, home_of(rec)) and r or nil)
+      all[#all + 1] = r
+      if smelter.recipe_for(e.force, nil, r.ingredients[1].name) == name then lit[#lit + 1] = r end
     end
+  end
+  for _, r in ipairs(lit[1] and lit or all) do
+    local ore = r.ingredients[1].name
+    if in_store(rec, ore, stock) > 0 then return r end
+    near = near or (sources.hand_near(e.surface, ore, home_of(rec)) and r or nil)
   end
   return near
 end

@@ -139,11 +139,13 @@ end
 --   brought(proto)   what came from elsewhere for this machine, or nil
 --   center()         where its fuel is looked for
 --   kept(machine, name)  only a hand machine of ours makes it, and this is none
--- The `ask` of one that shares nothing with a round: what is held of the world's fuel, looked for round `center`.
-function M.asked(rec, world, center)
+-- The `ask` of one that shares nothing with a round: what is held of the world's fuel, looked for round `center`, and what was
+-- brought for the machine (`outside`: goals.outside; nil for one whose fuel is its own, a farm's).
+function M.asked(rec, world, center, outside)
   local way = crafts.on_the_way(rec)
   return {world = world, spare = {[world] = rec.entity.get_item_count(world)}, quality = {},
-    free = function(name) return crafts.free(rec, name, "kit", way) end, center = function() return center end}
+    free = function(name) return crafts.free(rec, name, "kit", way) end, center = function() return center end,
+    brought = outside and function(proto) return outside.brought_fuel(rec, proto) end}
 end
 
 local function spare(ask, e, name, filter)
@@ -366,7 +368,7 @@ function M.change_recipe(e, machine, recipe)
     local took = e.insert(left)
     if took < left.count then
       left.count = left.count - took
-      e.surface.spill_item_stack{position = e.position, stack = left, force = e.force}
+      e.surface.spill_item_stack{position = e.position, stack = left, force = e.force, allow_belts = false}
     end
   end
   return has

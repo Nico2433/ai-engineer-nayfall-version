@@ -83,17 +83,8 @@ function M.gives(recipe, item)
   return M.makes(recipe, item) > taken
 end
 
--- What the recipe prototype `recipe` is for, where one name is wanted: its main product, else the item it is named after,
--- else the first item it gives.
-function M.product(recipe)
-  if recipe.main_product then return recipe.main_product.name end
-  local first
-  for _, p in ipairs(recipe.products) do
-    if p.name == recipe.name then return p.name end
-    if p.type == "item" then first = first or p.name end
-  end
-  return first
-end
+-- (core/proto's, where core/group can ask it too: this file requires util, which requires group.)
+M.product = proto.product
 
 -- How many of `item` one craft of `recipe` gives for certain (0 for a roll): what the crafts for a count are worked out by.
 function M.sure(recipe, item)
