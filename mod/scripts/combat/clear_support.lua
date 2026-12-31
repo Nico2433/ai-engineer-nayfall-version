@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local arms = require("scripts.knowledge.arms")
 local threat = require("scripts.knowledge.threat")
 local calm = require("scripts.knowledge.calm")
+local enemies = require("scripts.core.enemies")
 local motion = require("scripts.crew.motion")
 local supply = require("scripts.job.supply")
 local clear_scan = require("scripts.combat.clear_scan")
@@ -66,13 +67,16 @@ local function targets_of(e, group, proto, ap, ammo, at, gun)
   return out, any
 end
 
--- The seconds the way from where the engineer stands by `stops` to `stand` takes over going straight there, by calm's ways; nil: a
--- way there is sure death.
+-- Nothing that would attack is about `at`: the trip for support is one nothing is urgent about (calm's "give_back").
+local function quiet(e, at) return not calm.foe(e.surface, e.force, at, "give_back", enemies.ROAMING_TYPES, true) end
+-- The seconds the way from where the engineer stands by `stops` to `stand` takes over going straight there, by calm's ways; nil:
+-- something is about where it stands or at a stop, or a way there is sure death.
 local function trip(e, stops, stand)
   local at, tiles = e.position, 0
+  if not quiet(e, at) then return nil end
   for _, to in ipairs(stops) do
     local verdict, way = calm.way(e, to, {from = at, tiles = true})
-    if verdict == "death" then return nil end
+    if verdict == "death" or not quiet(e, to) then return nil end
     at, tiles = to, tiles + way.tiles
   end
   local _, last = calm.way(e, stand, {from = at, tiles = true})
@@ -89,16 +93,14 @@ local function count(e, held, stock, spare, more, targets, seconds, cost)
   return n > 0 and n or nil
 end
 
--- The trip to the base for support is made for a nest no larger than this, in nests and worms: it was measured to pay there, and
--- at one of 32 the siege was set up less often after it.
-local FETCH_NEST = 8
 -- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
 -- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
--- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil, and what is to be said once about one that stays away.
+-- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil; what is to be said once about one that stays away; and,
+-- when none is laid, why one that is had stays behind (for the clear's estimate: nothing its owner has to act on).
 function M.support(rec, ask)
-  local may_go = ask.fetch and #ask.group <= FETCH_NEST
   local e, group, spot = rec.entity, ask.group, ask.spot
-  local best, note
+  local may_go = ask.fetch
+  local best, note, stays
   local turrets = kinds(ask.front)
   local unread = false -- (the base not read yet: nothing is said to be missing)
   for _, item in ipairs(sorted.keys(turrets)) do
@@ -137,7 +139,10 @@ function M.support(rec, ask)
         if want[1] then
           local way = trip(e, want, spot.stand)
           local gains = saved(targets, ask.seconds, with) - saved(targets, ask.seconds, own or 0)
-          if way and (way < gains or ask.short) then n, fetch = with, want end
+          if way and (way < gains or ask.short) then n, fetch = with, want
+          else
+            stays = stays or way and {code = "support_trip_long", item = item} or {code = "support_trip_unquiet", item = item}
+          end
         end
       end
       if n then
@@ -145,7 +150,11 @@ function M.support(rec, ask)
         local c = {item = item, proto = proto.name, ammo = ammo, range = arms.range_with(ap, ammo), n = n, each = each,
           saves = saved(targets, ask.seconds, n), fetch = fetch}
         if not best or c.saves > best.saves or c.saves == best.saves and c.range > best.range then best = c end
+      elseif held + stock > 0 then
+        stays = stays or {code = "support_not_worth", item = item}
       end
+    elseif ammo and held + stock > 0 then
+      stays = stays or {code = "support_no_ground", item = item}
     elseif may_go and not note then
       -- (Both or neither: what of the two is there and what isn't, and one the base holds that it may not take.)
       if held + stock > 0 and not ammo then
@@ -156,7 +165,7 @@ function M.support(rec, ask)
       end
     end
   end
-  return best, not unread and note or nil
+  return best, not unread and note or nil, not best and stays or nil
 end
 
 return M
