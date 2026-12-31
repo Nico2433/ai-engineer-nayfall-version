@@ -29,6 +29,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), quiet).await?;
     }
     if wanted("siegeworm") {
+        session.server(options(), short_of_it).await?;
         session.server(options(), closing).await?;
         session.server(options(), crowded).await?;
         session.server(options(), wedged).await?;
@@ -438,6 +439,23 @@ async fn crowded(server: &Server) -> R<()> {
         case,
         got.trim() == "true",
         "a nest among another group's worms is still taken: {got}"
+    );
+    Ok(())
+}
+
+/// Walking away from a worm it stands near may start a few tiles toward it; standing out of its range, never into it.
+async fn short_of_it(server: &Server) -> R<()> {
+    let case = "defense/siegeworm";
+    let _feed = kitnext::world(server).await?;
+    let got = modl(server, "local e=storage.engineers[0].entity local s=e.surface e.teleport({0,0}) \
+        local w=s.create_entity{name='medium-worm-turret',position={33.5,0},force='enemy'} local out={} \
+        for _,d in ipairs({33.5,31,20}) do w.teleport({d,0}) local p={x=4,y=0} \
+          out[#out+1]=tostring(mod('calm').may(e,p,'clear',{path={{x=0,y=0},p}}).go) end \
+        rcon.print(table.concat(out,' '))").await?;
+    check!(
+        case,
+        got.trim() == "false false true",
+        "4 tiles nearer: not from 33.5 or 31 (range 30), and from 20, inside already, as before: {got}"
     );
     Ok(())
 }
