@@ -7,6 +7,7 @@ local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
 local decide = require("scripts.job.supply_decide")
 local words = require("scripts.words.init")
+local containers = require("scripts.core.containers")
 
 return function(M, H)
 local data, key_of, cell_key, item_key, key_item = H.data, H.key_of, H.cell_key, H.item_key, H.key_item
@@ -276,9 +277,9 @@ function M.holders(rec, item, quality, need, skip, at)
     for _, entry in ipairs(rings[ring] or {}) do
       if not (skip and skip[entry.unit]) and not H.not_for(rec, entry) then
         local c = {entity = entry.entity, unit = entry.unit, kind = entry.kind, avail = entry.stock[key] - keep(entry, key, entry.stock[key]), x = entry.x, y = entry.y,
-          lag = choice.LAG[3] + (LAG[entry.kind] or 0), entry = entry}
+          lag = choice.LAG[3] + (LAG[entry.kind] or 0), entry = entry, loose = entry.loose}
         out[#out + 1] = c
-        if left > 0 then round[#round + 1], left = c, left - math.min(c.avail, need) end
+        if left > 0 and not c.loose then round[#round + 1], left = c, left - math.min(c.avail, need) end
       end
     end
     if left <= 0 and most == math.huge and #round <= choice.MOST then most = choice.route(round, at) - choice.LAG[3] end
@@ -449,12 +450,12 @@ function M.far(rec, item, need, skip, among, apart, past)
   local function source(m, entry)
     local kind = m.type == "mining-drill" and "ring" or "chest"
     local have = m.get_item_count(item)
-    have = have - (entry and keep(entry, item, m.get_item_count{name = item, quality = "normal"}) or M.FLOOR[kind])
+    have = have - containers.promised(m, item) - (entry and keep(entry, item, m.get_item_count{name = item, quality = "normal"}) or M.FLOOR[kind])
     if have <= 0 then return nil end
     local p = m.position
     local d = util.distance(p, here)
     local n = not (past and d <= M.RADIUS) and M.worth(item, need, have, d)
-    return n and {entity = m, unit = m.unit_number, kind = kind, avail = n, x = p.x, y = p.y, d = d, lag = choice.LAG[4]} or nil
+    return n and {entity = m, unit = m.unit_number, kind = kind, avail = n, x = p.x, y = p.y, d = d, lag = choice.LAG[4], loose = entry and entry.loose} or nil
   end
   local function refusal(out, m, why)
     local said, _, _, code, setting = M.left_alone(rec, m, {}, item)
@@ -471,7 +472,7 @@ function M.far(rec, item, need, skip, among, apart, past)
       local entry = m.valid and not skip[m.unit_number] and m.get_item_count(item) > 0 and H.source(rec, m, nil, nil, item)
       if entry then
         local src = source(m, entry)
-        out[#out + 1], one = src, one or src ~= nil and src.avail >= need
+        out[#out + 1], one = src, one or src ~= nil and not src.loose and src.avail >= need
       else
         all = false
       end
@@ -493,23 +494,38 @@ function M.far(rec, item, need, skip, among, apart, past)
       held = held or m.get_item_count(item) > 0
     end
   end
-  consider(among and among(e.surface, e.force, item) or M.standing(e.surface, e.force, "container"))
+  local known = among and among(e.surface, e.force, item)
+  if known then
+    consider(known)
+  else
+    for _, type in ipairs(containers.CHEST_TYPES) do consider(M.standing(e.surface, e.force, type)) end
+  end
   if prototypes.item[item].fuel_value > 0 then consider(M.standing(e.surface, e.force, "mining-drill")) end
   table.sort(found, function(a, b)
     if a.d ~= b.d then return a.d < b.d end
     return a.unit < b.unit
   end)
   local out, chests, refused, why, look = {}, {}, nil, nil, {}
-  for i = 1, math.min(#found, M.FAR_TRIES) do
+  -- (Loose chests aren't among the FAR_TRIES: however many stand nearer, the production behind them is still found. Only as many of
+  -- them are kept as bring what is asked, and no more than three times FAR_TRIES are read.)
+  local tries, lent = 0, 0
+  for i = 1, math.min(#found, 3 * M.FAR_TRIES) do
+    if tries >= M.FAR_TRIES then break end
     local src = found[i]
     local entry, no = H.source(rec, src.entity, nil, look, item)
     if entry then
       src = source(src.entity, entry)
-      out[#out + 1], chests[#chests + 1] = src, src and src.entity
-      if src and src.avail >= need then break end
-    -- (The kit chest isn't somebody's storage: who asks says what it is to them, supply.left.)
-    elseif not refused and src.kind == "chest" and not M.kit(rec, src.entity) then
-      refused, why = src.entity, no
+      if src and src.loose then
+        if lent < need then out[#out + 1], chests[#chests + 1], lent = src, src.entity, lent + src.avail end
+      else
+        tries = tries + 1
+        out[#out + 1], chests[#chests + 1] = src, src and src.entity
+        if src and src.avail >= need then break end
+      end
+    else
+      tries = tries + 1
+      -- (The kit chest isn't somebody's storage: who asks says what it is to them, supply.left.)
+      if not refused and src.kind == "chest" and not M.kit(rec, src.entity) then refused, why = src.entity, no end
     end
   end
   looks[key] = {tick = now, need = need, chests = chests, none = not held or nil, refused = #out == 0 and refused or nil}

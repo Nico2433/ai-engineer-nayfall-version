@@ -25,7 +25,7 @@ local AMMO = {pistol = 'firearm-magazine', ['submachine-gun'] = 'firearm-magazin
 local out = {}
 local function clean()
   mod('jobs').cancel(r)
-  r.job, r.engage, r.aimed, r.shooting, r.aim, r.close_by, r.asked, r.struck_by, r.capsule_next = nil
+  r.job, r.engage, r.aimed, r.shooting, r.aim, r.close_by, r.asked, r.struck_by, r.capsule_next, r.refused = nil
   r.defense, r.lines = {kit_on = false}, nil
   if e.vehicle then e.vehicle.set_driver(nil) end
   e.walking_state = {walking = false}
@@ -208,16 +208,16 @@ for _, over in ipairs{5, 7} do
     function() put('small-biter', 0, 4 + over) return {nest(16, 0)} end, {ammo = 'rocket', alt = 2, blast = 4})
 end
 -- From a tank in a clear: the nest inside its own shell's blast and margin, and past it.
-for _, x in ipairs{9, 13} do
+for _, x in ipairs{5, 9} do
   clean()
   local v = s.create_entity{name = 'tank', position = {0, 0}, force = e.force}
   v.insert{name = 'explosive-cannon-shell', count = 50}
   v.insert{name = 'solid-fuel', count = 50}
   v.set_driver(e)
-  local j = job('combat', {nest(x, 0)}, {vehicle = v, method = 'vehicle', gun = 1, ammo = 'explosive-cannon-shell', blast = 8, range = 25},
+  local j = job('combat', {nest(x, 0)}, {vehicle = v, method = 'vehicle', gun = 1, ammo = 'explosive-cannon-shell', blast = 4, range = 25},
     {orbit = {}, full = v.health})
   stages.combat(r, j)
-  say('clear from a tank with a blast of 8: the nest at ' .. x, fired())
+  say('clear from a tank with a blast of 4: the nest at ' .. x, fired())
 end
 -- A hunt: the hunted are those near where it hunts.
 local function hunt(name, make)

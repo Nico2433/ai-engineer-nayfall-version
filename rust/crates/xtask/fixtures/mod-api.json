@@ -807,6 +807,7 @@
     "reserved": "function",
     "set_snapshot": "function",
     "setting_changed": "function",
+    "share": "function",
     "sharers": "function",
     "siblings": "function",
     "source_at": "function",
@@ -1011,7 +1012,8 @@
     "row": "function"
   },
   "bounded": {
-    "bounded": "function"
+    "bounded": "function",
+    "next_step": "function"
   },
   "bridge": {
     "clear": "function",
@@ -1347,7 +1349,9 @@
     "claimed_in": "function",
     "emptied": "function",
     "free": "function",
+    "ghost_in_way": "function",
     "keep_out": "function",
+    "mark_saved": "function",
     "others": "function",
     "place_box": "function",
     "planned": "function",
@@ -1502,11 +1506,13 @@
   },
   "clear_vehicle": {
     "FUEL_RESERVE": "number",
+    "blocked": "function",
     "board_load": "function",
     "fleet_guns": "function",
     "held_report": "function",
     "retarget": "function",
     "tune": "table",
+    "tune_ammo": "function",
     "usable_rounds": "function",
     "vehicle_gun": "function",
     "vehicle_plan": "function",
@@ -1709,10 +1715,12 @@
     "STARTER_RADIUS": "number",
     "VEHICLE_TYPES": "table",
     "ammo_of": "function",
+    "asks": "function",
     "hands_off": "function",
     "hold_on": "function",
     "is_chest": "function",
     "is_vehicle": "function",
+    "promised": "function",
     "starter_contents": "function",
     "starters": "function",
     "stays": "function",
@@ -1889,6 +1897,7 @@
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
+    "blast_on": "function",
     "burnt": "function",
     "carried": "function",
     "combat_drive": "function",
@@ -1958,7 +1967,8 @@
     "vehicle_kinds": "function",
     "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "widest_area": "function"
   },
   "defense_ammo": {
     "AMMO_FILL": "number",
@@ -2093,6 +2103,7 @@
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
+    "blast_on": "function",
     "burnt": "function",
     "carried": "function",
     "combat_drive": "function",
@@ -2162,7 +2173,8 @@
     "vehicle_kinds": "function",
     "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "widest_area": "function"
   },
   "defense_status": {
     "UPKEEP_TICKS": "number",
@@ -2182,6 +2194,7 @@
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
+    "blast_on": "function",
     "burnt": "function",
     "carried": "function",
     "combat_drive": "function",
@@ -2251,7 +2264,8 @@
     "vehicle_kinds": "function",
     "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "widest_area": "function"
   },
   "defense_upkeep": {
     "fight_topup": "function",
@@ -2764,6 +2778,7 @@
     "for_player": "function",
     "ghosts_unbuilt": "function",
     "goal_no_farm": "function",
+    "goal_told": "function",
     "gone_from_game": "function",
     "gone_resume": "function",
     "gun_holds_off": "function",
@@ -3437,6 +3452,7 @@
   "init": {
     "made": "function",
     "say": "function",
+    "told": "function",
     "waited": "function",
     "wrap": "function"
   },
@@ -3526,6 +3542,7 @@
     "source_changed_hands": "function",
     "source_gone": "function",
     "stands_there": "function",
+    "supply_ask": "function",
     "take_anothers": "function",
     "take_feeds": "function",
     "take_fuel": "function",
@@ -3537,10 +3554,12 @@
     "take_not_given": "function",
     "take_off_surface": "function",
     "take_other_force": "function",
+    "take_requested": "function",
     "take_reserved": "function",
     "take_storage": "function",
     "take_told_no": "function",
     "too_dangerous": "function",
+    "took_loose": "function",
     "trip_blocked": "function",
     "vehicle_broke": "function"
   },
@@ -4136,7 +4155,9 @@
     "line_wrong_fluid": "function",
     "line_wrong_port": "function",
     "machines_ground": "function",
-    "part_ground": "function"
+    "part_ground": "function",
+    "plan_on_ghosts": "function",
+    "player_ghosts": "function"
   },
   "lines": {
     "DIRECT_MAX": "number",
@@ -4440,12 +4461,14 @@
     "goals_of": "function",
     "key": "function",
     "lost": "function",
+    "mark_ghost": "function",
     "marked": "function",
     "may_set": "function",
     "moved": "function",
     "of_goal": "function",
     "of_other_goal": "function",
     "of_works": "function",
+    "on_part": "function",
     "on_spot": "function",
     "ordered": "function",
     "placed": "function",
@@ -5032,6 +5055,7 @@
   "shot": {
     "BADLY_HURT": "number",
     "SCAN_EVERY": "number",
+    "aim_may_fire": "function",
     "choose": "function",
     "clear_to_fire": "function",
     "engage": "function",
@@ -5215,6 +5239,7 @@
     "plan": "function",
     "ready": "function",
     "refuse": "function",
+    "said": "function",
     "so_far": "function",
     "step": "function",
     "take_steps": "function",

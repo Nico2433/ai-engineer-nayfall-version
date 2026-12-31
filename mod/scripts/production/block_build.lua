@@ -22,6 +22,7 @@ local block_shape = require("scripts.production.block_shape")
 local parts = require("scripts.knowledge.parts")
 local standing = parts.on_spot
 local block_site = require("scripts.production.block_site")
+local claims = require("scripts.production.claims")
 local goals = require("scripts.production.goals")
 local can_have = require("scripts.knowledge.reach")
 local poles = require("scripts.knowledge.poles")
@@ -582,7 +583,7 @@ function phases.ghosts(b, rec)
     -- (What a player took out stays out.)
     local out = goal and parts.removed_at(goal, t.position)
     local there = out or standing(e.surface, e.force, t.name, t.position, t.dir)
-    if not there and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
+    if not there and (not util.can_build(e.surface, e.force, t.name, t.position, t.dir) or claims.ghost_in_way(e.surface, t.name, t.position, t.dir)) then
       -- (Someone built there since the site was chosen: ours go, and another place is looked for, once.)
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end

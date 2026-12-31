@@ -5,10 +5,12 @@
 -- Sources, within RADIUS tiles of the engineer, on its surface and of its force (the engineer's own
 -- buildings, `rec.built`, are its own tier in jobs.lua; here they count like anyone's):
 -- - machines: a furnace's or assembler's output inventory, an agricultural tower's harvest inventory;
--- - chests: plain containers that are part of the works: an inserter or a loader fills them, a same-force mining drill's drop
---   position lands on them (its `drop_position`; one that can't be read rules the chest out), or an inserter or a loader takes from
+-- - chests: containers, and logistic chests that give (providers, storage, a buffer with no request), that are part of the works: an
+--   inserter or a loader fills them, a same-force mining drill's drop position lands on them (its `drop_position`; one that can't be read rules the chest out), or an inserter or a loader takes from
 --   them. One that something takes from keeps half for what draws on it (H.keep), and all of the ammo or fuel an inserter brings from
---   it to a turret or a burner. One that nothing fills and nothing empties is somebody's storage. Logistic containers never count.
+--   it to a turret or a burner. One that nothing fills and nothing empties is a loose chest: a source too, the last one
+--   (supply_choice.pick), and named when taken from. What robots are on their way to take
+--   from a logistic chest isn't counted; a chest that asks for things (a requester, a buffer with requests) is never a source.
 --   Inserters are looked for as far as they reach, and farther where a mod lets players move their ends (core/feeders.lua);
 -- - belts: only a terminal belt tile unloaded by an inserter into a chest nothing takes from (the chest first).
 -- - burner drills that feed each other round a ring: the fuel in them past what keeps them running (kind "ring");
@@ -112,10 +114,10 @@ local function drawn_by(taking)
   return out
 end
 
--- Whether a plain chest is part of the base's works (see the top of the file); the units it cost; and, when something takes from it, what
--- draws on it (drawn_by).
+-- Whether a chest is part of the base's works (see the top of the file); the units it cost; when something takes from it, what
+-- draws on it (drawn_by); and whether it is a loose one (nothing fills or empties it).
 local function chest_ok(chest)
-  if chest.type ~= "container" or containers.hands_off(chest) then return false, 1 end
+  if not containers.is_chest(chest.type) or containers.hands_off(chest) or containers.asks(chest) then return false, 1 end
   local x0, y0, x1, y1 = tiles_of(chest)
   local surface = chest.surface
   -- (Searched around the chest, not its cell: a long inserter across a chunk edge counts.)
@@ -141,7 +143,7 @@ local function chest_ok(chest)
     if not ok or not drop then return false, cost end
     if on_tiles(drop, x0, y0, x1, y1) then return true, cost end
   end
-  return false, cost
+  return false, cost, nil, true
 end
 
 -- A terminal belt tile unloaded by an inserter into a qualifying chest: that chest (else nil), and the cost.
@@ -154,7 +156,7 @@ local function belt_chest(belt)
   for _, ins in ipairs(list) do
     cost = cost + 1
     if on_tiles(ins.pickup_position, x0, y0, x0, y0) then
-      local chest = belt.surface.find_entities_filtered{position = ins.drop_position, type = "container", force = belt.force}[1]
+      local chest = belt.surface.find_entities_filtered{position = ins.drop_position, type = containers.CHEST_TYPES, force = belt.force}[1]
       cost = cost + 1
       if chest then
         local ok, c, drawn = chest_ok(chest)
@@ -219,6 +221,12 @@ local function snapshot(entry)
   for _, st in ipairs(contents) do
     local k = item_key(st.name, st.quality)
     out[k] = (out[k] or 0) + st.count
+  end
+  if entry.kind == "chest" and entry.entity.type == "logistic-container" then
+    for k, n in pairs(out) do -- (each by itself: no order in it)
+      local name, quality = k:match("^([^/]+)/(.+)$")
+      out[k] = math.max(0, n - containers.promised(entry.entity, name or k, quality))
+    end
   end
   return out
 end
@@ -286,10 +294,10 @@ local function classify(entity)
     if entity.prototype.has_flag("no-automated-item-removal") then return nil, 1 end
     return entry_of("pad", entity, entity.get_inventory(defines.inventory.cargo_landing_pad_main)), 1
   end
-  if t == "container" then
-    local ok, cost, drawn = chest_ok(entity)
-    local entry = ok and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil
-    if entry then entry.drawn = drawn end
+  if containers.is_chest(t) then
+    local ok, cost, drawn, loose = chest_ok(entity)
+    local entry = (ok or loose) and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil
+    if entry then entry.drawn, entry.loose = drawn, loose end
     return entry, cost
   end
   if t == "transport-belt" then
@@ -413,6 +421,7 @@ local function stock(entry, item, quality, id)
   else
     local inv = inventory_of(entry)
     n = inv and inv.get_item_count(id) or 0
+    if entry.kind == "chest" then n = math.max(0, n - containers.promised(entry.entity, item, quality)) end
   end
   if entry.stock then M.set_snapshot(entry.stock, item_key(item, quality), n) end
   return n
@@ -444,13 +453,23 @@ local function settled(h, key)
   return have <= prototypes.item[name].stack_size or out_of(h, have) == 0
 end
 
--- How many of the `have` of `key` in a source stay there: its floor; of a chest something takes from the half, and a stack at least: half of
--- what would lie there had no engineer taken any.
+-- How many of the `have` of `key` stay in a chest something takes from, for what it feeds: half, and a stack at least, of what would lie
+-- there had no engineer taken any. THE one answer, for whoever asks: a chest of the force's (keep), an engineer's own, a given one or a
+-- goal's (chest_spare).
+local function share(entry, key, have)
+  local name = key:match("^[^/]+")
+  return math.max(prototypes.item[name].stack_size, math.ceil((have + out_of(taken_of(entry, key), have)) / 2))
+end
+function M.share(chest, item, quality, have)
+  return share({unit = chest.unit_number}, (not quality or quality == "normal") and item or (item .. "/" .. quality), have)
+end
+
+-- How many of the `have` of `key` in a source stay there: its floor; of a chest something takes from, its share, or all of the ammo and
+-- fuel an arm brings from it to a turret or a burner.
 local function keep(entry, key, have)
   if not entry.drawn then return M.FLOOR[entry.kind] end
-  local name = key:match("^[^/]+")
-  if feeds(entry, name) then return have end
-  return math.max(prototypes.item[name].stack_size, math.ceil((have + out_of(taken_of(entry, key), have)) / 2))
+  if feeds(entry, key:match("^[^/]+")) then return have end
+  return share(entry, key, have)
 end
 
 -- `n` of the `have` of `key` were taken from a source just now.
@@ -472,7 +491,7 @@ end
 -- Withdrawal
 
 local function describe(entry)
-  if entry.kind == "chest" then return entry.drawn and "the chest" or "the output chest" end
+  if entry.kind == "chest" then return entry.loose and "the loose chest" or entry.drawn and "the chest" or "the output chest" end
   if entry.kind == "belt" then return "the end of the belt" end
   if entry.kind == "line" then return "the belt the drills fill" end
   if entry.kind == "pad" then return "the landing pad" end
@@ -511,7 +530,7 @@ function M.withdraw(rec, src, item, quality, need)
   local drill = src.entry and src.entry.drill
   if drill and not drill.valid then return nil, {code = "drill_gone"} end
   local entry, why = shared.source(rec, ent, drill, nil, item)
-  if entry and entry.kind ~= src.kind or why and why.code == "take_storage" then
+  if entry and entry.kind ~= src.kind or why and (why.code == "take_storage" or why.code == "take_requested") then
     M.forget(ent)
     return nil, {code = "not_output_now", name = ent.name, at = util.pos(ent.position)}
   end
@@ -538,7 +557,7 @@ function M.withdraw(rec, src, item, quality, need)
   local left = stock(entry, item, quality)
   if cached then M.set_snapshot(cached, item_key(item, quality), left) end
   local p = util.pos(ent.position)
-  return {taken = kept, left = left, item = item, from = describe(entry), at = p,
+  return {taken = kept, left = left, item = item, from = describe(entry), at = p, loose = entry.loose,
     receipt = "Took " .. kept .. " " .. item .. " from " .. describe(entry) .. " at (" .. p.x .. "," .. p.y .. "); " .. left .. " remain"}
 end
 

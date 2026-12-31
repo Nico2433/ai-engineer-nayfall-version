@@ -25,6 +25,8 @@ fn scenes() -> Vec<Scene> {
     };
     let put = "tool('insert',{item='iron-plate',count=8,x=4.5,y=4.5}) T.first=SAID";
     let hand = beside!("chest(12.5,8.5,'iron-plate',300)");
+    // (With the setting on a hand-filled chest is a source: who is asked about here is one of another engineer's.)
+    let theirs = beside!("own(Z,chest(12.5,8.5,'iron-plate',300))");
     let line = "for i=0,2 do own(Z,made(10+2*i,0,'iron-plate',30)) end";
     let group = "tool('take',{item='iron-plate',count=30,x=10,y=0,group=true}) T.first=SAID";
     let anothers: &'static [&'static str] = &[
@@ -104,9 +106,9 @@ fn scenes() -> Vec<Scene> {
             &["e.get_item_count('iron-chest')==0", "at(12,0)==60"],
         ),
         scene(
-            "a chest filled by hand, production on, an insert",
+            "another engineer's chest, production on, an insert",
             true,
-            hand,
+            theirs,
             put,
             "",
             &[
@@ -119,10 +121,10 @@ fn scenes() -> Vec<Scene> {
         scene(
             "the same, a craft",
             true,
-            hand,
+            theirs,
             "tool('craft',{recipe='iron-chest',count=1}) T.first=SAID",
             "",
-            &["T.say('nothing fills or empties it')", "T.say('ping it')"],
+            &["T.say('another engineer')", "T.say('ping it')"],
         ),
         scene(
             "the same with it off: the setting wouldn't help",

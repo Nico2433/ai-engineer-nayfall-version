@@ -11,6 +11,7 @@ local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local threat = require("scripts.knowledge.threat")
 local defense = require("scripts.combat.defense")
+local shot = require("scripts.crew.shot")
 local route = require("scripts.crew.vehicle_route")
 local remote = require("scripts.combat.vehicle_remote")
 local containers = require("scripts.core.containers")
@@ -304,12 +305,32 @@ local function watch(rec, job)
   return fighting
 end
 
+local BLAST_WAIT = 5 * 60 -- its own aim kept off this long, something of ours by what it would shoot: sent home
+-- The blast rule (crew/shot) for one still fighting: ours by the target it is sent against (`at`, nil: none) sends it home; ours by
+-- something its own aim would shoot only keeps that aim off while it lasts.
+local function aim(rec, m, at)
+  local name, range = defense.widest_area(m.vehicle)
+  local ok, hit = true, nil
+  local function home()
+    send_home(m, "its rockets would reach " .. (hit and ("your " .. hit.name .. " at " .. serpent.line(util.pos(hit.position))) or "the spidertron itself"))
+  end
+  if name and at then ok, hit = shot.clear_to_fire(rec, name, at, {body = m.vehicle, range = range}) end
+  if not ok then return home() end
+  -- (The fleet's own walk together, biters on all of them: not counted as ours round a biter, or none would ever fire.)
+  if name then ok, hit = shot.aim_may_fire(rec, name, {body = m.vehicle, range = range, but = "spider-vehicle"}) end
+  switch(m, ok)
+  if ok then m.held = nil
+  else
+    m.held = m.held or game.tick
+    if game.tick - m.held > BLAST_WAIT then home() end
+  end
+end
+
 -- While the clear only waits (the engineer gets away from a bite) they fight on by themselves, watched all the same.
 function M.waiting(rec, job)
   local at = job.engaged and job.engaged.valid and job.engaged.position
   for _, m in ipairs(watch(rec, job) or {}) do
-    local near = defense.rockets_reach(rec.entity, m.vehicle, m.blast or 0, at or nil)
-    if near then send_home(m, "its rockets would reach your " .. near.name) end
+    aim(rec, m, at or nil)
   end
 end
 
@@ -367,11 +388,8 @@ function stages.fleet(rec, job)
   end
   for _, m in ipairs(fighting) do
     local v = m.vehicle
-    local near = defense.rockets_reach(e, m.vehicle, m.blast or 0, engaged.position)
-    if near then
-      send_home(m, "its rockets would reach your " .. near.name)
-    else
-      switch(m, true)
+    aim(rec, m, engaged.position)
+    if not m.homing then
       if util.distance(v.position, m.spot) > 3 then
         motion.keep(v, m.spot)
       end
@@ -405,7 +423,7 @@ function M.start(rec, args, job)
     else
       ready[#ready + 1] = v
       -- (Within reach it is loaded from the pack and its trunk, as by hand; farther off it takes what is in its slots.)
-      if e.can_reach_entity(v) then defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, job.groups[1][1].position, threat.AT_VEHICLE)) end
+      if e.can_reach_entity(v) then defense.load_vehicle(rec, v, threat.enemies(e.surface, e.force, job.groups[1][1].position, threat.AT_VEHICLE), job.groups[1]) end
     end
   end
   local names = {}

@@ -3,6 +3,7 @@ local guard = require("scripts.core.guard")
 local stash = require("scripts.production.stash")
 local kept = require("scripts.core.kept")
 local parts = require("scripts.knowledge.parts")
+local claims = require("scripts.production.claims")
 local warm = require("scripts.knowledge.warm")
 local util = require("scripts.core.util")
 local engineer = require("scripts.crew.engineer")
@@ -71,6 +72,7 @@ guard.on_init(function()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
   storage.put_away_marked, storage.put_away_unmarked = true, true
+  storage.ghosts_marked = true
   index.list_ground()
 end)
 guard.on_configuration_changed(function(data)
@@ -107,6 +109,10 @@ guard.on_configuration_changed(function(data)
     if rec.auto then rec.auto.opening = nil end -- (mods changed: whether the fixed opening can be built here is asked again)
   end
   parts.adopt_saved() -- (after the goals' own migrations)
+  if not storage.ghosts_marked then
+    claims.mark_saved()
+    storage.ghosts_marked = true
+  end
   if not storage.put_away_marked then
     for _, id in ipairs(util.engineer_order()) do stash.mark_old(storage.engineers[id]) end
     storage.put_away_marked = true

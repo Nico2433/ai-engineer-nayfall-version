@@ -10,6 +10,26 @@ function M.is_chest(type)
   return type == "container" or type == "logistic-container"
 end
 
+-- Whether a chest asks the robots for things, a requester or a buffer with requests set: what lies in it was asked for there.
+function M.asks(entity)
+  if entity.type ~= "logistic-container" then return false end
+  local mode = entity.prototype.logistic_mode
+  if mode == "requester" then return true end
+  if mode ~= "buffer" then return false end
+  local point = entity.get_logistic_point(defines.logistic_member_index.logistic_container)
+  return point ~= nil and next(point.filters or {}) ~= nil
+end
+
+-- How many of `name` at `quality` the robots are already on their way to take out of a logistic chest: theirs, not there to be had.
+function M.promised(entity, name, quality)
+  if entity.type ~= "logistic-container" then return 0 end
+  local point, n = entity.get_logistic_point(defines.logistic_member_index.logistic_container), 0
+  for _, x in ipairs(point and point.targeted_items_pickup or {}) do
+    if x.name == name and (x.quality or "normal") == (quality or "normal") then n = n + x.count end
+  end
+  return n
+end
+
 -- Starter chests: the map's own (neutral force), within STARTER_RADIUS tiles of `center`, in position order.
 M.STARTER_RADIUS = 64
 function M.starters(surface, center)

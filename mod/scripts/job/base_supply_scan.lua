@@ -3,9 +3,10 @@
 local sorted = require("scripts.core.sorted")
 
 local KEEP_TICKS = 3600 -- cached cells older than this are dropped
-local SCAN_TYPES = {"furnace", "assembling-machine", "container", "agricultural-tower", "mining-drill"}
-local WITH_BELTS = {"furnace", "assembling-machine", "container", "agricultural-tower", "mining-drill", "transport-belt"}
+local SCAN_TYPES = {"furnace", "assembling-machine", "container", "logistic-container", "agricultural-tower", "mining-drill"}
+local WITH_BELTS = {"furnace", "assembling-machine", "container", "logistic-container", "agricultural-tower", "mining-drill", "transport-belt"}
 local feeders = require("scripts.core.feeders")
+local containers = require("scripts.core.containers")
 
 return function(M, H)
 local key_of, cell_key, cell_of, classify = H.key_of, H.cell_key, H.cell_of, H.classify
@@ -30,7 +31,7 @@ local function step(d, key, scan, cells, units)
         -- base is made of, aren't read.)
         local span = feeders.span()
         ch.belts = surface.count_entities_filtered{area = {{area[1][1] - span, area[1][2] - span}, {area[2][1] + span, area[2][2] + span}},
-          force = force, type = "container", limit = 1} > 0
+          force = force, type = containers.CHEST_TYPES, limit = 1} > 0
         ch.n = surface.count_entities_filtered{area = area, force = force, type = ch.belts and WITH_BELTS or SCAN_TYPES}
         units, cells = units - 2, cells - 1
       end

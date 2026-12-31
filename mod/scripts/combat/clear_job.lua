@@ -99,17 +99,6 @@ function stages.drive(rec, job)
   end
   if jobs.kinds.drive.tick(rec, job.current) then job.current = nil end
 end
--- Swaps the vehicle's guns between area and direct ammo for the situation; the plan follows the ammo of the gun it fires, and what was done is kept for the result.
-local function tune_ammo(rec, job, v, plan, center)
-  local r = defense.tune_vehicle_ammo(rec, v, center)
-  if not (r and r.swapped > 0) then return end
-  job.ammo_swaps = (job.ammo_swaps or 0) + r.swapped
-  job.ammo_notes = job.ammo_notes or {}
-  for _, n in ipairs(r.notes) do if #job.ammo_notes < 6 then job.ammo_notes[#job.ammo_notes + 1] = n end end
-  local inv = containers.ammo_of(v)
-  local slot = plan.gun and inv and inv[plan.gun]
-  if slot and slot.valid_for_read then plan.ammo, plan.blast = slot.name, (threat.blast(slot.name)) end
-end
 local function circle(plan, target)
   return standoff(plan.range, target and worm_range(target) or 0, plan.min)
 end
@@ -185,16 +174,17 @@ function stages.combat(rec, job)
   end
   if not engaged then m.post, m.avoid = nil, nil end
   vehicle.orbit(rec, m, v, job.center or e.position, circle(plan, engaged), v.type ~= "spider-vehicle" and game.tick < (m.pressed_until or 0))
-  -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
-  local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
+  local area = (plan.blast or 0) > 0 and plan.ammo or nil
   -- (Area or direct ammo by the situation, and a spidertron's own aim off only while area ammo is loaded and something is close: defense.tune_vehicle_ammo.)
-  if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, engaged and engaged.position or nil) end
-  if close then engineer.aim(rec, {hold = true}) else shoot(rec, shot, v.position, plan.range) end
+  if game.tick % 15 == 0 then clear_vehicle.tune_ammo(rec, job, v, plan, engaged and engaged.position or nil) end
+  local blocked = area and shot and game.tick % 5 == 0 and clear_vehicle.blocked(rec, job, area, shot.position)
+  if blocked then return leave(blocked) end -- (the trigger asks the blast rule, crew/shot: ours by the shot, or the vehicle)
+  shoot(rec, shot, v.position, plan.range, area)
 end
 function stages.leave(rec, job)
   local e, v, plan = rec.entity, job.plan.vehicle, job.plan
   if not (v.valid and e.vehicle == v) then return finish(rec, job, job.leave_why and words.say(job.leave_why) or "the vehicle is gone") end
-  if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, nil) end
+  if game.tick % 15 == 0 then clear_vehicle.tune_ammo(rec, job, v, plan, nil) end
   local center = job.center or e.position
   local shot = aim(rec, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
@@ -206,7 +196,7 @@ function stages.leave(rec, job)
   end
   if (not clear_of or defense.any_hostile(e, 20)) and game.tick - job.since < 15 * 60 then
     vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
-    shoot(rec, shot, v.position, plan.range)
+    shoot(rec, shot, v.position, plan.range, (plan.blast or 0) > 0 and plan.ammo or nil)
     return
   end
   -- Done with this group: another one waits (taken from the seat), or the job is over and the vehicle goes home with the engineer.

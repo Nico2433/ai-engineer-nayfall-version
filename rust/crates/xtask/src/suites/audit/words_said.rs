@@ -20,6 +20,29 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(words.say({code = "gun", words = "a gun"}) == "a gun", "a code with its words beside it")
         assert(words.say("no room for it") == "no room for it", "an old save's sentence")
         assert(words.say({code = "for_player", because = "g4 is blocked: NO_SOURCE: no stone near home. Ask your owner."}, "player") == "no stone near home", "a player's version")
+        -- (A stopped goal's owner reads each blocker's reason: no code, nothing meant for the model, a block's needs after why.)
+        local room = {code = "block_other_side", room = {w = 3, h = 4}, named = true, first = "north", why_first = "full", second = "south", ask_side = "south"}
+        local stopped = words.say({code = "goal_told", said = "NOT: this", blockers = {{why = room}, {}, {why = {code = "line_no_room", units = 2, drill = "d", resource = "coal", tried = 8, total = 9}}}})
+        assert(stopped == "north of the bus (the side you asked for): full; there is room south of the bus: mark there, or on the bus itself (the block needs 3 by 4 tiles beside the bus, with a free tile on both sides and past its end, and its taps on the lines); there's no room for 2 ds in a row on the coal near home (only the 8 coal tiles nearest there were tried, of 9; ping a free part of the patch and tell me to use it)", stopped)
+        assert(words.say({code = "goal_told", said = "g2 is blocked: NO_SOURCE: no stone. Call goal."}) == "no stone", "a goal with no reasons kept")
+        local asks = {code = "bus_ghosts"}
+        assert(words.say({code = "for_player", because = asks}, "player") == words.say(asks), "what the player has to do stays")
+        assert(words.say({code = "for_player", because = "a chest, e.g. this one. Call goal."}, "player") == "a chest, e.g. this one", "e.g. ends no sentence")
+        for _, x in ipairs({
+          {{code = "column_no_pole_way", size = 12}, "; name an open spot: goal resume with x, y", "; ping an open spot and tell me to build it there"},
+          {{code = "line_no_room", units = 2, drill = "d", resource = "coal", tried = 8, total = 9}, "; goal resume with x, y on a free part of the patch)", "; ping a free part of the patch and tell me to use it)"},
+          {{code = "field_bounded", because = "x", tried = 8, total = 9, resource = "coal"}, "; mine_patch again with x, y on a free part of it)", "; ping a free part of the patch and tell me to use it)"},
+        }) do
+          local model, player = words.say(x[1]), words.say({code = "for_player", because = x[1]}, "player")
+          assert(model:sub(-#x[2]) == x[2] and player == model:sub(1, -#x[2] - 1) .. x[3], model .. " | " .. player)
+        end
+        for _, why in ipairs({"no room. Call goal.", {code = "column_no_pole_way", size = 12}}) do
+          local ghosts, said = {code = "player_ghosts", because = why}, words.say({code = "for_player", because = why}, "player")
+          local player = words.say({code = "goal_told", blockers = {{why = ghosts}}}, "player")
+          assert(player == said .. "; ghosts of a blueprint take ground there: build them or remove them", player)
+        end
+        assert(words.told({status = "BLOCKED"}, "NO_PLACEMENT: no tile") == "No tile.", "what the chat says of it")
+        assert(words.told({status = "COMPLETE"}, "gear is automated: verified. Done") == "Gear is automated: verified. Done.", "a finished goal's words stay")
         for _, row in ipairs({
           {{code = "no_lab", packs = {"a", "b"}, labs = {{name = "lab", locked = true}, {name = "biolab"}}}, "no lab the engineer can make takes a, b (lab's recipe is locked; biolab doesn't work here)"},
           {{code = "no_lab", packs = {}, labs = {}}, "no lab the engineer can make takes its packs"},
@@ -186,6 +209,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "guards_no_turret"}, "I can't make a turret yet."},
           {{code = "guards_no_room", at = "(1, 2)"}, "There's no room for turrets near (1, 2): the ground there is taken or built on."},
           {{code = "capsule_nothing"}, "nothing worth throwing"},
+          {{code = "supply_ask", item = "gear", n = 5, held = 1, x = 2, y = 3, there = {n = 9, who = "Ann", name = "chest", at = "(2,3)", all = 12, x = 2, y = 3, chest = true}},
+            "for the order you lack 5 more gear (you hold 1): 9 gear in Ann's chest at (2,3), 12 with the others: take it from there first. No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. Yes: call memory {\"action\":\"place\",\"name\":\"gear\",\"x\":2,\"y\":3}, then the same order again. No: call memory {\"action\":\"place\",\"name\":\"gear\",\"x\":2,\"y\":3,\"take\":false}"},
+          {{code = "supply_ask", item = "gear", n = 5, held = 0, what = "3 belts", x = 2, y = 3, there = {n = 9, name = "furnace", at = "(2,3)", why = "a requester", x = 2, y = 3}},
+            "for 3 belts you lack 5 more gear (you hold 0): 9 gear in the furnace at (2,3): a requester. No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. Yes: call take {\"x\":2,\"y\":3,\"item\":\"gear\",\"count\":5}, then the same order again. No: call memory {\"action\":\"place\",\"name\":\"gear\",\"x\":2,\"y\":3,\"take\":false}"},
+          {{code = "supply_ask", item = "gear", n = 5, held = 0, x = 2, y = 3, there = {n = 9, name = "furnace", at = "(2,3)", not_yours = true, chest = true, x = 2, y = 3}},
+            "for the order you lack 5 more gear (you hold 0): 9 gear in the furnace at (2,3): not yours to take from yet. No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. Yes: call memory {\"action\":\"place\",\"name\":\"gear\",\"x\":2,\"y\":3}, then the same order again. No: call memory {\"action\":\"place\",\"name\":\"gear\",\"x\":2,\"y\":3,\"take\":false}"},
+          {{code = "supply_ask", item = "gear", n = 5, held = 0, x = 2, y = 3, made = {rate = 30}},
+            "for the order you lack 5 more gear (you hold 0): the base makes about 30 a minute of it (round here), but it goes off on belts, and you take none from those. No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. Yes: a memory place call like the next one, without take, at a chest that gets it, or the map setting turned on, then the same order again. No: call memory {\"action\":\"place\",\"name\":\"gear\",\"x\":2,\"y\":3,\"take\":false}"},
           {{code = "capsule_no", name = "grenade", because = {code = "would_hit_me"}}, "grenade: it would reach me"},
           {{code = "fleet_would_wreck", damage = 900, health = 600}, "the group would wreck them one by one: about 900 damage could land on one with 600 health"},
           {{code = "fleet_taken", who = "another engineer"}, "another engineer got into it"},
@@ -739,7 +770,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "planning_failed"}, "planning it failed"},
           {{code = "death", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): the way there may well kill me"},
           {{code = "put_away", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): an order had it put there, so I leave it: take it from there first"},
-          {{code = "kept", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): that chest keeps it for a machine that uses it: take it from there first"},
+          {{code = "kept", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): that chest keeps it for a machine that uses it: take it out yourself if you want it used here"},
         }) do
           assert(words.say(row[1]) == row[2], words.say(row[1]))
           -- (Said through `made` too: its callers reach the same templates, some of which word a part of the reason.)

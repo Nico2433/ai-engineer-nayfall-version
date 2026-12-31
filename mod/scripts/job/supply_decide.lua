@@ -76,6 +76,14 @@ function D.choose(list, need, at, now)
   return stops, covers, cost
 end
 
+-- Whether a loose chest is among `lines`: what lies farther off is looked at first then.
+local function loose(lines)
+  for _, p in ipairs(lines) do
+    if p.loose then return true end
+  end
+  return false
+end
+
 -- Which places bring `ask.need` of one item at `ask.quality` for the row `ask.row`: {state, lines, round, short, why}. "done": `lines` bring it all. "wait": the
 -- base is still being looked through (`lines`: what is known by now). "no": `short` are had nowhere, `lines` are what near ones bring, `why` the nearest far
 -- chest holding it was refused. `round`: the lines are in the order they are walked, else the fullest first. `ask.anyway`: it has been looked through for
@@ -161,7 +169,7 @@ function D.decide(ask, facts)
   else
     lines, covers, cost = chosen()
   end
-  if covers and (cost <= choice.NEAR or not facts.looking and not farther) then return answer(false, lines, true) end
+  if covers and (cost <= choice.NEAR and not loose(lines) or not facts.looking and not farther) then return answer(false, lines, true) end
   if facts.looking and not (covers and ask.anyway) then return answer(true, lines, false) end
   if not farther then return answer(false, lines, covers) end
   local near, more, why = #list, facts.far()
@@ -277,7 +285,7 @@ function D.long(ask, facts)
     if facts.coming() then return {state = "wait", lines = {{how = "coming"}}} end
     -- (A round that broke off isn't tried again: its makers.)
     local a = not ask.broke and facts.round() or {state = "no"}
-    if a.state == "done" then
+    if a.state == "done" and not loose(a.lines) then
       for _, p in ipairs(a.lines) do p.how = "take" end
       return {state = "done", lines = a.lines, round = true}
     end
@@ -292,15 +300,18 @@ function D.long(ask, facts)
       return {state = "no", lines = lines}
     end
   end
+  local lent -- (a loose chest near: not gone to before what lies farther off has been looked at)
   if (ask.trips or 0) < TRIPS then
     local p, looking = facts.force()
     if looking then return {state = "wait", lines = {}} end
     if p then
       p.how, p.whose = "take", "force"
-      return {state = "no", lines = {p}}
+      if not p.loose then return {state = "no", lines = {p}} end
+      lent = p
     end
   end
-  local a = ask.after and farther()
+  local a = (ask.after or lent) and farther()
+  if lent and not a then return {state = "no", lines = {lent}} end
   local lines, short = {}, ask.need or 1
   if a then
     lines, short = a.lines, a.short or 0

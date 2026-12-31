@@ -17,18 +17,32 @@ local gunproto = require("scripts.core.gun_proto")
 local gear = require("scripts.combat.gear")
 local categories_of = defense_ammo.categories_of
 local BLAST_MARGIN = arms.BLAST_MARGIN
+local shot = require("scripts.crew.shot")
 
--- What a blast within `radius` of vehicle `v` would reach: a thing of ours; with `foes`, else "foes" for enemies that near; or nil.
-local function around(e, v, radius, foes)
-  return arms.own_near(e, v.position, radius, v) or (foes and enemies.any_near(e.surface, e.force, v.position, radius, enemies.ROAMING_TYPES) and "foes") or nil
+-- The widest area ammo in `v`'s guns and how far that gun reaches with it (nil: none loaded).
+local function widest_area(v)
+  local inv = containers.ammo_of(v)
+  local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
+  local name, wide, range = nil, 0, nil
+  for i = 1, inv and ok and guns and #inv or 0 do
+    local st = inv[i]
+    local blast = st.valid_for_read and guns[i] and threat.blast(st.name) or 0
+    if blast > wide then name, wide, range = st.name, blast, arms.range_with(gunproto.attack(guns[i]), st.name) end
+  end
+  return name, range
 end
--- "May vehicle `v`'s rockets fire here?": nil when they may, else what of ours a blast of `blast` would reach, near `v` or by the
--- target `at`. `foes`: "foes" too when enemies stand so near that it would hurt `v` itself (its own aim, which shoots what is near).
-function M.rockets_reach(e, v, blast, at, foes)
-  if blast <= 0 then return nil end
-  local reach = blast + BLAST_MARGIN
-  -- (Ours before enemies: the target's side too.)
-  return around(e, v, reach + 6) or (at and arms.own_near(e, at, reach, v)) or (foes and around(e, v, reach + 6, true)) or nil
+M.widest_area = widest_area
+-- "May vehicle `v`'s rockets fire here?" (crew/shot's rule, for the widest blast it has loaded): nil when they may, else what of ours
+-- they would reach, or "foes" when enemies stand so near that it would hurt `v` itself. `at`: the target; nil: its own aim, which
+-- shoots whatever is in reach.
+function M.rockets_reach(rec, v, at)
+  local name, range = widest_area(v)
+  if not name then return nil end
+  local ok, hit
+  if at then ok, hit = shot.clear_to_fire(rec, name, at, {body = v, range = range})
+  else ok, hit = shot.aim_may_fire(rec, name, {body = v, range = range, self = true}) end
+  if not ok then return hit or "foes" end
+  return nil
 end
 
 ---------------------------------------------------------------------------
@@ -69,8 +83,21 @@ local function load_slot(trunk, main, slot, name, n)
 end
 -- The ammo gun `gun` of `v` is to hold, of what `count(name)` says there is (`loaded`: what its slot holds, kept unless another does
 -- 15% more).
-local function choose_ammo(e, v, gun, count, loaded, enemies)
-  return (arms.pick{count = count, cats = categories_of(gunproto.attack(gun)), enemies = enemies, e = e, at = v.position, ignore = v, loaded = loaded})
+local function choose_ammo(rec, v, gun, count, loaded, enemies, targets)
+  local ap = gunproto.attack(gun)
+  return (arms.pick{count = count, cats = categories_of(ap), enemies = enemies, e = rec.entity, at = not targets and v.position or nil, ignore = v,
+    loaded = loaded, filter = targets and function(n) return not M.blast_on(rec, v, ap, n, targets) end or nil})
+end
+-- What of ours `name`, fired from `v`'s gun `ap` at any of `targets` (entities), would reach: nil when nothing.
+function M.blast_on(rec, v, ap, name, targets)
+  if threat.blast(name) <= 0 then return nil end
+  for _, t in ipairs(targets) do
+    if t.valid then
+      local ok, hit = shot.clear_to_fire(rec, name, t.position, {body = v, range = arms.range_with(ap, name), planned = true})
+      if not ok then return hit end
+    end
+  end
+  return nil
 end
 local function near_enemies(e, v)
   local near
@@ -95,7 +122,7 @@ local function own_spare(e)
 end
 -- What loading `v` (M.load_vehicle) would leave in each gun's slot, nothing moved: {slots = {[gun] = {name, count}}, left = count(name)
 -- of what stays in its trunk, the pack and the engineer's spare}.
-function M.plan_load(rec, v, enemies)
+function M.plan_load(rec, v, enemies, targets)
   local e = rec.entity
   local inv = containers.ammo_of(v)
   local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
@@ -112,9 +139,9 @@ function M.plan_load(rec, v, enemies)
     local gun, slot = guns[i], inv[i]
     if gun then
       local st = slot.valid_for_read and {name = slot.name, count = slot.count} or nil
-      if st and arms.blast_hit(e, st.name, v.position, v) then back(st); st = nil end
-      local name = choose_ammo(e, v, gun, function(n) return left(n) + ((st and st.name == n) and st.count or 0) end,
-        st and st.name or nil, enemies)
+      if st and not targets and arms.blast_hit(e, st.name, v.position, v) then back(st); st = nil end
+      local name = choose_ammo(rec, v, gun, function(n) return left(n) + ((st and st.name == n) and st.count or 0) end,
+        st and st.name or nil, enemies, targets)
       if name then
         if st and st.name ~= name then back(st); st = nil end
         local take = math.min(VEHICLE_FILL - (st and st.count or 0), left(name))
@@ -130,12 +157,12 @@ function M.plan_load(rec, v, enemies)
 end
 -- The vehicle a clear fights from, loaded as the engineer gets into it: the spare of its own magazines to the pack (a part-used one,
 -- spoilage and quality go with it), then M.fill_vehicle.
-function M.load_vehicle(rec, v, enemies)
+function M.load_vehicle(rec, v, enemies, targets)
   local e = rec.entity
   for _, s in ipairs(own_spare(e)) do util.move_stack(s.slot, e.get_main_inventory(), s.count) end
-  return M.fill_vehicle(rec, v, enemies)
+  return M.fill_vehicle(rec, v, enemies, targets)
 end
-function M.fill_vehicle(rec, v, enemies)
+function M.fill_vehicle(rec, v, enemies, targets)
   local e = rec.entity
   local inv = containers.ammo_of(v)
   local ok, guns = pcall(function() return gunproto.guns(v.prototype) end)
@@ -151,8 +178,8 @@ function M.fill_vehicle(rec, v, enemies)
     if gun then
       local slot = inv[i]
       -- (Area ammo already in the slot goes back to the pack when its blast would reach something of ours near the vehicle.)
-      arms.unload_unsafe(e, slot, main, v.position, v)
-      local name = choose_ammo(e, v, gun, held_with(slot), slot.valid_for_read and slot.name or nil, enemies)
+      if not targets then arms.unload_unsafe(e, slot, main, v.position, v) end
+      local name = choose_ammo(rec, v, gun, held_with(slot), slot.valid_for_read and slot.name or nil, enemies, targets)
       if name and slot.valid_for_read and slot.name ~= name then util.move_stack(slot, main) end
       if name and not slot.valid_for_read then load_slot(trunk, main, slot, name, VEHICLE_FILL)
       elseif name and slot.name == name and slot.count < VEHICLE_FILL then load_slot(trunk, main, slot, name, VEHICLE_FILL - slot.count) end
@@ -167,7 +194,7 @@ function M.fill_vehicle(rec, v, enemies)
   end
   local note
   if v.type == "spider-vehicle" then
-    local unsafe = M.rockets_reach(e, v, area_loaded, nil, true)
+    local unsafe = M.rockets_reach(rec, v)
     local hit = unsafe == "foes" and "the spidertron itself (enemies are right by it)" or "buildings of yours"
     if spider_aim.at_work(rec, v) then
       note = spider_aim.switch(rec, v, not unsafe) and (unsafe and ("its own targeting is off while I use it: its rockets would reach " .. hit)
@@ -260,10 +287,12 @@ function M.tune_vehicle_ammo(rec, v, center)
   local function foes() list = list or threat.enemies(e.surface, e.force, center or v.position, 60) return list end
   local cache = {}
   -- Nothing hostile and nothing of ours (buildings, other players) within `r` + margin + `pad` of the vehicle.
-  local function clear_of(r, pad)
-    local key = r .. ":" .. pad
+  local function clear_of(name, range, pad)
+    local key = name .. ":" .. pad
     if cache[key] == nil then
-      cache[key] = around(e, v, r + BLAST_MARGIN + pad, true) == nil
+      -- (Enemies right by it are its own blast's next targets; then the rule, at the group or, with none, round itself.)
+      cache[key] = not enemies.any_near(e.surface, e.force, v.position, threat.blast(name) + BLAST_MARGIN + pad, enemies.ROAMING_TYPES)
+        and shot.clear_to_fire(rec, name, center, {body = v, range = range})
     end
     return cache[key]
   end
@@ -281,7 +310,7 @@ function M.tune_vehicle_ammo(rec, v, center)
         local dense = density(r)
         local reserved, keep, same = kept_direct(guns, i, dense)
         local mode = (slot.valid_for_read and threat.blast(slot.name) > 0) and "area" or "direct"
-        local safe = clear_of(r, mode == "area" and 0 or AREA_BACK)
+        local safe = clear_of(area, arms.range_with(gunproto.attack(gun), area), mode == "area" and 0 or AREA_BACK)
         local want, why = "area", nil
         if reserved then want, why = "direct", {code = "vehicle_direct_kept", keep = keep, of = same, vehicle = route.name(v), ammo = direct, scattered = dense < DENSE and dense or nil}
         elseif dense < DENSE then want, why = "direct", {code = "vehicle_not_dense", dense = dense, ammo = area}
@@ -305,9 +334,7 @@ function M.tune_vehicle_ammo(rec, v, center)
   end
   -- (A spidertron fires at what is near by itself: its own aim is off only while area ammo is loaded and something is close.)
   if v.type == "spider-vehicle" then
-    local widest = 0
-    for i = 1, #inv do if inv[i].valid_for_read then widest = math.max(widest, (threat.blast(inv[i].name))) end end
-    spider_aim.switch(rec, v, not M.rockets_reach(e, v, widest, nil, true))
+    spider_aim.switch(rec, v, not M.rockets_reach(rec, v))
   end
   if swapped > 0 then state.last = table.concat(notes, "; ") end
   return {swapped = swapped, notes = notes}
