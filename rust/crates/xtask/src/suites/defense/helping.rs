@@ -277,6 +277,58 @@ async fn helping(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Engineer 0, a submachine gun, stands 34 tiles from a medium worm (reach 30). `biters`: what is put round it.
+async fn evading(server: &Server, biters: &str) -> R<Feed> {
+    let mut feed = Feed::new(server.game("defense-evadeworm"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, &format!("local r=storage.engineers[0] local e=r.entity local s=e.surface r.defense={{kit_on=false}} e.teleport({{2,0}}) e.clear_items_inside() \
+      e.insert{{name='heavy-armor'}} e.insert{{name='submachine-gun'}} e.insert{{name='firearm-magazine',count=200}} \
+      local function enemy(n,x,y) local u=s.create_entity{{name=n,position={{x,y}},force='enemy'}} u.disabled_by_script=true return u end \
+      storage.worm=enemy('medium-worm-turret',36,0) {biters} rcon.print(1)")).await?;
+    Ok(feed)
+}
+
+/// Where it is, how far from the worm, and whether it is getting away.
+async fn whereabouts(server: &Server) -> R<Value> {
+    modj(server, "local r=storage.engineers[0] local e=r.entity rcon.print(helpers.table_to_json{x=e.position.x,y=e.position.y, \
+      worm=mod('util').distance(e.position,storage.worm.position),evading=r.job~=nil and r.job.kind=='evade'})").await
+}
+
+/// A spitter in reach behind it: it keeps its distance, and not by going where the worm reaches.
+async fn evadeworm(server: &Server) -> R<()> {
+    let _feed = evading(server, "enemy('medium-spitter',-4,0)").await?;
+    let (mut nearest, mut evaded) = (99.0_f64, false);
+    for _ in 0..60 {
+        wait_ticks(server, 10).await?;
+        let at = whereabouts(server).await?;
+        nearest = nearest.min(at["worm"].as_f64().unwrap_or(0.0));
+        evaded |= at["evading"] == json!(true);
+    }
+    check!(
+        "defense/evadeworm",
+        evaded && nearest > 30.0,
+        "keeps its distance outside the worm's reach: evaded {evaded}, nearest {nearest}"
+    );
+    Ok(())
+}
+
+/// A crowd behind it in a passage whose only other end goes under the worm: it goes through all the same.
+async fn evadethrough(server: &Server) -> R<()> {
+    let _feed = evading(server, "for x=-20,30 do s.create_entity{name='stone-wall',position={x,1.5},force='player'} s.create_entity{name='stone-wall',position={x,-1.5},force='player'} end \
+      for i=1,10 do enemy('small-biter',-3-i*0.8,(i%2)*0.6-0.3) end e.health=30").await?;
+    wait_ticks(server, 420).await?;
+    let at = whereabouts(server).await?;
+    check!(
+        "defense/evadethrough",
+        at["x"].as_f64() > Some(12.0),
+        "gets away from the crowd through the worm's edge: {at}"
+    );
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helping") {
         session
@@ -286,6 +338,16 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("struck") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), struck)
+            .await?;
+    }
+    if wanted("evadeworm") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), evadeworm)
+            .await?;
+    }
+    if wanted("evadethrough") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), evadethrough)
             .await?;
     }
     Ok(())

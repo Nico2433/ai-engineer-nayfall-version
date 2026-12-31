@@ -373,6 +373,20 @@ end
 -- A clear's and a reload's rows stop at where a gun's reach ends, whatever it would cost: its range and the walker's margin.
 local LEAST = 16 -- tiles: a nest has no range, and a clear keeps this far off one
 function M.reach(f) return math.max(range_of(f.prototype), LEAST) + way.MARGIN end
+local WORMS = {"turret"}
+-- The worms that would attack `e` and that its next steps could touch, each {x, y, r}: asked of the ground once in ten ticks,
+-- however many steps are weighed (combat/defense_reaction.probe).
+function M.worms_by(e)
+  return enemies.kept("worms|" .. e.unit_number, 10, function()
+    local out, among = {}, hostile(e)
+    local wide = among and far(e.force, "guns", 0) or 0
+    if wide == 0 then return out end
+    for _, f in ipairs(enemies.near(e.surface, e.force, e.position, wide, WORMS)) do
+      if among[f.force.name] then out[#out + 1] = {x = f.position.x, y = f.position.y, r = M.reach(f)} end
+    end
+    return out
+  end)
+end
 -- The first of `foes`, but those in `but`, whose reach a leg of the way through `points` comes within. `from`: walking away from one
 -- isn't passing it (no nearer to it than 4 short of where it stood).
 local function passed(points, foes, but, from)
