@@ -229,6 +229,11 @@ return {
     r.gun .. " and " .. r.ammo .. (r.because and ("; and " .. say(r.because, to)) or "") end,
   guards_unloaded = function(r) return r.empty .. " turrets at " .. r.at .. " are out of magazines: they get theirs before more go up." end,
   guards_resisted = function(r) return "Raids at " .. r.at .. " are " .. r.wave .. " " .. r.resists .. ": no turret ammo I have or can make harms them." end,
+  gear_swapped = function(r)
+    local out = {}
+    for _, s in ipairs(r.swaps) do out[#out + 1] = s.item .. (s.worn and " on" or " loaded") .. " instead of " .. s.was end
+    return "Changed gear: " .. table.concat(out, ", ") .. "."
+  end,
   guards_barred = function(r, to, say) return "No turret can stand at " .. r.at .. ": " .. say(r.because, to) .. "." end,
   guards_lost_again = function(r) return "Turrets at " .. r.at .. " were put back and lost again to the same enemy, " .. r.slain .. "." end,
   guards_fortified = function(r) return "The ring at " .. r.at .. " was built by order with " .. r.ring .. " turrets; raids there now ask for " .. r.asks .. "." end,

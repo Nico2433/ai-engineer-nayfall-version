@@ -1,5 +1,6 @@
 -- Kit stock: targets that grow with research, the kit chests, stowing and swapping, the fetch plan, summary and the tick.
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local words = require("scripts.words.init")
 local steps_job = require("scripts.core.steps")
 local util = require("scripts.core.util")
 local gui = require("scripts.ui.gui")
@@ -523,6 +524,23 @@ local function in_own_chests(rec, lacking)
   end
   return n
 end
+-- What is on it and in its gun slots, by name: {armor, [slot] = ammo}.
+local function wearing(e)
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  local out = {armor = armor.valid_for_read and armor.name or nil}
+  local ammo = e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #ammo do out[i] = ammo[i].valid_for_read and ammo[i].name or nil end
+  return out
+end
+-- A pass of its own that swapped one for another says so in one line of its window's log (a slot filled again isn't a swap).
+local function say_swaps(rec, e, before)
+  local now, swaps = wearing(e), {}
+  if before.armor and now.armor and now.armor ~= before.armor then swaps[1] = {item = now.armor, was = before.armor, worn = true} end
+  for i = 1, #e.get_inventory(defines.inventory.character_ammo) do
+    if before[i] and now[i] and now[i] ~= before[i] then swaps[#swaps + 1] = {item = now[i], was = before[i]} end
+  end
+  if swaps[1] then gui.note(rec.id, words.say({code = "gear_swapped", swaps = swaps})) end
+end
 -- A pass that changed nothing is not repeated until something it reads changes, the give-back falls due, or (for what is read nowhere
 -- above: a recipe another mod enables by script) this long has passed.
 local REFRESH = 5 * 3600
@@ -539,8 +557,10 @@ local STAGES = {
   function(rec, e)
     return M.refill(rec, e) -- (own_trips)
   end,
-  function(rec)
+  function(rec, e)
+    local before = wearing(e)
     defense.arm(rec, {surplus = true, quiet = true, unread = true})
+    say_swaps(rec, e, before)
   end,
   function(rec, e)
     make_gun(rec, e)
