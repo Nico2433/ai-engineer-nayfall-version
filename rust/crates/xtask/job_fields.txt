@@ -60,5 +60,6 @@ warnings table job/kind_travel job/travel_ride
 teleported number job/jobs_walking
 direct table job/jobs_chests
 reload table combat/defense_upkeep
+under_attack flag combat/ammo_upgrade
 then_fire table combat/defense_artillery
 then_fortify table combat/defense_artillery
