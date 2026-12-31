@@ -91,7 +91,7 @@ local function feed_labs(rec, labs, by)
     avail[item] = held + n
     if looking and not short then short, reason = {code = "base_unread", item = item}, false end
     if left > 0 and not short then
-      short, reason = words.made(no) or refused or {code = "labs_none_left", item = item}, item .. ":" .. (no and no.code or "none")
+      short, reason = supply.said(rec, no) or refused or {code = "labs_none_left", item = item}, item .. ":" .. (no and no.code or "none")
     end
   end
   local visits = {}
