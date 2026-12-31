@@ -24,7 +24,7 @@ async fn play(
          game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
          for _,i in ipairs({{{{(storage.deep or {guard}>0) and 'sniper-rifle' or 'carbine-rifle',1}},{{'sniper-magazine-1',storage.long and 600 or 150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',storage.long and 800 or 200}},{{'stone-wall',20}},{{'mortar-turret',1}},{{'mortar-bomb',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
-         for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='{worm}',position=p,force='enemy'}} end \
+         for _,p in ipairs(storage.deep and {{{{100,0}},{{101,8}}}} or {{{{100,0}},{{104,10}}}}) do s.create_entity{{name='{worm}',position=p,force='enemy'}} end \
          for _,p in ipairs({{{{112,-4}},{{116,6}},{{118,-14}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end \
          if {wall} then storage.wall=s.create_entity{{name='stone-wall',position={{116,-4}},force='player'}} end \
          if storage.long then for _,p in ipairs({{{{130,0}},{{144,-6}},{{156,4}},{{160,-12}},{{160,14}},{{164,-2}},{{168,8}},{{170,-10}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end end \

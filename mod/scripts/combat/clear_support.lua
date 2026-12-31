@@ -190,9 +190,8 @@ function M.support(rec, ask)
     elseif ammo and held + stock > 0 then
       -- (By leaps every stand is near the gun's full reach from what is left: a turret that reaches less than all of them
       -- stands behind to no purpose. Had and left out for that, it is said: which gun, and both reaches.)
-      local range, short = arms.range_with(ap, ammo), ask.stands ~= nil
-      for _, stand in ipairs(ask.stands or {}) do short = short and util.distance(stand.at, stand.first) > range + 3 end
-      if short then
+      local range = arms.range_with(ap, ammo)
+      if ask.stands and ask.gun.range > range + 6 then
         local why = {code = "support_short", item = item, range = math.floor(range), gun = ask.gun.name, reach = math.floor(ask.gun.range)}
         stays, note = stays or why, note or words.say(why)
       else
