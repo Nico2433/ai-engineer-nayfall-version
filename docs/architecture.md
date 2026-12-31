@@ -126,7 +126,7 @@ As of 0.3.0. An engine here **evaluates** (says how things are), **decides** (sa
 
 | Layer | Today |
 |---|---|
-| Action | The job kinds (`job/kind_*`) and the tools. Few still write to the game. Four kinds still choose how an item is had (`insert`, `give`, `place`, `ghosts`), `travel` which danger stops a landing, and `goal`'s resume how a goal goes on |
+| Action | The job kinds (`job/kind_*`) and the tools. Few still write to the game. Four kinds still choose how an item is had (`insert`, `give`, `place`, `ghosts`), and `goal`'s resume chooses how a goal goes on |
 | Procedure | Goals (`production/goals*`), autopilot's plans (`auto/`), `clear` and `arm` (`combat/`). Several still work out for themselves whether a thing can be had, and keep-busy's state is read and written outside `auto/` |
 | Knowledge | `knowledge/`, `core/proto`, `core/enemies`, `compat/`. `knowledge/calm` decides, `knowledge/milestones` chooses keep-busy's next goal, and `knowledge/parts` and `knowledge/arms` still write to the game |
 

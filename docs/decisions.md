@@ -164,10 +164,6 @@ Each question has one engine ([the rule](#what-the-engineer-is)). Where two stil
   - Two answer: keep-busy (`gun_ammo` in `auto/autopilot_defend.lua`) asks for enough of any kind that hurts what is coming, the soonest made. Arming, the kit's too (`defense.arm`), loads the better kind. Both choose by the figures of `knowledge/arms`.
   - Why both stay: keep-busy's is survival, ahead of the labs' packs. A better kind is a comfort, made from what is spare.
   - A player could notice: with enough plain magazines, keep-busy makes no better ones for its own gun.
-- **Which danger stops a landing?**
-  - Two answer: `job/kind_travel.lua` (going down from a platform) and `job/travel_ride.lua` (a one-way rocket a mod pack offers). `knowledge/danger` gives the level; each says for itself that "deadly" stops it, and "risky" unless told to go anyway.
-  - Why both stay: a landing is no walk, so `calm` doesn't judge it.
-  - A player could notice: nothing, the two rules are the same.
 
 ## Project
 

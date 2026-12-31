@@ -92,12 +92,17 @@ local function room(rocket)
   return #hold - used
 end
 
-local function dangerous(rec, surface, spot, force_it)
+-- What stops a landing at `spot`, from a platform or by a rocket: "deadly" always, "risky" unless told to go anyway (`force_it`).
+-- Nil: nothing does.
+local function landing_danger(rec, surface, spot, force_it)
   local a = danger.assess(surface, spot, rec.entity.force)
   if a.level == "deadly" or (a.level == "risky" and not force_it) then
-    return "where I would land on " .. surface.name .. " is " .. danger.describe(a) ..
-      (a.level == "deadly" and "" or ". Tell me to go anyway (travel again with force true) only if your owner says so")
+    return danger.describe(a) .. (a.level == "deadly" and "" or ". Tell me to go anyway (travel again with force true) only if your owner says so")
   end
+end
+local function dangerous(rec, surface, spot, force_it)
+  local why = landing_danger(rec, surface, spot, force_it)
+  return why and "where I would land on " .. surface.name .. " is " .. why
 end
 
 -- The rocket it takes, of the ready ones nobody else is on the way to: the one the request names, loaded or not; else the nearest empty
@@ -288,6 +293,8 @@ function P.sweep()
     end
   end)
 end
+
+P.landing_danger = landing_danger
 
 -- `tiers(rec)`: the chests kind_travel leaves things in; `left(rec, job)`: where it left them.
 function P.init(tiers, left) shared_tiers, where_left = tiers, left end

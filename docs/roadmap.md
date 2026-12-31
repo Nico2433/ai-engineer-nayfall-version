@@ -28,7 +28,6 @@ One fact, worked out in many places:
 - Which fuel to get, and from where (`auto/autopilot_actions`, `autopilot_upkeep`, `autopilot_sources`).
 - Whether a nest holds a spot: `auto/autopilot_build` and `autopilot_rebuild` ask for a deadly one, `job/jobs_walking` doesn't.
 - Which ground a rest keeps: only the layout's spot search asks, not the poles, the electric anchor or the coal mine.
-- Which danger stops a landing (`job/kind_travel`, `job/travel_ride`).
 - Whether mining something surely gives an item (`production/unlock`, `goals_rank`, `knowledge/sources`, `job/kind_pickup`, which knows only sure products).
 
 A decision or a write outside its place:
