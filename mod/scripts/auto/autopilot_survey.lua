@@ -176,7 +176,7 @@ local function survey(rec)
         and util.drop_belt(entity) then
       -- A burner drill onto a belt (a goal's belt line, belt_line.lua): only refueled, while it has ore.
       if ore_under(entity) then w.burners[#w.burners + 1] = entity end
-    elseif t == "mining-drill" and name ~= DRILL then
+    elseif t == "mining-drill" and not burns(name) then
       -- Electric drills feed a belt (the coal line) or a furnace (a pair that replaced a burner one, which
       -- counts toward the pairs the same way).
       local target = util.drill_target(entity)
