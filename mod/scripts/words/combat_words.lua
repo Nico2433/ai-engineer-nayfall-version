@@ -3,10 +3,10 @@ local pos_text = require("scripts.words.pos_text")
 
 return {
   -- The clear's estimates (combat/clear_estimate).
-  -- `out`: {item, reach} each.
+  -- `turrets`: {item, reach} each.
   electric_unpowered = function(r)
     local out = {}
-    for _, t in ipairs(r.out) do out[#out + 1] = t.item .. " (reach " .. t.reach .. ")" end
+    for _, t in ipairs(r.turrets) do out[#out + 1] = t.item .. " (reach " .. t.reach .. ")" end
     return "; " .. table.concat(out, ", ") .. " would out-reach it, but electric turrets need a power supply on the spot and I carry none that far (a pole line or portable power to the nest first)"
   end,
   -- `parts`: {item, more, need, have} each.

@@ -70,7 +70,7 @@ local function electric_note(rec, reach)
       out[#out + 1] = {item = n, reach = math.floor(ap.range)}
     end
   end
-  if #out > 0 then return {code = "electric_unpowered", out = out} end
+  if #out > 0 then return {code = "electric_unpowered", turrets = out} end
 end
 -- Adds to `short` ({item, total}) what `have` is under `need`, and to `parts` what is said of it.
 -- (`turrets`: it is for turrets, so what is to be held in all counts the gun's part on top: util.turret_total.)
