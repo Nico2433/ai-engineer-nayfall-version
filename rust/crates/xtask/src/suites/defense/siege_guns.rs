@@ -43,6 +43,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegeunder") {
         session.server(options(), siege_under).await?;
     }
+    if wanted("siegewithout") {
+        session.server(options(), siege_without).await?;
+    }
     if wanted("siegesecond") {
         session.server(options(), siege_second).await?;
     }
@@ -735,6 +738,61 @@ pub(super) async fn siege_walk(server: &Server) -> R<()> {
         left.trim(),
         feed.of("job_failed").last(),
         feed.of("job_done").last()
+    );
+    Ok(())
+}
+
+/// Told not to use its gun turrets and better rounds, a siege is planned and fought without them; the same call, not told, counts
+/// the turrets. `CASE=siegewithout`.
+pub(super) async fn siege_without(server: &Server) -> R<()> {
+    let case = "defense/siegewithout";
+    let mut feed = kitnext::world(server).await?;
+    let nest = NEST.replace("{E}", E);
+    let stock = "e.insert{name='gun-turret',count=14} e.insert{name='piercing-rounds-magazine',count=400} e.insert{name='firearm-magazine',count=400} rcon.print(1)";
+    let mut seen = Vec::new();
+    for told in [false, true] {
+        gear(server, 80, 0).await?;
+        modl(server, &format!("{nest} {stock}")).await?;
+        if told {
+            modl(server, "storage.engineers[0].defense.without={['gun-turret']=true,['piercing-rounds-magazine']=true} rcon.print(1)").await?;
+        }
+        feed.poll().await?;
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let started = match tool(&feed, "clear", json!({"x": 80, "y": 0})).await {
+            Ok(v) => v.to_string(),
+            Err(e) => e.to_string(),
+        };
+        server.lua("game.speed=4 rcon.print(1)").await?;
+        let (mut laid, mut least) = (0.0_f64, 400.0_f64);
+        let begin = std::time::Instant::now();
+        while feed.count("job_done") == done
+            && feed.count("job_failed") == failed
+            && begin.elapsed().as_secs() < 150
+        {
+            let now = modl(server, "local e=storage.engineers[0].entity rcon.print(e.surface.count_entities_filtered{name='gun-turret'}..' '..e.get_item_count('piercing-rounds-magazine'))").await?;
+            let n: Vec<f64> = now
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            laid = laid.max(n.first().copied().unwrap_or(0.0));
+            least = least.min(n.get(1).copied().unwrap_or(0.0));
+            feed.poll().await?;
+        }
+        println!(
+            "read\tsiegewithout\ttold {told}: turrets laid {laid}, piercing {least} | {started}"
+        );
+        seen.push((started, laid, least));
+    }
+    let (free, told) = (&seen[0], &seen[1]);
+    check!(
+        case,
+        free.0.contains("gun-turret") && free.1 > 0.0,
+        "not told, the siege counts on its turrets: {free:?}"
+    );
+    check!(
+        case,
+        !told.0.contains("gun-turret") && told.1 == 0.0 && told.2 == 400.0,
+        "told, no turret of them is counted or laid and no round of them loaded: {told:?}"
     );
     Ok(())
 }
