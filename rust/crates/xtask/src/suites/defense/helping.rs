@@ -468,6 +468,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helphurt)
             .await?;
     }
+    if wanted("helping") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helping)
+            .await?;
+    }
     if wanted("struck") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), struck)
