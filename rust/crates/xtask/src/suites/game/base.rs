@@ -99,7 +99,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         (225.5, 2.5, "chest"),
         // (An arm draws on this one and on (254.5, 19.5): sources that keep a stack at least, all they hold.)
         (244.5, -3.5, "chest"),
-        (230.5, -10.5, ""),
+        // (Nothing fills or empties it: the last of them.)
+        (230.5, -10.5, "chest"),
         (254.5, 19.5, "chest"),
         (231.5, 12.5, ""),
         (244.5, -6.5, "machine"),
@@ -139,6 +140,8 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         "{}",
         "machines with no recipe and an empty output are skipped"
     );
+    // (What it is as a source is far-stock's: emptied, the rest of the case is about the production's.)
+    cmd("T.D2.get_inventory(defines.inventory.chest).clear() B.forget(T.D2) rcon.print(1)").await?;
     cmd("e.teleport({241.5, 1.5}) storage.base_supply.views = {} rcon.print(1)").await?;
     let cold = c.tool("inventory", json!({})).await?["base_surplus"].clone();
     check_match!(
@@ -237,7 +240,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/base",
         counts
-            == json!({"CA":5,"CB":5,"D1":100,"D2":100,"R":100,"CL":100,"CG":100,"CT":0,"CB2":0,"belt":1}),
+            == json!({"CA":5,"CB":5,"D1":100,"D2":0,"R":100,"CL":100,"CG":100,"CT":0,"CB2":0,"belt":1}),
         "floors kept, decoys untouched: {}",
         counts
     );

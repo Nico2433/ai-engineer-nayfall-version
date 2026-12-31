@@ -33,7 +33,7 @@ pub(super) async fn handling(c: &Ctx<'_>, home: &str) -> R<()> {
         .await?;
     check!("game/base", owner["ok"] == true, "register owner: {owner}");
     reset(c).await?;
-    let before = parse(&cmd(r#"T.stock = s.create_entity{name = "wooden-chest", position = {236.5, -8.5}, force = e.force} T.stock.insert{name = "copper-plate", count = 9} e.remove_item{name = "stone", count = 100000} e.insert{name = "stone", count = 3} rcon.print(helpers.table_to_json({held = e.get_item_count("stone"), isolated = not B.classify(T.stock), dest = T.D2.get_item_count("stone"), drills = s.count_entities_filtered{type = "mining-drill", force = e.force}}))"#).await?)?;
+    let before = parse(&cmd(r#"T.stock = s.create_entity{name = "wooden-chest", position = {236.5, -8.5}, force = e.force} T.stock.insert{name = "copper-plate", count = 9} e.remove_item{name = "stone", count = 100000} e.insert{name = "stone", count = 3} rcon.print(helpers.table_to_json({held = e.get_item_count("stone"), isolated = (B.classify(T.stock) or {}).loose == true, dest = T.D2.get_item_count("stone"), drills = s.count_entities_filtered{type = "mining-drill", force = e.force}}))"#).await?)?;
     check!(
         "game/base",
         before["held"] == 3 && before["isolated"] == true,

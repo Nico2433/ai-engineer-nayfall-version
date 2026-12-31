@@ -2,7 +2,7 @@ use super::*;
 
 mod from_vehicle;
 mod on_foot;
-use from_vehicle::{Scene, fight};
+use from_vehicle::{BESIDE, BY_NEST, Scene, fight};
 use on_foot::{SETUPS, foot_cost, foot_fight};
 
 /// The fights on foot the estimate refuses with the kit they give; every other one is fought.
@@ -252,14 +252,14 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
         println!("huge: {} left, ended {}", f.left, f.ended);
     }
     if want("spider-unusable") {
-        // Only explosive rockets, and a wall of ours beside the spidertron: nothing it may fire. It says what it holds and why not.
+        // Only explosive rockets, and a wall of ours by the nest, in their blast: nothing it may fire. It says what it holds and why not.
         let f = fight(
             server,
             &mut feed,
             Scene {
                 vehicle: "spidertron",
                 items: &[("explosive-rocket", 60)],
-                wall: true,
+                wall: Some(BY_NEST),
                 ..Scene::default()
             },
         )
@@ -268,6 +268,31 @@ pub(super) async fn vehammo(server: &Server) -> R<()> {
             "defense/vehammo",
             f.refused.contains("explosive-rocket") && f.refused.contains("stone-wall"),
             "only unusable ammo: the refusal names what it holds and what it would hit: {}",
+            f.refused
+        );
+        // The wall beside the spidertron instead: not in the blast of what it shoots, so the fight is fought, by the trigger (its own aim
+        // is off while the wall is near), and the wall isn't touched. (Each launcher is judged by its own share: 240 for the four.)
+        let f = fight(
+            server,
+            &mut feed,
+            Scene {
+                vehicle: "spidertron",
+                items: &[("explosive-rocket", 240)],
+                wall: Some(BESIDE),
+                ..Scene::default()
+            },
+        )
+        .await?;
+        let fired = f.used("explosive-rocket");
+        let wall = server
+            .lua("local w=storage.wall rcon.print(w.valid and w.health==w.max_health and 'whole' or 'hurt')")
+            .await?;
+        check!(
+            "defense/vehammo",
+            f.refused.is_empty() && f.left == 0.0 && fired > 0.0 && wall.trim() == "whole",
+            "a wall beside the spidertron: the far nest is cleared (fired {fired}, left {}) and the wall is {}: {}",
+            f.left,
+            wall.trim(),
             f.refused
         );
     }
