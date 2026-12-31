@@ -84,8 +84,9 @@ for i, name in ipairs(names) do
   rec.auto_by_surface[name] = {home = {x = 1, y = 1}}
   rec.defense_by_surface = rec.defense_by_surface or {}
   rec.defense_by_surface[name] = {}
-  for _, key in ipairs({"layout_index", "outlet_epoch", "layout_revs", "fuel_items", "deaths"}) do put(key, name, key == "deaths" and {} or key == "layout_index" and {version = 0} or 1) end
+  for _, key in ipairs({"layout_index", "outlet_epoch", "layout_revs", "deaths"}) do put(key, name, key == "deaths" and {} or key == "layout_index" and {version = 0} or 1) end
   put("sources_seen", name .. "|0,0|x", {found = true, till = game.tick + 100000})
+  put("fuel_items", name .. "|1", {fuel = "coal", till = game.tick + 100000})
   put("bus_refused", "player|" .. name .. "|x", {})
   put("outside.arrivals", on.index .. "|1", {coal = {{tick = game.tick, n = 1000}}})
   put("outside.handed", on.index .. "|1", {coal = true})

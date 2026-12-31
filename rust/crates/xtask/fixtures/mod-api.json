@@ -1671,6 +1671,7 @@
     "support_not_worth": "function",
     "support_trip_long": "function",
     "support_trip_unquiet": "function",
+    "support_unread": "function",
     "survivor_fled": "function",
     "turret_farther_ammo": "function",
     "turret_min_range": "function",
