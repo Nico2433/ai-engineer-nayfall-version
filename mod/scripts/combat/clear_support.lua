@@ -145,11 +145,11 @@ function M.support(rec, ask)
     -- front, carried until then, and counted on for the best it does from any of them.)
     local at, from, targets, any
     if ammo and held + stock > 0 then
-      for _, stand in ipairs(ask.stands or {spot.stand}) do
-        local here = siege_spot.support_spot(e, {proto = proto.name, ammo = ammo}, group, spot.first.position, stand, 1, ask.stands ~= nil)
+      for _, stand in ipairs(ask.stands or {{at = spot.stand, first = spot.first.position}}) do
+        local here = siege_spot.support_spot(e, {proto = proto.name, ammo = ammo}, group, stand.first, stand.at, 1, ask.stands ~= nil)
         if here then
           local found, reaches = targets_of(e, group, proto.name, ap, ammo, here, ask.gun)
-          if not at then at, from, targets, any = here, stand, found, reaches
+          if not at then at, from, targets, any = here, stand.at, found, reaches
           else
             for k, t in ipairs(found) do targets[k].turret = math.max(targets[k].turret, t.turret) end
             any = any or reaches

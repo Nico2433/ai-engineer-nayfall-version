@@ -114,14 +114,26 @@ function M.step_out(e, comers, first, n)
 end
 -- How far a leap goes at most, with front turrets that reach `cover`.
 local function stride(cover) return math.min(LEAP, cover - LEAP_COVER) end
--- The stands a siege by leaps from `spot` (positions') may take on `group`, the first one first: on toward its nearest until the
--- deepest is in reach of a gun of `range`, never nearer than out of every reach; `cover`: the front turrets' reach.
+-- The stands a siege by leaps from `spot` (positions') may take on `group`, the first one first, as {at, first}: each on toward
+-- the nearest of what the one before had out of reach of a gun of `range`, never nearer it than out of its reach; `cover`: the
+-- front turrets' reach. (What was in reach from a stand has fallen by the next.)
+local STANDS_MOST = 12
 function M.stands_of(group, spot, range, cover)
-  local deep = 0
-  for _, t in ipairs(group) do deep = math.max(deep, util.distance(spot.stand, t.position)) end
-  local out = {}
-  for k = 1, 1 + math.ceil(math.max(deep - (range - 1), 0) / stride(cover)) do
-    out[k] = geometry.toward(spot.first.position, spot.stand, math.max(spot.depth - (k - 1) * stride(cover), spot.must))
+  local out = {{at = spot.stand, first = spot.first.position}}
+  local left = group
+  while #out < STANDS_MOST do
+    local at, beyond, first = out[#out].at, {}, nil
+    for _, t in ipairs(left) do
+      if util.distance(at, t.position) > range - 1 then
+        beyond[#beyond + 1] = t
+        if not first or util.distance(at, t.position) < util.distance(at, first.position) then first = t end
+      end
+    end
+    if not first then break end
+    left = beyond
+    local on = math.min(stride(cover), util.distance(at, first.position) - reach_of(first) - SIEGE_MARGIN)
+    if on < 1 then break end
+    out[#out + 1] = {at = geometry.toward(at, first.position, on), first = first.position}
   end
   return out
 end

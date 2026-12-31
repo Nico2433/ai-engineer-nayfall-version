@@ -517,7 +517,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   local stands
   if spot.leaps then
     stands = siege_spot.stands_of(group, spot, gun.range, gunproto.attack(prototypes.entity[front.proto]).range)
-    result.stands, result.last = #stands, util.distance(spot.first.position, stands[#stands])
+    result.stands, result.last = #stands, util.distance(stands[#stands].first, stands[#stands].at)
   end
   result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds, stands = stands,
     gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult}, short = result.may_end_short ~= nil, fetch = fetch, waits = waits, by = by})
