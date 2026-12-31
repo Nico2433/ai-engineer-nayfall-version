@@ -1,0 +1,50 @@
+//! Cases from the outside audit of knowledge/, core/, tool/ and events/.
+use super::case;
+use crate::R;
+use crate::server::Server;
+
+/// Flat ground of its own far east-west of everything, `y` 1000: a lit small pole at x 0.5 wired by big poles to x 606.
+const LINE: &str = r#"for x = 0, 608, 32 do s.request_to_generate_chunks({x, 1000}, 1) end s.force_generate_chunk_requests()
+    for _, x in pairs(s.find_entities_filtered{area = {{-20, 980}, {640, 1020}}}) do if x ~= e then x.destroy() end end
+    local tiles = {} for x = -20, 639 do for y = 980, 1019 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
+    storage.sources = nil
+    local near = {x = 0.5, y = 1000.5}
+    local pole = put('small-electric-pole', near.x, near.y)
+    local last = put('big-electric-pole', 6, 1000)
+    for x = 36, 606, 30 do last = put('big-electric-pole', x, 1000) end
+    assert(pole.electric_network_id == last.electric_network_id, "one network from end to end")
+    local turret, lone = prototypes.entity['laser-turret'], put('small-electric-pole', 0.5, 990.5)
+    local function says()
+      local out = {turret = mod('arms').powered(e, {x = 2, y = 1000}, turret), has = G.has_power(s, f, near), way = false, block = false}
+      for _, p in ipairs(mod('poles').network(e, near)) do
+        assert(p ~= lone, "a pole nothing feeds is no start of a way")
+        out.way = out.way or p == pole
+      end
+      for _, p in ipairs(mod('poles').powered(s, f, {position = near, radius = 3})) do out.block = out.block or p == pole end
+      assert(not mod('arms').powered(e, {x = 2, y = 990}, turret), "nor does it power a turret")
+      return out
+    end "#;
+
+pub(super) async fn cases(server: &Server) -> R<()> {
+    // Whether a pole's network is fed has one answer, however far its generators stand and whoever owns them.
+    case(
+        server,
+        "net_fed",
+        &format!(
+            "{LINE}{}",
+            r#"local source = put('electric-energy-interface', 608, 1000)
+            local own = says()
+            assert(own.turret and own.has and own.way and own.block, "ours, 600 tiles off: " .. serpent.line(own))
+            source.destroy()
+            storage.sources = nil
+            local friend = game.forces['aie-friend'] or game.create_force('aie-friend')
+            f.set_cease_fire(friend, true) friend.set_cease_fire(f, true)
+            assert(s.create_entity{name = 'electric-energy-interface', position = {608, 1000}, force = friend}, "their source")
+            local theirs = says()
+            assert(theirs.turret and theirs.has and theirs.way and theirs.block, "a friend's: " .. serpent.line(theirs))
+            for _, x in pairs(s.find_entities_filtered{area = {{-20, 980}, {640, 1020}}}) do if x ~= e then x.destroy() end end"#
+        ),
+    )
+    .await?;
+    Ok(())
+}

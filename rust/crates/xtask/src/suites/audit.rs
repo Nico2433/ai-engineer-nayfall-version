@@ -18,6 +18,7 @@ mod mall;
 mod measure;
 pub(super) mod names;
 mod nests;
+mod outer;
 mod own_steps;
 mod owners;
 mod parts;
@@ -257,6 +258,7 @@ async fn body(server: &Server) -> R<()> {
 
     labs::cases(server).await?;
     poles::cases(server).await?;
+    outer::cases(server).await?;
     lines::cases(server).await?;
     place::cases(server).await?;
     ground::cases(server).await?;

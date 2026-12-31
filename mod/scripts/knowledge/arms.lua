@@ -546,10 +546,9 @@ end
 -- Whether a `proto` placed at `p` would have power (where a turret that needs it can work): a pole of the force supplies the
 -- ground it takes and has a power source on its network. (The sources are only looked for once a pole supplies it.)
 function M.powered(e, p, proto)
-  local fed
+  local known = {}
   return poles.supplier(e.surface, e.force, geometry.footprint(proto, p, 0), function(pole)
-    fed = fed or poles.fed(e.surface.find_entities_filtered(poles.source_filter(e.force, p)))
-    return fed(pole)
+    return poles.network_fed(pole, known)
   end) ~= nil
 end
 function M.needs_power(proto)
