@@ -88,9 +88,10 @@ pub(super) const PLACES: &[(&str, &str, bool, &str)] = &[
         false,
         "SRC=has(chest(12.5,0.5,IT,N))",
     ),
+    // (Nothing fills or empties it: the force's last source, and it says which chest.)
     (
         "player's chest, production on",
-        "no",
+        "yes",
         true,
         "SRC=has(chest(12.5,0.5,IT,N))",
     ),

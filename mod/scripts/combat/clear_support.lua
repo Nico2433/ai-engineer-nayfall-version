@@ -95,14 +95,17 @@ end
 
 -- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
 -- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
--- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil; what is to be said once about one that stays away; and,
--- when none is laid, why one that is had stays behind (for the clear's estimate: nothing its owner has to act on).
+-- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil; what is to be said once about one that stays away;
+-- when none is laid, why one that is had stays behind (for the clear's estimate: nothing its owner has to act on); and
+-- true when the base isn't read yet and the siege can wait for it (`ask.waits`): not "none" yet, and nothing is looked up
+-- (clear_stages.pick waits, by supply's one clock); or the turret it holds and goes without, its rounds not read in that time.
 function M.support(rec, ask)
+  if ask.waits and not supply.look_over(rec) then return nil, nil, nil, true end
   local e, group, spot = rec.entity, ask.group, ask.spot
   local may_go = ask.fetch
   local best, note, stays
   local turrets = kinds(ask.front)
-  local unread = false -- (the base not read yet: nothing is said to be missing)
+  local unread, dry = false, nil -- (the base not read yet: nothing is said to be missing)
   for _, item in ipairs(sorted.keys(turrets)) do
     local proto = turrets[item]
     local ap = gunproto.attack(proto)
@@ -112,16 +115,18 @@ function M.support(rec, ask)
       stock, place, answer = base_holds(rec, item, math.max(clear_scan.SUPPORT_MOST - held, 1), ask.by)
       unread = unread or answer.state == "wait"
     end
-    local rounds = {}  -- (by ammo: {stock, place})
+    local rounds, unseen = {}, false  -- (by ammo: {stock, place}; whether any of them isn't read yet)
     local ammo = ap and arms.pick{holder = {get_item_count = function(name)
       local spare = util.turret_spare(e, name)
       if may_go and not rounds[name] then
         local n, at, a = base_holds(rec, name, clear_scan.SUPPORT_MOST * EACH, ask.by)
-        unread = unread or a.state == "wait"
+        unseen = unseen or a.state == "wait"
+        unread = unread or unseen
         rounds[name] = {n = n, place = at}
       end
       return spare + (rounds[name] and rounds[name].n or 0)
     end}, cats = arms.categories(ap), least = LEAST}
+    if held > 0 and not ammo and unseen then dry = dry or item end
     local at = ammo and (held + stock > 0) and siege_spot.support_spot(e, {proto = proto.name, ammo = ammo}, group, spot.first.position, spot.stand, 1)
     if at then
       local targets, any = targets_of(e, group, proto.name, ap, ammo, at, ask.gun)
@@ -165,7 +170,7 @@ function M.support(rec, ask)
       end
     end
   end
-  return best, not unread and note or nil, not best and stays or nil
+  return best, not unread and note or nil, not best and stays or nil, not best and unread and dry or nil
 end
 
 return M

@@ -174,7 +174,7 @@ pub(super) async fn fight(server: &Server, feed: &mut Feed, bad: &mut Vec<String
             .filter_map(|x| x.parse().ok())
             .collect();
         if n.len() != 12 {
-            return Err(format!("withoutfight: {last}").into());
+            return Err(format!("withoutfight: {last}"));
         }
         for who in 0..2 {
             let at = who * 6;

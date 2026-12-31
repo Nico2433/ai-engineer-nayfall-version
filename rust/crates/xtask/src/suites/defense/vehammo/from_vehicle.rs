@@ -42,8 +42,8 @@ pub(super) struct Scene<'a> {
     pub vehicle: &'a str,
     /// In the vehicle's ammo slots.
     pub items: &'a [(&'a str, u32)],
-    /// A wall of ours beside the vehicle, within an explosive round's blast.
-    pub wall: bool,
+    /// A wall of ours here (`BESIDE` the vehicle, or `BY_NEST`).
+    pub wall: Option<(i32, i32)>,
     pub trunk: &'a [(&'a str, u32)],
     /// The nest of `WIDE`, or of `HUGE`, not the big one.
     pub wide: bool,
@@ -52,6 +52,10 @@ pub(super) struct Scene<'a> {
     /// Once the nests are dead the vehicle is put 19 tiles from where it started, heading away at full speed.
     pub passing: bool,
 }
+
+/// Within an explosive round's blast of the vehicle as it starts; and of the nearest spawner of `BIG`, 60 tiles off.
+pub(super) const BESIDE: (i32, i32) = (8, 8);
+pub(super) const BY_NEST: (i32, i32) = (56, 0);
 
 /// A big nest 60 tiles off (four spawners, three medium worms), the engineer with `vehicle` beside it and `items`, `clear` to the end.
 pub(super) async fn fight(server: &Server, feed: &mut Feed, scene: Scene<'_>) -> R<Fight> {
@@ -85,7 +89,7 @@ pub(super) async fn fight(server: &Server, feed: &mut Feed, scene: Scene<'_>) ->
              for i=1,12 do s.create_entity{{name=(i%2==0) and 'medium-biter' or 'small-biter',position={{58+i%4*3,-10+i*2}},force='enemy'}} end rcon.print(#storage.nest)",
             layout = if owner { OWNER_LAYOUT } else if huge { HUGE } else if wide { WIDE } else { BIG },
             own = if wide { OWN } else { "" },
-            wall = if owner { OWNER_CHEST } else if wall { "s.create_entity{name='stone-wall',position={8,8},force='player'}" } else { "" }
+            wall = if owner { OWNER_CHEST.to_string() } else { wall.map_or_else(String::new, |(x, y)| format!("storage.wall=s.create_entity{{name='stone-wall',position={{{x},{y}}},force='player'}}")) }
         ))
         .await?;
     if owner {

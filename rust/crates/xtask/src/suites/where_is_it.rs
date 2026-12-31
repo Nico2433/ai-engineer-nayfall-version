@@ -75,7 +75,7 @@ const CLEAN: &str = concat!(
     "for _,x in pairs(s.find_entities_filtered{area={{-60,-60},{340,60}}}) do if x.type~='character' then x.destroy() end end ",
     "for _,r in ipairs({rec,Z,Mate}) do r.built={} for _,k in ipairs({'built_index','built_info','memory','job','crafts','starter','held_order','given_view','own_view','auto','shown','marked','put_away','refused','outside_chests','own_research','keep_at'}) do r[k]=nil end ",
     "r.entity.clear_items_inside() if r.entity.crafting_queue_size>0 then r.entity.cancel_crafting{index=1,count=1000000} r.entity.clear_items_inside() end end ",
-    "storage.base_supply=nil storage.pads=nil storage.guard=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil ",
+    "storage.base_supply=nil storage.pads=nil storage.guard=nil storage.standing=nil storage.keep_busy={} storage.goals={} storage.drill_fed=nil storage.sources_seen=nil storage.events={} storage.pings=nil storage.request_points={} storage.find_index=nil storage.fuel_for=nil storage.fuel_items=nil ",
     "SAID='' RES='' NA=nil LATE=nil T={} SRC=function() return 0 end DONE=function() return false end ",
     "f.research_queue={} f.recipes['repair-pack'].enabled=false f.recipes['piercing-rounds-magazine'].enabled=false ",
     // (Researched by BASE, a prerequisite of the railway's; two askers want it not to be.)
