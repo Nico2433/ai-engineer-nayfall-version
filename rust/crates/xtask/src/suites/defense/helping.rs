@@ -207,6 +207,30 @@ async fn helping(server: &Server) -> R<()> {
             && with_biters["bullets"].as_f64() < before["bullets"].as_f64(),
         "biters with the other gun: {before} then {with_biters}"
     );
+    // They hit the nest and run back 40 tiles with biters at their heels, their hits still fresh: it comes away with them and shoots
+    // the biters with the other gun.
+    modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity local s=e.surface \
+      for _,u in pairs(s.find_entities_filtered{type={'unit','turret','unit-spawner'},force='enemy'}) do u.destroy() end \
+      local function enemy(n,x,y) local u=s.create_entity{name=n,position={x,y},force='enemy'} u.disabled_by_script=true return u end \
+      storage.worm,storage.nest=enemy('medium-worm-turret',36,0),enemy('biter-spawner',33,9) storage.near=99 \
+      storage.nest.damage(1,'player','physical',f,f) f.teleport({-34,0}) for i=1,5 do enemy('medium-biter',-28,i*2-6) end rcon.print(1)").await?;
+    let before = state(server).await?;
+    wait_ticks(server, 540).await?;
+    let ran = state(server).await?;
+    check!(
+        "defense/helping",
+        ran["off"].as_f64() < Some(8.0)
+            && ran["biters"] == json!(0)
+            && ran["rockets"] == before["rockets"]
+            && ran["bullets"].as_f64() < before["bullets"].as_f64(),
+        "came away with them, biters with the other gun: {before} then {ran}"
+    );
+    modl(
+        server,
+        "storage.engineers[1].entity.teleport({6,0}) rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 600).await?;
     // Few rockets left: they are its own, and it says so.
     modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
     modl(server, THEY_HIT).await?;

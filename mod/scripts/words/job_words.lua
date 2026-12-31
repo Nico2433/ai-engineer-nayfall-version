@@ -32,6 +32,8 @@ return {
     return text .. ". No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. " ..
       "Yes: " .. yes .. ", then the same order again. No: call " .. placing(r, r, ",\"take\":false")
   end,
+  -- Following: its gun for the nests and worms they attack is nearly empty (job/kind_walk).
+  few_for_nests = function() return "I have few rounds left for the nests and worms: I keep them to defend myself" end,
   -- `refuelling`: the order held for a refuelling trip, else one waiting for its drills.
   order_waits = function(r) return "an order of yours waits " .. (r.refuelling and "while I refuel for it" or "for its drills") end,
   -- `things` {name, x, y}: what the vehicle it drove destroyed of its force's.

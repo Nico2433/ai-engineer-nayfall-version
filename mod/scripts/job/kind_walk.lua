@@ -143,8 +143,7 @@ local kind_follow = {
     job.with = character -- (who its own defence may help: crew/engineer_reflex)
     if job.few and not job.helping_said then
       job.helping_said = true
-      util.emit(rec.id, "goal_note", {goal = job.describe, item = job.few,
-        result = "I have few rounds left for the nests and worms: I keep them to defend myself"})
+      util.emit(rec.id, "goal_note", {goal = job.describe, item = job.few, result = words.say({code = "few_for_nests"})})
     end
     local at = character.position
     if held_back(rec, job, at) then return nil end
