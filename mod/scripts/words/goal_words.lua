@@ -20,7 +20,7 @@ end
 
 local function asked_side(r) return r.first .. " of the bus" .. (r.named and " (the side you asked for): " or " (the side you marked): ") end
 
-local function stopped(job) return job and (" (" .. job .. ")") or "" end
+local function stopped(job, to, say) return job and (" (" .. say(job, to) .. ")") or "" end
 
 -- A reason as a player reads it: no goal numbers, no codes, no advice meant for the model.
 local function plain(why)
@@ -49,16 +49,16 @@ return {
   block_waits_for = function(r)
     return "the block waits for " .. r.lack .. ", for " .. r.what .. ". What stands stays. I go on when it is there: bring it (to a chest you give me)"
   end,
-  ghosts_unbuilt = function(r)
-    return r.n .. " of the block's ghosts aren't built after " .. r.tries .. " tries: " .. r.what .. " still to place" .. stopped(r.job) ..
+  ghosts_unbuilt = function(r, to, say)
+    return r.n .. " of the block's ghosts aren't built after " .. r.tries .. " tries: " .. r.what .. " still to place" .. stopped(r.job, to, say) ..
       ". What stands stays. Bring them (to a chest you give me) and resume this goal: it goes on from there"
   end,
   block_part_gone = function(r)
     return "the " .. r.name .. " at " .. at(r.at) .. (r.turned and " was turned: turn it back, or remove it, then resume this goal" or " isn't there: its ghost was taken away")
   end,
   taps_need = function(r) return "the taps need " .. r.lack end,
-  taps_cant_get = function(r)
-    return "the block stands, its taps into the bus need " .. r.lack .. " and I can't get them" .. stopped(r.job) ..
+  taps_cant_get = function(r, to, say)
+    return "the block stands, its taps into the bus need " .. r.lack .. " and I can't get them" .. stopped(r.job, to, say) ..
       ". Bring them (to a chest you give me) and resume this goal: it goes on from there"
   end,
   no_pole_spot = function(r) return "no free tile for a pole that supplies the " .. r.kind .. " at (" .. r.x .. "," .. r.y .. ")" end,

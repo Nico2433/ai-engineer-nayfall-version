@@ -1,25 +1,25 @@
 # What an engine decides by, read beside it (check/beside.rs), a file a line: <times> <what> <file under mod/scripts>: <why>.
 # It may only shrink: `cargo xtask beside --write` lowers the numbers; a new line is written by hand.
-1 danger-ground auto/autopilot_build: the spot an action builds at
-1 danger-ground auto/autopilot_rebuild: the chunk of a building to put back
-3 danger-ground combat/defense_artillery: the spot an artillery turret goes up at
-1 danger-ground combat/vehicle: the place a vehicle is driven to
-3 danger-ground combat/vehicle_remote: the way of a vehicle sent by remote
-1 danger-ground job/jobs_walking: whether a nest holds a spot
-1 danger-ground job/kind_travel: where a pod lands
-1 danger-ground job/travel_ride: where a pod lands
-4 enemy-near combat/clear_job: the clear's own distances: what is left, what to hunt, where to start
-1 enemy-near combat/clear_siege: its own distance before the rocket
-2 enemy-near combat/defense_arm: where it is calm enough to arm, by its own 45 and 60
-1 enemy-near combat/defense_artillery: counts the quiet after a volley itself
-1 enemy-near combat/defense_vehicle: whether a vehicle stands in peace, at the radius asked
-1 enemy-near combat/kit_fetch: its own 60 round a chest
-1 enemy-near combat/sally: a place with a nest isn't gone to
-1 enemy-near crew/marks: a spot kept clear of nests
-1 enemy-near job/jobs_ghost_rules: whether robots work under fire
-3 order-waits auto/autopilot: keep-busy weighs what waits before it takes over
-1 order-waits auto/autopilot_decide: keep-busy weighs what waits as it decides
-1 order-waits tool/tools: a tool refused while an order is held
+1 danger-ground auto/autopilot_build: stays, because it asks two things, will it stand there (knowledge/danger) and may it go now (knowledge/calm decides that)
+1 danger-ground auto/autopilot_rebuild: stays, because it asks whether a nest or worm holds the ground, which knowledge/danger decides; the way there it asks apart
+3 danger-ground combat/defense_artillery: stays, because it picks ground a turret may stand on, the strictest answer knowledge/danger gives: no walk is judged
+1 danger-ground combat/vehicle: stays, because knowledge/calm judges walks on foot; a driven vehicle's target is knowledge/danger's to refuse
+3 danger-ground combat/vehicle_remote: stays, because an empty vehicle's way is not a walk: knowledge/danger decides it
+1 danger-ground job/jobs_walking: stays, because it asks whether a nest holds the ground to build on, which core/enemies and knowledge/danger decide
+1 danger-ground job/kind_travel: stays, because a landing is no walk: knowledge/danger decides, by the same rule as job/travel_ride's
+1 danger-ground job/travel_ride: stays, because a landing is no walk: knowledge/danger decides, by the same rule as job/kind_travel's
+4 enemy-near combat/clear_job: stays, because these are the clear's own distances inside a fight (what is left, what to hunt): the clear decides
+1 enemy-near combat/clear_siege: stays, because it asks whether something is on it before the rocket, a fight's own reflex
+2 enemy-near combat/defense_arm: stays, because it picks what to arm for (where the enemies are), not whether it may go
+1 enemy-near combat/defense_artillery: stays, because it counts the quiet after its own volley: no way is judged
+1 enemy-near combat/defense_vehicle: stays, because it asks what the vehicle's own blast or aim would meet, at the radius of the shot
+1 enemy-near combat/kit_fetch: stays, because it asks whether a nest is where it is arming for, to bring turrets: it sends nobody
+1 enemy-near combat/sally: stays, because a nest is never a hunt: sally decides, and combat/clear_job's note asks sally.why_not
+1 enemy-near crew/marks: stays, because it tells which of the owner's pings has no nest, to read the pings: it sends nobody
+1 enemy-near job/jobs_ghost_rules: stays, because it asks whether robots would work under fire, not whether the engineer may go
+3 order-waits auto/autopilot: stays, because job/jobs_break decides who gets a free engineer; this only weighs whether keep-busy's look is due
+1 order-waits auto/autopilot_decide: stays, because job/jobs_break decides; this is keep-busy's own choice of what to decide next and never cuts an order
+1 order-waits tool/tools: stays, because it refuses a player's tool while their own order is refuelling: nothing takes the engineer
 1 whose-built auto/autopilot_acquire: open: the obtain lane holds the file
 1 range-margin combat/clear_scan: how far out it stands to take a worm (way 5)
 1 range-margin combat/clear_siege: a spot a worm reaches is no stand (way 5)

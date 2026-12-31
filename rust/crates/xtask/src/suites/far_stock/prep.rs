@@ -19,7 +19,7 @@ fn scenes() -> Vec<Scene> {
             on: true,
             setup: "fed(66.5,0.5,'iron-plate',80)",
             act: "T.ask=true",
-            meanwhile: "if T.ask and rec.job==nil and e.get_item_count('iron-plate')<12 then local a,why=J.get_items(rec,{{'iron-plate',12}},'plates') T.why=why if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
+            meanwhile: "if T.ask and rec.job==nil and e.get_item_count('iron-plate')<12 then local a,why=J.get_items(rec,{{'iron-plate',12}},'plates') T.why=why and mod('words.init').say(why) if a then J.start(rec,a.kind,a.args,{what=a.describe}) end end",
             want: &["e.get_item_count('iron-plate')>=12 or tostring(T.why)"],
         },
         scene(

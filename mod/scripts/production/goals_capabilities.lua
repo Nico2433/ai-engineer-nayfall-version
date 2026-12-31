@@ -241,13 +241,13 @@ local RECIPE_SLICE = 1400
   M.fuel_item = fuel_facts.fuel_item
 
   -- The fuel `e` works with here when it takes `n` of one: the world's own, but while it hasn't that many of it and holds as much coal, the
-  -- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack. `stocked()`, when
+  -- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack. `coal_there()`, when
   -- given: the coal its chests hold, which is coal to be had as well. Where nothing to burn is to be had at all, what `e` holds that
   -- burns (fuel_facts.instead).
-  function M.work_fuel(e, n, stocked)
+  function M.work_fuel(e, n, coal_there)
     local fuel = M.fuel_item(e.surface, e.force)
     if e.get_item_count(fuel) >= n then return fuel end
-    if fuel ~= "coal" and fuel_facts.coal_burns() and (util.held(e, "coal") >= n or stocked and stocked() >= n) then return "coal" end
+    if fuel ~= "coal" and fuel_facts.coal_burns() and (util.held(e, "coal") >= n or coal_there and coal_there() >= n) then return "coal" end
     return fuel_facts.instead(e, n) or fuel
   end
 

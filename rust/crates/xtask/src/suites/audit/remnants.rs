@@ -9,6 +9,13 @@ fn fixture() -> (String, Vec<(String, String)>) {
     let name = "aie-test-remnants";
     let info = json!({"name": name, "version": "1.0.0", "title": name, "author": "test", "factorio_version": "2.1", "dependencies": ["base"]});
     let data = r#"data:extend{{type = "item", name = "aie-test-biomass", icon = "__base__/graphics/icons/wood.png", subgroup = "raw-resource", order = "z", stack_size = 100}}
+local bush = table.deepcopy(data.raw.tree["tree-01"])
+bush.name, bush.autoplace, bush.variations, bush.minable = "aie-test-biomass-tree", nil, nil, {mining_time = 0.5, results = {{type = "item", name = "aie-test-biomass", amount = 4}}}
+bush.pictures = {{filename = "__base__/graphics/icons/wood.png", size = 64}}
+bush.colors, bush.variation_weights = nil, nil
+local farm = table.deepcopy(bush)
+farm.name, farm.minable = "aie-test-biomass-farm", {mining_time = 0.5, results = {{type = "item", name = "aie-test-biomass", amount = 1, independent_probability = 0.01}}}
+data:extend{bush, farm}
 for _, spawner in pairs(data.raw["unit-spawner"]) do
   local corpse = spawner.corpse and data.raw.corpse[spawner.corpse]
   if corpse then
@@ -170,10 +177,10 @@ async fn modded(server: &Server) -> R<()> {
     }
 
     // No source of anything planned.
-    let none = modl(server, "local S = mod('sources') rcon.print(#S.of('aie-test-biomass') .. ' ' .. #S.hand('aie-test-biomass'))").await?;
+    let none = modl(server, "local S, out = mod('sources'), '' for _, s in ipairs(S.of('aie-test-biomass')) do out = out .. s.name .. ' ' end rcon.print(out)").await?;
     check!(
         "audit",
-        none.trim() == "0 0",
+        none.trim() == "aie-test-biomass-farm aie-test-biomass-tree",
         "remnants: a planning source: {none}"
     );
 
@@ -249,7 +256,7 @@ async fn modded(server: &Server) -> R<()> {
     let said = format!("{} {}", asked.error, done["why"]);
     check!(
         "audit",
-        said.contains("gone after 5 minutes") && said.contains("biter-spawner"),
+        said.contains("gone after 5 minutes") && said.contains("some destroyed nests and worms"),
         "remnants: none: {said}"
     );
 
@@ -290,6 +297,149 @@ async fn modded(server: &Server) -> R<()> {
             && done["biomass"].as_i64() >= Some(6)
             && told.contains("\"remnants\":2"),
         "remnants: far off: {done} {told}"
+    );
+    // The item has other sources: a tree that gives it for sure, a farm's plant one time in a hundred. Remnants that lie about
+    // come first: they are gone in minutes, the others stay.
+    const BUSH: &str = "aie-test-biomass-tree";
+    const FARM: &str = "aie-test-biomass-farm";
+    let told = async || -> R<String> {
+        modl(server, "local out = '' for _, ev in ipairs(storage.events) do if ev.kind == 'job_done' then out = helpers.table_to_json(ev.data) end end rcon.print(out)").await
+    };
+    let standing = async || -> R<String> {
+        let out = modl(server, "local s = game.surfaces[1] rcon.print(#s.find_entities_filtered{name = 'aie-test-biomass-tree'} .. ' ' .. #s.find_entities_filtered{name = 'aie-test-biomass-farm'})").await?;
+        Ok(out.trim().to_string())
+    };
+    let plant = async |at: &[(&str, i32, i32)]| -> R<()> {
+        modl(server, "for _, t in pairs(game.surfaces[1].find_entities_filtered{name = {'aie-test-biomass-tree', 'aie-test-biomass-farm'}}) do t.destroy() end rcon.print(1)").await?;
+        for (name, x, y) in at {
+            modl(server, &format!("game.surfaces[1].create_entity{{name = '{name}', position = {{{x}, {y}}}}} rcon.print(1)")).await?;
+        }
+        Ok(())
+    };
+    let two = [(biter, 8.5, 0.5), (biter, 12.5, 0.5)];
+    let farm = [(FARM, 3, 0), (FARM, 3, 4), (FARM, 3, -4)];
+    let both = [
+        (BUSH, 3, 8),
+        (BUSH, 3, -8),
+        (BUSH, 6, 8),
+        (FARM, 3, 0),
+        (FARM, 3, 4),
+        (FARM, 3, -4),
+    ];
+    let gather = async |args: Value, what: &str| -> R<(Value, String)> {
+        let asked = game.tool("mine", args).await?;
+        let done = idle(server, what).await?;
+        Ok((done, asked.error))
+    };
+    // A farm's plants nearer than the remnants, no count: the remnants, all, and done (the owner's case).
+    lay(server, &two).await?;
+    plant(&farm).await?;
+    let found = game
+        .tool("find", json!({"name": "aie-test-biomass", "limit": 5}))
+        .await?;
+    let names: std::collections::BTreeSet<&str> = found.result["found"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    check!(
+        "audit",
+        found.ok && names == [FARM, biter].into(),
+        "remnants: find both: {} {}",
+        found.result,
+        found.error
+    );
+    let (done, err) = gather(
+        json!({"name": "aie-test-biomass"}),
+        "remnants before the farm",
+    )
+    .await?;
+    let left = standing().await?;
+    check!(
+        "audit",
+        done["ok"] == json!(true) && done["left"] == json!(0) && left == "0 3",
+        "remnants: first, then done: {done} {left} {err}"
+    );
+    // Spitters' remnants give it as well, and none of theirs was taken: the end names what left the ones that were.
+    let said = told().await?;
+    check!(
+        "audit",
+        said.contains("destroyed biter-spawner") && !said.contains("spitter-spawner"),
+        "remnants: named what wasn't mined: {said}"
+    );
+    // A count they don't reach, and only now-and-then sources: it ends with what it got.
+    lay(server, &two).await?;
+    plant(&farm).await?;
+    let (done, err) = gather(
+        json!({"name": "aie-test-biomass", "count": 18}),
+        "remnants, then no farm felled",
+    )
+    .await?;
+    let (left, said) = (standing().await?, told().await?);
+    check!(
+        "audit",
+        done["ok"] == json!(true)
+            && done["left"] == json!(0)
+            && done["biomass"].as_i64() < Some(18)
+            && left == "0 3"
+            && said.contains("that was all of them"),
+        "remnants: no farm felled: {done} {left} {said} {err}"
+    );
+    // A sure source beside them: the remnants first, then it, and not the farm.
+    lay(server, &two).await?;
+    plant(&both).await?;
+    let (done, err) = gather(
+        json!({"name": "aie-test-biomass", "count": 18}),
+        "remnants then trees",
+    )
+    .await?;
+    let (left, said) = (standing().await?, told().await?);
+    // (`left` counts the felled trees' stumps too: not looked at here.)
+    check!(
+        "audit",
+        done["ok"] == json!(true)
+            && done["biomass"].as_i64() >= Some(18)
+            && left.ends_with(" 3")
+            && left != "3 3"
+            && said.contains("\"remnants\":2"),
+        "remnants: then the sure source: {done} {left} {said} {err}"
+    );
+    // None lie about: as with any source, ten by default, the sure one first.
+    lay(server, &[]).await?;
+    plant(&[
+        (BUSH, 3, 0),
+        (BUSH, 3, 4),
+        (BUSH, 3, -4),
+        (BUSH, 6, 0),
+        (FARM, 2, 2),
+    ])
+    .await?;
+    let (done, err) = gather(json!({"name": "aie-test-biomass"}), "trees alone").await?;
+    check!(
+        "audit",
+        done["ok"] == json!(true) && done["biomass"] == json!(12) && standing().await? == "1 1",
+        "remnants: trees alone: {done} {err}"
+    );
+    // Nothing had: both are named.
+    lay(server, &[]).await?;
+    plant(&[]).await?;
+    let (done, err) = gather(json!({"name": "aie-test-biomass"}), "nothing of either").await?;
+    let why = format!("{err} {}", done["why"]);
+    check!(
+        "audit",
+        why.contains("None found within") && why.contains("some destroyed nests and worms"),
+        "remnants: nothing of either: {why}"
+    );
+    let found = game
+        .tool("find", json!({"name": "aie-test-biomass"}))
+        .await?;
+    check!(
+        "audit",
+        !found.ok && found.error.contains("some destroyed nests and worms"),
+        "remnants: find nothing of either: {} {}",
+        found.result,
+        found.error
     );
     println!("ok remnants");
     Ok(())

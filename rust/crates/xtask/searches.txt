@@ -22,7 +22,7 @@
 1 G combat/clear_estimate: a free spot to run to from a blast
 1 G combat/clear_siege: room at the fall-back spot
 1 G combat/clear_siege_spot: ground to stand on at its stand and waiting spot
-2 G combat/clear_walk: free spots to stand and to put a turret
+3 G combat/clear_walk: free spots to stand and to put a turret, and what stands where a fallen turret of the job stood
 4 G combat/guards: what of ours stands at a place it guards, empty turrets too (arms.defenders answers only for those that can fire), and in an ordered ring round it
 5 G combat/defense_artillery: which guns the force has here, free spots for them
 3 G combat/defense_fortify: what its ring holds: walls, turrets
@@ -56,7 +56,7 @@
 3 G job/jobs_walking: a free spot, what covers the walk target, a free spot beside it to ask a path from
 1 G job/kind_deconstruct: what is marked in the order's area
 1 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
-3 G job/build_site: what stands on the ground the new building takes, the items lying there, and its own ghost on the spot
+4 G job/build_site: what stands on the ground the new building takes, the items lying there, its own ghost on the spot, and what a mod put there in the place of what was built
 2 G job/kind_place: what stands where it places, and the inserter in the gap
 1 G job/put_down: what to clear off the spot it puts a building on
 2 G job/kind_travel: a landing pad, a free spot

@@ -85,6 +85,7 @@ local function judge(rec, job, group)
   job.without = nil -- (judged anew: what wasn't to be had then may be now)
   local plan, why, lacks = choose(rec, job, group)
   if plan then return plan end
+  why = why and words.say(why) -- (said here: clear_job adds to it as to a text)
   local making, no, looking = gather(rec, job, lacks)
   local first = no
   while no and lacks.rounds do
