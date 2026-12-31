@@ -71,6 +71,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "remnants_over", left_by = {}, minutes = 5}, "that was all of them: they are what something destroyed leaves, gone after 5 minutes"},
           {{code = "remnants_left", n = 1}, "1 more lies where I don't go (by enemy nests, or out of reach): left there"},
           {{code = "remnants_left", n = 2}, "2 more lie where I don't go (by enemy nests, or out of reach): left there"},
+          {{code = "nor_remnants", because = "None found", other = {code = "remnants_left", n = 2}}, "None found. Nest remnants that give it: 2 more lie where I don't go (by enemy nests, or out of reach): left there"},
           {{code = "grid_roboport_idle"}, "a roboport with no construction robots to charge stays out"},
           {{code = "grid_left_out"}, "the grid's plan left it out"},
           {{code = "artillery_no_shells", more = ""}, "no artillery shells in the pack or anywhere I may take them from"},

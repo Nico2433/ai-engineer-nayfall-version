@@ -30,6 +30,8 @@ return {
     return "that was all of them: they are what " .. (r.left_by[1] and ("a destroyed " .. table.concat(r.left_by, " or ")) or "something destroyed") ..
       " leaves, gone after " .. r.minutes .. " minutes"
   end,
+  -- `because`: why nothing else gives it; `other`: what there is to say of the remnants that would.
+  nor_remnants = function(r, to, say) return say(r.because, to) .. ". Nest remnants that give it: " .. say(r.other, to) end,
   remnants_left = function(r)
     return r.n .. (r.n == 1 and " more lies" or " more lie") .. " where I don't go (by enemy nests, or out of reach): left there"
   end,
