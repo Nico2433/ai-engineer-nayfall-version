@@ -204,6 +204,34 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(last and last.what == 'stone-wall' and noted, 'attack ' .. serpent.line(last) .. ', chest noted ' .. tostring(noted))"#,
     )
     .await?;
+    // What could be had is asked again after a while: the ore it came from may be mined out, and no research says so.
+    case(
+        server,
+        "stale_had",
+        r#"local H = mod('handcraft')
+        for _, x in pairs(s.find_entities_filtered{type = {'resource', 'simple-entity'}}) do x.destroy() end
+        storage.had_here, storage.had_open, storage.had_budget, storage.sources_seen = nil, nil, nil, nil
+        storage.probe = s.create_entity{name = 'stone', position = {-4.5, -4.5}, amount = 500}
+        e.teleport({0, 0})
+        local had for _ = 1, 100 do storage.had_budget = nil had = H.had_here(e)('stone') if had ~= nil then break end end
+        storage.probe.destroy()
+        assert(had == true, 'stone is had beside its ore: ' .. tostring(had))
+        game.speed = 60"#,
+    )
+    .await?;
+    if wanted("stale_had") {
+        wait_ticks(server, 2400).await?;
+    }
+    case(
+        server,
+        "stale_had",
+        r#"local H = mod('handcraft')
+        game.speed = 1
+        local had for _ = 1, 100 do storage.had_budget = nil had = H.had_here(e)('stone') end
+        storage.had_here, storage.had_open, storage.sources_seen = nil, nil, nil
+        assert(had == false, 'the ore is gone and it still says ' .. tostring(had))"#,
+    )
+    .await?;
     if wanted("danger_words") {
         danger_words(server).await?;
     }
