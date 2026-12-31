@@ -168,7 +168,7 @@ pub(super) async fn at_hand(server: &Server) -> R<()> {
         let seen = measured(server, "bill_off", &off, "'iron-stick'").await?;
         println!("BILL_OFF {seen}");
         let does = seen["does"].as_str().unwrap_or_default();
-        crate::check!("audit", seen["bill"] == 0 && !does.starts_with("it: ") && does.contains("300"), "bill_off: {seen}");
+        crate::check!("audit", seen["bill"] == 0 && seen["take"] == 0 && !does.contains("collect") && does.contains("not mine to take"), "bill_off: {seen}");
         println!("ok bill_off");
     }
     if wanted("bill_short") {
