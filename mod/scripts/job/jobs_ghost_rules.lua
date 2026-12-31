@@ -116,20 +116,35 @@ local function ghost_refusal(rec, job, ghost, grounded)
     direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
 end
 
--- What planning the making of `bill` ({[item] = n}) counts as stocked (`stocked`'s shape, for jobs_making): what the take and "can't
--- be had" go by (jobs.to_hand), so what a chest keeps isn't there, and a chest too far off for so few isn't stock. A raw thing is
--- asked for in the amount the whole bill takes, another in what is lacked of it. All not in the bill is what it is made of.
+-- What the take and "can't be had" go by (jobs.to_hand) for making `want` ({{item, n}, ...}): of(name, material, more), how many
+-- of `name` are to be had, so what a chest keeps isn't there, and a chest too far off for so few isn't stock. Each is asked for in
+-- the amount the whole of `want` takes of it from the pack (`held`), not one branch's: an expansion keeps the first answer for all
+-- of them. `more`: how many are lacked besides (a smelt's ore, which is no part of the bill).
+local function had(rec, to_hand, want, held)
+  local avail, total, memo = {}, {}, {}
+  for name, n in pairs(held or {}) do avail[name] = n end -- (a copy: no order in it)
+  local x = handcraft.expand(rec.entity, want, {depth = 9, avail = avail})
+  for _, name in ipairs(sorted.keys(x.raw)) do total[name] = math.ceil(x.raw[name]) end
+  for _, mid in ipairs(x.mid) do total[mid[1]] = (total[mid[1]] or 0) + mid[2] end
+  for _, w in ipairs(want) do total[w[1]] = math.max(total[w[1]] or 0, w[2]) end
+  return function(name, material, more)
+    local need = total[name]
+    if more then need = math.max(need or 0, more) end
+    local key = name .. (material and ":m:" or ":") .. (need or "")
+    memo[key] = memo[key] or to_hand(name, material, need)
+    return memo[key]
+  end
+end
+
+-- What planning the making of `bill` ({[item] = n}) counts as stocked (`stocked`'s shape, for jobs_making). All not in the bill is
+-- what it is made of.
 local function makings(rec, by, bill)
-  local to_hand, memo, taken, want = M.to_hand(rec, by), {}, {}, {}
+  local want, taken = {}, {}
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local raw = handcraft.expand(rec.entity, want, {depth = 9}).raw
+  local of = had(rec, (M.to_hand(rec, by)), want)
   return function(name, used, lacked)
     if used then taken[name] = (taken[name] or 0) + used return end
-    -- (What is to be had goes by how many are asked for: kept by name and number, what was taken of it off each.)
-    local need = raw[name] and math.ceil(raw[name]) or lacked and lacked + (taken[name] or 0)
-    local key = name .. ":" .. (need or "")
-    memo[key] = memo[key] or to_hand(name, not bill[name], need)
-    return memo[key] - (taken[name] or 0)
+    return of(name, not bill[name], lacked and lacked + (taken[name] or 0)) - (taken[name] or 0)
   end
 end
 
@@ -147,9 +162,9 @@ end
 -- What `want` ({{item, n}, ...}) takes past the pack (`avail`) and what `there(name)` says is to be had, of raw things nothing here gives:
 -- {{name, n}, ...}.
 local function ungiven(rec, want, avail, there, can_gather)
-  local x = handcraft.expand(rec.entity, want, {depth = 9, avail = avail, stock = function(name, used, want)
+  local x = handcraft.expand(rec.entity, want, {depth = 9, avail = avail, stock = function(name, used)
     if used then return end
-    return there(name, nil, want)
+    return there(name)
   end})
   local left, out = free(rec, there, avail, x.used), {}
   for _, name in ipairs(sorted.keys(x.raw)) do
@@ -165,7 +180,8 @@ local function lacking(rec, item, n, back, unreached, by)
   local to_hand, can_gather = M.to_hand(rec, by)
   local avail, short = {[item] = 0}, {}
   for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
-  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name, _, want) return unreached and name == item and 0 or to_hand(name, name ~= item, want) end,
+  local of = had(rec, to_hand, {{item, n}}, avail)
+  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name, _, more) return unreached and name == item and 0 or of(name, name ~= item, more) end,
     function(name, ...) return not (unreached and name == item) and can_gather(name, ...) end)) do
     short[#short + 1] = x[1] == item and "" or (x[2] .. " more " .. x[1])
   end
@@ -179,7 +195,8 @@ function M.bill_lacks(rec, bill, more)
   local want, short = {}, {}
   local to_hand, can_gather = M.to_hand(rec)
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local function there(name, _, want) return to_hand(name, not bill[name], want) + (more and more(name) or 0) end
+  local of = had(rec, to_hand, want)
+  local function there(name, _, lacked) return of(name, not bill[name], lacked) + (more and more(name) or 0) end
   for _, x in ipairs(ungiven(rec, want, {}, there, can_gather)) do short[#short + 1] = x[2] .. " " .. x[1] end
   if #short > 0 then return table.concat(short, ", ") end
 end

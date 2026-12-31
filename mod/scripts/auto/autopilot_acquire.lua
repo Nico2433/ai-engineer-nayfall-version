@@ -587,9 +587,9 @@ local function get_items(rec, w, list, label, opts)
   if next(short.raw) and not short.unknown then
     -- (What is listed comes out of its own buildings above or not at all: the walk there was weighed there.)
     local function may(line, name) return not (parts[name] and line.whose == "own") end
-    local function stock(name, n, want)
+    local function stock(name, n)
       local sum, got = 0, taking[name] or 0
-      for _, line in ipairs(places(name, n and n + got or want and want + got or PLENTY, not n and not want or parts[name])) do
+      for _, line in ipairs(places(name, n and n + got or PLENTY, not n or parts[name])) do
         local k = may(line, name) and free(line, name) or 0
         if n then
           k = math.min(k, n - sum)
