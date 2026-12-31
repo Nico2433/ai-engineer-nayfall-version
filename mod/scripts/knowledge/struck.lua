@@ -50,7 +50,7 @@ local function forget(all)
   for _, who in ipairs(sorted.keys(all.hits)) do
     local fresh = false
     for _, hit in pairs(all.hits[who]) do fresh = fresh or game.tick - hit.tick <= KEPT end -- (yes or no)
-    if not fresh then all.hits[who] = nil end
+    if not fresh then all.hits[who], all.read[who] = nil, nil end
   end
   for _, who in ipairs(sorted.keys(all.read)) do
     if game.tick - all.read[who].tick > KEPT then all.read[who] = nil end
