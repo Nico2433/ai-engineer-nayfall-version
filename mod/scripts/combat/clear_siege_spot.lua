@@ -104,6 +104,12 @@ end
 
 local M = {}
 M.OFF_FIRE, M.LEAP_PAST = OFF_FIRE, LEAP_PAST
+-- The least a turret must reach for the stand to come in to it: the leap that ends nearest is still out of the nests' notice.
+function M.least_reach(group)
+  local far = 0
+  for _, t in ipairs(group) do far = math.max(far, notice_of(t)) end
+  return far + LEAP_PAST + LEAP_NEARER
+end
 
 -- Whether `n` turrets may go up round a body at `p` facing `first`: neither it nor the ends of their front (two rows of at
 -- most six, a little ahead: clear_walk.place) within reach of a worm or another's gun. (One question: the row judges each
@@ -342,8 +348,10 @@ function M.positions(e, group, opts)
   local worst = 0
   for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
   local leaps = opts.leap and opts.range and opts.range - worst - SIEGE_MARGIN >= LEAP
+  -- (By the shorter arm: past another nest is no good where the support that brought the stand in reaches nothing.)
+  local arm = opts.hold and opts.hold + LEAP_PAST or opts.range
   local function reaches(p)
-    for _, t in ipairs(group) do if util.distance(p, t.position) <= opts.range - 1 then return true end end
+    for _, t in ipairs(group) do if util.distance(p, t.position) <= arm - 1 then return true end end
     return false
   end
   local function add(turn, ox, oy, again)

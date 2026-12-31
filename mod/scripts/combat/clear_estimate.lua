@@ -462,12 +462,12 @@ end
 -- Of the supports there are (clear_support.kinds), those a stand is laid for and how far off it then is from the nearest nest:
 -- the ones that reach as far as the gun (`range`), and the gun sets it (`full`); with none, the one that reaches farthest, and
 -- its own reach does, the same tiles less. (One with nothing to load or none to be had stays in the list: that is said.)
-local function stand_reach(found, range, full)
+local function stand_reach(found, range, full, least)
   local lay, reaching, farthest = {}, false, nil
   for _, k in ipairs(found) do
     local usable = k.ammo and k.held + k.stock > 0
     if usable and k.range >= range then reaching = true end
-    if usable and (not farthest or k.range > farthest.range) then farthest = k end
+    if usable and k.range >= least and (not farthest or k.range > farthest.range) then farthest = k end
     if not usable then lay[#lay + 1] = k end
   end
   for _, k in ipairs(found) do
@@ -522,7 +522,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   -- the stand is at the shorter of the gun's reach and the support's (`hold`), and only a support that is laid brings it in.
   local found, unread, dry = clear_support.kinds(rec, {front = front.proto, fetch = fetch, by = by})
   local full, own_shots = gun.range - siege_spot.LEAP_PAST, threat.rounds_for(gun.ammo, shots * SIEGE_SPARE)
-  local lay, hold = stand_reach(found, gun.range, full)
+  local lay, hold = stand_reach(found, gun.range, full, siege_spot.least_reach(group))
   local size = math.max(prototypes.item[gun.ammo].magazine_size or 1, 1)
   local cover = gunproto.attack(prototypes.entity[front.proto]).range
   local spot, result, stands, rounds, mags, why, waiting
