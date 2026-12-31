@@ -102,3 +102,26 @@ pub(super) async fn farm_arm(server: &Server) -> R<String> {
     )
     .await
 }
+
+/// The harvest chest full of what the harvest spoils into, the arm waiting for room: the round carries it off. Not where the
+/// farm's goal asked for that itself, or another goal is at work on it.
+pub(super) async fn farm_full(server: &Server) -> R<String> {
+    lua(
+        server,
+        &format!(
+            "{FARM} {STANDING} put('inserter', 8.5, 0.5) F.product, goal.item = 'yumako', 'yumako' \
+             tower.get_inventory(defines.inventory.agricultural_tower_input).insert{{name = 'tree-seed', count = 10}} \
+             local chest = s.find_entity('wooden-chest', {{7.5, 0.5}}) F.chest_unit = chest.unit_number \
+             rec.memory = nil local store = put('iron-chest', -4.5, 4.5) mod('crew.memory').designate(rec, store, 'storage') \
+             local inv = chest.get_inventory(defines.inventory.chest) for i = 1, #inv do inv[i].set_stack{{name = 'spoilage', count = prototypes.item.spoilage.stack_size}} end \
+             local function said() local a = decide(goal) local out = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do \
+               if st.item == 'spoilage' then out[#out + 1] = (st.action == 'take' and 'take ' or 'put ') .. st.item end end \
+               return #out > 0 and table.concat(out, '+') or 'none' end \
+             local first = said() goal.item = 'spoilage' local kept = said() goal.item = 'yumako' \
+             local list = storage.goals[rec.id].list list[2] = {{id = 'g91', kind = 'automate', item = 'spoilage', status = 'ACTIVE', surface = s.name, force = f.name, origin = 'PLAYER', trace = {{}}, made = 0, units = {{}}, samples = {{}}, tasks = {{}}}} \
+             local waited = said() storage.goals = {{}} \
+             rcon.print(first .. ', ' .. kept .. ', ' .. waited)"
+        ),
+    )
+    .await
+}
