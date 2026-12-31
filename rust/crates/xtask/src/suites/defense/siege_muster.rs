@@ -56,6 +56,11 @@ fn long_gun_mod() -> (String, Vec<(String, String)>) {
     )
 }
 
+/// The farthest any turret of ours is taken up from, in tiles (`storage.taken`): no farther than its hands reach.
+const HANDS: &str = "local F=mod('fight_turret') TAKE=TAKE or F.take_up storage.taken=0 F.take_up=function(rec,list,near) \
+    local at={} for i,t in ipairs(list) do if t.valid then at[i]={t,t.position} end end local a,b=TAKE(rec,list,near) \
+    for _,x in pairs(at) do if not x[1].valid then storage.taken=math.max(storage.taken,mod('util').distance(rec.entity.position,x[2])) end end return a,b end rcon.print(1)";
+
 /// A gun that can't leap (36 tiles) on a chain of nests: the position moves up with its turrets still standing behind until
 /// the ones ahead are loaded. Prints what it took, to set beside a build that takes them up first.
 async fn moves(server: &Server) -> R<()> {
@@ -75,6 +80,7 @@ async fn moves(server: &Server) -> R<()> {
     let tick = num(server, "rcon.print(game.tick)").await?;
     tool(&feed, "clear", json!({"x": 260, "y": 0})).await?;
     server.lua("game.speed=2 rcon.print(1)").await?;
+    modl(server, HANDS).await?;
     let look = format!(
         "local e={E} local j=storage.engineers[0].job storage.seen=storage.seen or {{stands={{}},off=0,most=0,bare=false}} local o=storage.seen \
         local s=game.surfaces[1] local nests=s.find_entities_filtered{{type='unit-spawner',force='enemy',area={{{{200,-40}},{{340,40}}}}}} \
@@ -85,9 +91,11 @@ async fn moves(server: &Server) -> R<()> {
         if j and j.stage=='siege_fire' and j.stand then local new=true \
           for _,p in ipairs(o.stands) do if mod('util').distance(p,j.stand)<6 then new=false end end \
           if new then o.stands[#o.stands+1]=j.stand \
+            local reach=1e9 for _,n in ipairs(j.group) do if n.valid then reach=math.min(reach,mod('util').distance(n.position,j.stand)) end end \
+            if reach>j.plan.range and not j.siege.early then o.idle=math.floor(reach) end \
             if not o.first then local near=1e9 for _,n in ipairs(nests) do near=math.min(near,mod('util').distance(n.position,j.stand)) end o.first=near end end \
           if not j.siege.closing then o.off=math.max(o.off,mod('util').distance(e.position,j.stand)) end end \
-        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,nests=#nests,up=up,health=e.health}})"
+        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,idle=o.idle,taken=storage.taken or 0,nests=#nests,up=up,health=e.health}})"
     );
     let begin = std::time::Instant::now();
     let mut got = json!(null);
@@ -116,6 +124,16 @@ async fn moves(server: &Server) -> R<()> {
         got["stands"].as_i64() >= Some(2) && got["bare"] == false,
         "it moves up with its turrets still standing behind: {got}"
     );
+    check!(
+        case,
+        got["taken"].as_f64() <= Some(10.5),
+        "no turret is taken up from farther than its hands reach: {got}"
+    );
+    check!(
+        case,
+        got["idle"].is_null(),
+        "no stand goes up where the gun reaches nothing: {got}"
+    );
     Ok(())
 }
 
@@ -139,6 +157,7 @@ async fn leaps(server: &Server) -> R<()> {
     let done = feed.count("job_done");
     tool(&feed, "clear", json!({"x": 260, "y": 0})).await?;
     server.lua("game.speed=2 rcon.print(1)").await?;
+    modl(server, HANDS).await?;
     let look = format!(
         "local e={E} local j=storage.engineers[0].job storage.seen=storage.seen or {{stands={{}},off=0,most=0,bare=false}} local o=storage.seen \
         local s=game.surfaces[1] local nests=s.find_entities_filtered{{type='unit-spawner',force='enemy',area={{{{200,-40}},{{340,40}}}}}} \
@@ -151,9 +170,12 @@ async fn leaps(server: &Server) -> R<()> {
         if j and j.stage=='siege_fire' and j.stand then local new=true \
           for _,p in ipairs(o.stands) do if mod('util').distance(p,j.stand)<6 then new=false end end \
           if new then o.stands[#o.stands+1]=j.stand \
+            local reach=1e9 for _,n in ipairs(j.group) do if n.valid then reach=math.min(reach,mod('util').distance(n.position,j.stand)) end end \
+            if reach>j.plan.range and not j.siege.early then o.idle=math.floor(reach) end \
+            if s.count_entities_filtered{{position=j.siege.first,radius=3,force='enemy',type={{'unit-spawner','turret'}}}}==0 then o.stale=true end \
             if not o.first then local near=1e9 for _,n in ipairs(nests) do near=math.min(near,mod('util').distance(n.position,j.stand)) end o.first=near end end \
           if not j.siege.closing then o.off=math.max(o.off,mod('util').distance(e.position,j.stand)) end end \
-        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,nests=#nests,up=up,health=e.health,fetched=o.fetched or false,words=o.words,chest=storage.chest.get_item_count('gun-turret')}})"
+        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,idle=o.idle,taken=storage.taken or 0,stale=o.stale or false,nests=#nests,up=up,health=e.health,fetched=o.fetched or false,words=o.words,chest=storage.chest.get_item_count('gun-turret')}})"
     );
     let begin = std::time::Instant::now();
     let mut got = json!(null);
@@ -189,6 +211,21 @@ async fn leaps(server: &Server) -> R<()> {
         "never far ahead of its turrets: {got}"
     );
     check!(case, got["up"] == 0, "it takes them all back: {got}");
+    check!(
+        case,
+        got["stale"] == false,
+        "each stand is laid facing something that is still there: {got}"
+    );
+    check!(
+        case,
+        got["taken"].as_f64() <= Some(10.5),
+        "no turret is taken up from farther than its hands reach: {got}"
+    );
+    check!(
+        case,
+        got["idle"].is_null(),
+        "no stand goes up where the gun reaches nothing: {got}"
+    );
     check!(
         case,
         got["chest"].as_i64() < Some(10)

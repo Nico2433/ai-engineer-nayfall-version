@@ -2,18 +2,11 @@
 -- Where the next stand is, clear_siege_spot says; putting it up and walking there is clear_siege's.
 local util = require("scripts.core.util")
 local gunproto = require("scripts.core.gun_proto")
+local defense = require("scripts.combat.defense")
 local clear_walk = require("scripts.combat.clear_walk")
 local siege_spot = require("scripts.combat.clear_siege_spot")
 
 local M = {}
-local FILL_TICKS = 10 * 60 -- the turrets just put up are waited for this long to be full
-
-local function filling(job, stand)
-  for _, t in ipairs(stand.turrets) do
-    if t.valid and t.get_inventory(defines.inventory.turret_ammo).get_item_count() < job.plan.each then return true end
-  end
-  return false
-end
 
 -- The farthest half of the last stand's turrets from `first`, never all of them: they go along.
 local function rear(stand, first)
@@ -33,19 +26,19 @@ function M.lighten(rec, job, first)
   local last = job.siege.stands and job.siege.stands[#job.siege.stands]
   if not last or rec.entity.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3) then return end
   local along = rear(last, first)
-  if along[1] then clear_walk.pick_up(rec, job, false, along) end
+  if along[1] then clear_walk.pick_up(rec, job, true, along) end
 end
 
--- The next stand, to leap to now ({stand, at}); or nil and "wait" (something is near, or the turrets are filling), "back" (the
+-- The next stand, to leap to now ({stand, at}); or nil and "wait" (something is near), "back" (the
 -- oldest stand's turrets are wanted first) or nothing: no leap from here.
 function M.ready(rec, job, left, near)
   local s, e, plan = job.siege, rec.entity, job.plan
   local last = s.stands and s.stands[#s.stands]
   if not (s.leaps and last) then return nil end
   if near then return nil, "wait" end
-  if util.turret_spare(e, plan.tammo) > 0 and filling(job, last) then
-    s.filling = s.filling or game.tick
-    if game.tick - s.filling < FILL_TICKS then return nil, "wait" end
+  -- (Filled by its own hands before it goes: the upkeep fills only with an enemy near, and a leap needs none.)
+  for _, t in ipairs(last.turrets) do
+    if t.valid and util.distance(e.position, t.position) <= e.reach_distance then defense.load_turret(rec, job, t, plan.tammo, plan.each) end
   end
   local cover = gunproto.attack(prototypes.entity[plan.proto]).range
   local to = siege_spot.leap_spot(e, left, job.stand, plan.proto, plan.range, cover, plan.n)
@@ -65,7 +58,7 @@ function M.bring(rec, job, left)
     for _, n in ipairs(left) do reaches = reaches or t.valid and util.distance(t.position, n.position) <= plan.support.range end
     if t.valid and not reaches then drop[#drop + 1] = t end
   end
-  if drop[1] then clear_walk.pick_up(rec, job, false, drop) end
+  if drop[1] then clear_walk.pick_up(rec, job, true, drop) end
 end
 
 return M
