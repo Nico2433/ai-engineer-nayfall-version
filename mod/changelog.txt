@@ -122,6 +122,11 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Moving a mod's turret out of a build's way no longer fails when its item is named differently.
+    - A mod's burner drill that feeds a furnace is now refueled.
+    - A replacement vehicle is now taken up even when it already remembers six vehicles.
+    - In multiplayer, another player's message no longer makes it treat your ping as an old one or forget the places you named.
+    - Switching keep-busy off no longer drops the job replacing your destroyed vehicle, and a failed try is reported as the order's.
     - A car it put up no longer passes for the new tank you ordered (or the other way about), and nor does one built on another planet than the lost one's.
     - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
     - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.

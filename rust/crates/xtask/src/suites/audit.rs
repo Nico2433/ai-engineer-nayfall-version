@@ -18,6 +18,7 @@ mod mall;
 mod measure;
 pub(super) mod names;
 mod nests;
+mod outside_auto;
 mod own_steps;
 mod owners;
 mod parts;
@@ -66,7 +67,8 @@ pub async fn run() -> R<()> {
         };
         with_server("audit", options, async |server: &Server| {
             ready(server).await?;
-            smelting::modded(server).await
+            smelting::modded(server).await?;
+            outside_auto::modded(server).await
         })
         .await?;
     }
@@ -613,6 +615,7 @@ async fn body(server: &Server) -> R<()> {
     leftovers::cases(server).await?;
     mall::cases(server).await?;
     walks::walks(server).await?;
+    outside_auto::run(server).await?;
     words_said::cases(server).await
 }
 

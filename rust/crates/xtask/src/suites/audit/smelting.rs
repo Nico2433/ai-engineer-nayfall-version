@@ -2,11 +2,13 @@
 use super::*;
 use serde_json::json;
 
-pub(super) const MODDED: [&str; 4] = [
+pub(super) const MODDED: [&str; 6] = [
     "two_recipes",
     "goal_furnace",
     "smelt_pick",
     "recipe_product",
+    "burner_fed",
+    "turret_item",
 ];
 
 /// A furnace that is set by recipe (as Krastorio 2's), and a second recipe for iron ore whose name sorts before the plate's.
@@ -22,6 +24,12 @@ data:extend{{type = "recipe", name = "aaa-stone-plate", categories = {"smelting"
   ingredients = {{type = "item", name = "stone", amount = 1}}, results = {{type = "item", name = "iron-plate", amount = 1}}},
   {type = "recipe", name = "aie-test-kiln", enabled = true, icon = "__base__/graphics/icons/stone.png", subgroup = "raw-material", ingredients = {{type = "item", name = "stone", amount = 1}},
   results = {{type = "item", name = "stone", amount = 1}, {type = "item", name = "aie-test-kiln", amount = 1}}}}
+-- (A burner drill of another name, and a turret whose item isn't called as it is.)
+local drill, drill_item = table.deepcopy(data.raw["mining-drill"]["burner-mining-drill"]), table.deepcopy(data.raw.item["burner-mining-drill"])
+drill.name, drill.minable.result, drill_item.name, drill_item.place_result = "aie-test-burner", "aie-test-burner", "aie-test-burner", "aie-test-burner"
+local turret, turret_item = table.deepcopy(data.raw["ammo-turret"]["gun-turret"]), table.deepcopy(data.raw.item["gun-turret"])
+turret.name, turret.minable.result, turret_item.name, turret_item.place_result = "aie-test-turret", "aie-test-turret-item", "aie-test-turret-item", "aie-test-turret"
+data:extend{drill, drill_item, turret, turret_item}
 "#;
     (
         name.into(),
