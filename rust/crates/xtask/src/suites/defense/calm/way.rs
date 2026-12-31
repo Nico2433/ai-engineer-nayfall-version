@@ -410,6 +410,14 @@ pub(super) async fn errand_waits(server: &Server) -> R<()> {
         ),
         ("restock", "{{'gun-turret',20}}", "kit", false, (60, 40)),
         ("upkeep", "{{'iron-plate',200}}", "storage", true, (40, 28)),
+        // (A worm's reach over the straight way to the chest, the way round it free: the walk's to go round, pack or none.)
+        (
+            "upkeep round a worm",
+            "{{'iron-plate',200}}",
+            "storage",
+            true,
+            (40, 28),
+        ),
     ];
     // (Where the chest is, armed as usual, and the pack: thirty medium biters across the way once it has left, gone after so many
     // ticks more than it takes to turn back. None: a lone small biter at the chest from the start.)
@@ -424,11 +432,15 @@ pub(super) async fn errand_waits(server: &Server) -> R<()> {
     const AT: &str =
         "rcon.print(game.surfaces[1].find_entities_filtered{type='character'}[1].position.x)";
     const OUT: &str = "local j=storage.engineers[0].job rcon.print(j and (j.defense=='kit' or j.defense=='upkeep') and 'out' or '')";
-    const TRIPS: &str = "local n=0 for _,l in ipairs(storage.job_log or {}) do if l:find(' start ') then n=n+1 end end rcon.print(n)";
+    const TRIPS: &str = "local n=0 for _,l in ipairs(storage.job_log or {}) do if l:find(' start upkeep ') or l:find(' start kit ') then n=n+1 end end rcon.print(n)";
     let _feed = stage(server, "small-biter", 0, 0, 0).await?;
     let mut bad = Vec::new();
     for (what, items, role, dry, (far, foe)) in errands {
         for (x, armed, pack) in variants {
+            let worm = what == "upkeep round a worm";
+            if worm && (armed || pack != Some(120)) {
+                continue;
+            }
             let x = if pack.is_some() { far } else { x };
             super::super::holds::field(server, "").await?;
             // (Armed for the refill and the upkeep: a few rounds, so there is something to fetch.)
@@ -462,6 +474,14 @@ pub(super) async fn errand_waits(server: &Server) -> R<()> {
                  {biter}game.speed=1 r.defense={{kit_on={kit}}} rcon.print(1)"
             ))
             .await?;
+            if worm {
+                let straight = modl(server, "local r=storage.engineers[0] local s=r.entity.surface storage.worm=s.create_entity{name='medium-worm-turret',position={20,26},force='enemy'} storage.worm.destructible=false r.entity.force.chart(s,{{-64,-64},{96,64}}) local m=mod('knowledge.calm').may(r.entity,{x=40.5,y=0.5},'work') rcon.print(tostring(m.go)..' '..tostring(m.code))").await?;
+                check!(
+                    case,
+                    straight.trim() == "true risky",
+                    "the worm is on the straight way: {straight}"
+                );
+            }
             let held = num(server, LEFT).await?;
             if let Some(stays) = pack {
                 let out = server
@@ -504,11 +524,18 @@ pub(super) async fn errand_waits(server: &Server) -> R<()> {
                 };
                 server.lua("game.speed=5 rcon.print(1)").await?;
             }
+            if worm {
+                modl(server, "storage.worm.destroy() rcon.print(1)").await?;
+            }
             println!(
                 "MEASURE\t{what} {x} armed {armed} pack {pack:?}: went with it there {went}, else {took} ticks after it was gone; trips {trips}"
             );
             // (A lone biter keeps the errand from being planned at all: its own looks come round in under 30 s.)
             let most = if pack.is_some() { 900.0 } else { 1800.0 };
+            // (With the pack standing there it asks before it goes: it sets out at first, and after each rest calm gave the place.)
+            if pack == Some(6000) && trips.parse::<u32>().is_ok_and(|n| n > 3) {
+                bad.push(format!("{what} {x} pack {pack:?}: set out {trips} times"));
+            }
             if !went && !(0.0..=most).contains(&took) {
                 bad.push(format!(
                     "{what} {x} armed {armed} pack {pack:?}: {took} ticks"

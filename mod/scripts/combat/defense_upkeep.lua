@@ -355,6 +355,10 @@ local function upkeep(rec, e)
     local fetch, name = ammo_upgrade.fetch_rounds(rec, lacking, math.min(lacks, 20))
     if fetch then
       if stays then d.held = true return end
+      -- (A chest it was refused or turned back from, the way there refused still: it looks again, and doesn't set out.)
+      for _, s in ipairs(fetch) do
+        if s.action == "take" and how_near.still_refused(rec, s) then d.next_upkeep = game.tick + steps_job.UNSAFE return end
+      end
       jobs.start(rec, "upkeep", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
       d.short, d.next_upkeep = nil, game.tick + 300
       return

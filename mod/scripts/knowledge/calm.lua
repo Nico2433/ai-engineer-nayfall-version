@@ -710,6 +710,20 @@ function M.rested(rec, to, may)
   return game.tick >= x.till or may.go and not may.code
 end
 
+-- Whether what roams still holds the way to `to`, where work was refused or turned back before: asked before an errand sets out
+-- again, so a no costs a look and no walk. What stands is left to the walk, which goes round it and judges the path it takes;
+-- and past the rest given (M.rest) it sets out whatever is seen. Changes nothing.
+function M.still_refused(rec, to)
+  local x = rec.rests and rec.rests[square(rec, to)]
+  if not x or game.tick >= x.till then return false end
+  local e, roaming = rec.entity, {}
+  for _, f in ipairs(about(e, to) or {}) do
+    if enemies.is_roaming(f.type) then roaming[#roaming + 1] = f end
+  end
+  local level, v = judged(e, to, false, roaming[1] and roaming)
+  return level == "death" or level ~= "safe" and ((v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool)
+end
+
 -- Adds to `bases` (ground nothing is sited on, enemies.base_near) that round each place work is kept from by what stands: no
 -- source is chosen there, so the next one is taken. `reach`: how far round it (else ELSEWHERE).
 function M.kept_ground(rec, bases, reach)
