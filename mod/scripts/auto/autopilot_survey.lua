@@ -10,7 +10,6 @@ local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local by_type = require("scripts.core.built")
 local barred = require("scripts.job.jobs_supply").barred
-local DRILL = ap_core.DRILL
 local PACK = ap_core.PACK
 local GEAR = ap_core.GEAR
 local state = ap_core.state
