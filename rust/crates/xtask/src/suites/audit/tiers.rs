@@ -96,6 +96,15 @@ const SHORE: &str = r#"e.teleport({-18, -18}) storage.goals, storage.parts = {},
       for _, x in pairs(s.find_entities_filtered{area = {{-60, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end end
     "#;
 
+/// Lua: a player's blueprint over the tiles from (x0, y0) to (x1, y1), by their middles, seen as the next look sees it.
+const CLAIM: &str = r#"local function claim(x0, y0, x1, y1)
+      for x = x0, x1 do for y = y0, y1 do
+        s.create_entity{name = "entity-ghost", inner_name = "stone-wall", position = {x, y}, force = f}
+      end end
+      storage.ghost_ground = nil -- (a look is kept ten seconds)
+    end
+    "#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     // A plan's boiler is lit with what the fuel round would burn: the coal it is short of, not the silo's rocket fuel.
     case(
@@ -124,7 +133,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         .concat();
         async move { case(server, name, &code).await }
     };
-    let shore = |name: &'static str, body: &'static str| {
+    let shore = |name: &'static str, body: &str| {
         let code = [
             SHORE,
             "local ok, err = pcall(function()\n",
@@ -205,6 +214,89 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           job = plant() assert(job, part .. ": no plant any more: " .. tostring(last)) assert(fits(job) and chest.valid, part)
         end
         assert(#job.args.steps <= 20 and job.args.steps[#job.args.steps].item == "coal", serpent.line(job.args.steps[#job.args.steps]))"#,
+    )
+    .await?;
+    // A player's blueprint laid over the planned boiler: planned again beside it at once, and steam isn't given up.
+    shore(
+        "plant_blueprint",
+        &[
+            CLAIM,
+            r#"local O = mod('autopilot_build_order')
+        local job = plant() assert(job, "a plant: " .. tostring(last))
+        local at = a.plant.boiler.position claim(at.x - 1, at.y - 1, at.x + 1, at.y + 1)
+        local next_job
+        for _ = 1, 80 do
+          next_job = O.later_steps(rec, ap.survey(rec))
+          assert(not a.skipped.steam, "steam is given up for one claim")
+          if next_job then break end
+        end
+        assert(next_job and a.plant, "no other plant")
+        assert(a.plant.boiler.position.x ~= at.x or a.plant.boiler.position.y ~= at.y, "the claimed spot again")
+        fits(next_job)"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // A claim on the tile beside the pump takes nothing of the plant's: the plan, and the last look before building, agree.
+    shore(
+        "plant_beside",
+        &[
+            CLAIM,
+            r#"local job = plant() assert(job, "a plant: " .. tostring(last))
+        local pump = a.plant.offshore_pump
+        local p, d = pump.position, pump.direction
+        for _, n in ipairs({1, -1}) do
+          local x, y = p.x + (d % 2 == 0 and n or 0), p.y + (d % 2 == 1 and n or 0)
+          claim(x, y, x, y)
+        end
+        job = plant() assert(job, "a claim beside the pump takes its ground: " .. serpent.line(last))
+        assert(a.plant.offshore_pump.position.x == p.x and a.plant.offshore_pump.position.y == p.y, "moved for a claim beside it")"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // The one shore there is, all of it claimed after the plan: planned once more, found to have no room, and given up, once.
+    shore(
+        "plant_one_room",
+        &[
+            CLAIM,
+            r#"local job = plant() assert(job, "a plant: " .. tostring(last))
+        -- (A reservation over all the water there is, this pond's and the map's.)
+        a.sort = {[s.name] = {used = game.tick, box = {left_top = {x = -600, y = -600}, right_bottom = {x = 600, y = 600}}}}
+        local _, why, stuck = mod('autopilot_steam').steam(rec, {count = {}})
+        assert(why.code == "plant_clash" and not stuck, "a clash gives steam up: " .. serpent.line(why))
+        local looks = 0
+        repeat _, why, stuck = mod('autopilot_steam').steam(rec, {count = {}}) looks = looks + 1
+          assert(why.code ~= "plant_clash", "planned and refused again")
+        until stuck or looks > 3000
+        assert(stuck and why.code == "no_water_room", looks .. " looks: " .. serpent.line(why))"#,
+        ]
+        .concat(),
+    )
+    .await?;
+    // The same clash under a player's goal that waits for power: it is planned again, the goal isn't blocked.
+    shore(
+        "plant_goal",
+        &[
+            CLAIM,
+            r#"local H, kit = mod('autopilot_helpers').H, mod('goal_kit').VANILLA
+        local goal = {id = "g1", item = "iron-gear-wheel", recipe = "iron-gear-wheel", status = "ACTIVE", surface = s.name, origin = "PLAYER", trace = {},
+          made = 0, kind = "automate", rate = 10, samples = {}, units = {}, created = game.tick, kit = kit,
+          block = {machines = {"assembling-machine-1"}, recipes = {"iron-gear-wheel"}, cells = {}, outputs = {}, kit = kit},
+          tasks = {{id = "p", kind = "POWER", status = "AVAILABLE", depends = {}}}}
+        storage.goals[rec.id] = {next = 2, list = {goal}}
+        local function decide() return mod('cells').decide(rec, ap.survey(rec), goal, H) end
+        local job for _ = 1, 80 do job = decide() if job then break end end
+        assert(job and a.plant, "no plant for the goal: " .. goal.status .. " " .. serpent.line(goal.waiting))
+        local at = a.plant.boiler.position claim(at.x - 1, at.y - 1, at.x + 1, at.y + 1)
+        for _ = 1, 80 do
+          job = decide()
+          assert(goal.status == "ACTIVE", "blocked for one claim: " .. goal.status .. " " .. serpent.line(goal.trace))
+          if job then break end
+        end
+        assert(job, "no other plant for the goal")"#,
+        ]
+        .concat(),
     )
     .await?;
     // No room by the water for a plant of its own: the lab goes on the force's network near home, as soon as there is one that can carry it.
