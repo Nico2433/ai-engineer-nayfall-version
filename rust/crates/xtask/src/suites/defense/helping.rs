@@ -459,6 +459,18 @@ async fn helphurt(server: &Server) -> R<()> {
         hurt["biter"].as_f64() < turned["biter"].as_f64(),
         "they are badly hurt: their biter is shot: {turned} then {hurt}"
     );
+    // (No gun reaches the worm from here, the submachine gun does reach the biter: still theirs first, under half only.)
+    modl(server, "local e=storage.engineers[0].entity e.remove_item{name='rocket-launcher'} e.remove_item{name='rocket',count=40} if storage.biter.valid then storage.biter.destroy() end storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x+16.5,e.position.y},force='enemy'} storage.biter.disabled_by_script=true storage.biter.destructible=false storage.engineers[1].entity.teleport({e.position.x+18,e.position.y}) rcon.print(1)").await?;
+    for (share, fires) in [(0.6, false), (0.4, true)] {
+        modl(server, &theirs(share)).await?;
+        wait_ticks(server, 20).await?;
+        let got = state(server).await?;
+        check!(
+            "defense/helphurt",
+            (got["shoot"].as_i64() != Some(0)) == fires,
+            "the worm out of reach, they at {share}: {got}"
+        );
+    }
     Ok(())
 }
 
@@ -517,6 +529,25 @@ async fn helpafter(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Helping, out of the group's reach it fires only at what can bite it within a second (a gun held down slows its walk).
+async fn helpcreep(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helpcreep", "local e,f=storage.engineers[0].entity,storage.engineers[1].entity e.remove_item{name='rocket-launcher'} e.remove_item{name='rocket',count=40} storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    modl(server, "local e=storage.engineers[0].entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x-17,e.position.y},force='enemy'} storage.biter.disabled_by_script=true rcon.print(1)").await?;
+    for (off, fires) in [(17, false), (8, true)] {
+        modl(server, &format!("local e=storage.engineers[0].entity storage.biter.teleport({{e.position.x-{off},e.position.y}}) rcon.print(1)")).await?;
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 10).await?;
+        let got = state(server).await?;
+        check!(
+            "defense/helpcreep",
+            (got["shoot"].as_i64() != Some(0)) == fires,
+            "a big biter {off} off, the worm out of reach: {got}"
+        );
+    }
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpevade") {
         session
@@ -541,6 +572,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpafter") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpafter)
+            .await?;
+    }
+    if wanted("helpcreep") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpcreep)
             .await?;
     }
     if wanted("helping") {
