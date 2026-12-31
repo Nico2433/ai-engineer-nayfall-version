@@ -77,14 +77,21 @@ macro_rules! chests_planned {
     };
 }
 
-// (Stone and coal to dig, stone in a chest the engineer was shown, and three furnaces planned: 15 stone, of which 10 by hand.)
+// (Stone and coal to dig, stone in a chest the engineer was shown, and one furnace or three planned: 5 stone, or 15.)
+macro_rules! kept_stone {
+    () => {
+        "local c=chest(8.5,0.5,'stone',100) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ping(8.5,0.5)"
+    };
+}
 macro_rules! stone_shown {
-    ($chest:literal) => {
+    ($chest:expr, $last:literal) => {
         concat!(
             stone_patch!(),
             "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='coal',position={x+0.5,y+0.5},amount=5000} end end ",
             $chest,
-            " for i=0,2 do s.create_entity{name='entity-ghost',inner_name='stone-furnace',position={6+3*i,6},force=f} end"
+            " for i=0,",
+            $last,
+            " do s.create_entity{name='entity-ghost',inner_name='stone-furnace',position={6+3*i,6},force=f} end"
         )
     };
 }
@@ -326,11 +333,9 @@ const SCENES: &[Scene] = &[
     },
     // (What the take leaves in a chest is no stone had: the dig is held to the rule and told all the same.)
     Scene {
-        name: "stone dug by hand is capped and told beside a shown chest an arm empties",
+        name: "stone dug by hand is told beside a shown chest an arm empties",
         on: false,
-        setup: stone_shown!(
-            "local c=chest(8.5,0.5,'stone',100) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ping(8.5,0.5)"
-        ),
+        setup: stone_shown!(kept_stone!(), 0),
         act: SHOWN_GHOSTS,
         meanwhile: "",
         want: &[
@@ -339,15 +344,28 @@ const SCENES: &[Scene] = &[
         ],
     },
     Scene {
-        name: "stone dug by hand is capped and told with a shown chest far off",
+        name: "no more stone than the rule's is dug beside a shown chest an arm empties",
+        on: false,
+        setup: stone_shown!(kept_stone!(), 2),
+        act: SHOWN_GHOSTS,
+        meanwhile: "",
+        want: &[
+            "s.count_entities_filtered{name='stone-furnace'}<3",
+            "said:find('stone',1,true)~=nil",
+            "e.get_item_count('stone')<=10",
+        ],
+    },
+    Scene {
+        name: "stone dug by hand is capped with a shown chest far off",
         on: false,
         setup: stone_shown!(
-            "s.request_to_generate_chunks({300,0},1) s.force_generate_chunk_requests() local c=chest(300.5,0.5,'stone',100) ping(300.5,0.5)"
+            "s.request_to_generate_chunks({300,0},1) s.force_generate_chunk_requests() local c=chest(300.5,0.5,'stone',100) ping(300.5,0.5)",
+            2
         ),
         act: SHOWN_GHOSTS,
         meanwhile: "",
         want: &[
-            "at(300.5,0.5,'stone')<100 or said:find('\"mined_by_hand\":{\"stone\":10}',1,true)~=nil",
+            "at(300.5,0.5,'stone')<100 or s.count_entities_filtered{name='stone-furnace'}<3",
             "e.get_item_count('stone')<=10",
         ],
     },
