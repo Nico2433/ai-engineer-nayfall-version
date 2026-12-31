@@ -15,7 +15,6 @@ local sorted = require("scripts.core.sorted")
 local feed = require("scripts.job.feed")
 local feeders = require("scripts.core.feeders")
 local stopped = require("scripts.crew.stopped")
-local words = require("scripts.words.init")
 local LAB_LOW = ap_core.LAB_LOW
 local P = {}
 
