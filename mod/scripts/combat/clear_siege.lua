@@ -410,6 +410,7 @@ local function go_on(rec, job, left)
   if why == "back" then next_stage(job, "siege_back") return true end
   leap.bring(rec, job, left)
   s.next = {stand = ground(rec.entity, to.stand), at = to.at, kind = "leap"}
+  s.first, job.first = to.first, to.first -- (the nearest left now: what the new stand is laid facing, the one before may be gone)
   next_stage(job, "siege_approach")
   return true
 end

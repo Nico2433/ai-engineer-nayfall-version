@@ -663,7 +663,7 @@ pub(super) async fn rocket_walled(server: &Server) -> R<()> {
 // The siege's stand as reached can be farther than the gun reaches (ground() moves it off an obstacle, the walk stops short): the stand
 // planned is pushed out that far, every time it is planned. `blind`: walls all round it once it is there, so it can't go nearer.
 const SHORT: &str = r#"local K = mod('jobs').kinds.clear SIEGE_TICK = SIEGE_TICK or K.tick K.tick = function(rec, job) local r = SIEGE_TICK(rec, job)
- local to = job.stage == 'siege_approach' and job.siege.next
+ local to = job.stage == 'siege_approach' and job.siege.next and job.siege.next.kind == 'first' and job.siege.next
  if to and job.pushed ~= to.stand then local f = job.siege.first local dx, dy = to.stand.x - f.x, to.stand.y - f.y
   local k = (job.plan.range + 1.5) / math.sqrt(dx * dx + dy * dy) to.stand = {x = f.x + dx * k, y = f.y + dy * k} job.pushed, job.current = to.stand, nil end
  if @BLIND@ and job.stage == 'siege_fire' and not job.walled then job.walled = true local e = rec.entity
@@ -723,7 +723,7 @@ pub(super) async fn siege_short(server: &Server) -> R<()> {
         check!(
             "defense/siege-short",
             feed.count("job_failed") == failed
-                && result["turrets_placed"].as_u64().unwrap_or(99) <= 8
+                && result["turrets_placed"].as_u64().unwrap_or(99) <= 6
                 && result["siege"]["position_moves"].as_u64().unwrap_or(99) <= 1,
             "its turrets put down once: {result} {:?}",
             feed.of("job_failed").last()

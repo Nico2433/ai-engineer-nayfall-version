@@ -147,9 +147,10 @@ async fn leaps(server: &Server) -> R<()> {
         if j and j.stage=='siege_fire' and j.stand then local new=true \
           for _,p in ipairs(o.stands) do if mod('util').distance(p,j.stand)<6 then new=false end end \
           if new then o.stands[#o.stands+1]=j.stand \
+            if s.count_entities_filtered{{position=j.siege.first,radius=3,force='enemy',type={{'unit-spawner','turret'}}}}==0 then o.stale=true end \
             if not o.first then local near=1e9 for _,n in ipairs(nests) do near=math.min(near,mod('util').distance(n.position,j.stand)) end o.first=near end end \
           if not j.siege.closing then o.off=math.max(o.off,mod('util').distance(e.position,j.stand)) end end \
-        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,nests=#nests,up=up,health=e.health}})"
+        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,stale=o.stale or false,nests=#nests,up=up,health=e.health}})"
     );
     let begin = std::time::Instant::now();
     let mut got = json!(null);
@@ -185,6 +186,11 @@ async fn leaps(server: &Server) -> R<()> {
         "never far ahead of its turrets: {got}"
     );
     check!(case, got["up"] == 0, "it takes them all back: {got}");
+    check!(
+        case,
+        got["stale"] == false,
+        "each stand is laid facing something that is still there: {got}"
+    );
     Ok(())
 }
 
