@@ -105,7 +105,7 @@ const HELP: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,
   e.teleport({-10,0}) f.teleport({6,0}) e.clear_items_inside() f.clear_items_inside() e.health=e.max_health \
   e.insert{name='heavy-armor'} e.insert{name='rocket-launcher'} e.insert{name='submachine-gun'} e.insert{name='rocket',count=40} e.insert{name='firearm-magazine',count=50} \
   local function enemy(n,x,y) local u=s.create_entity{name=n,position={x,y},force='enemy'} u.disabled_by_script=true return u end \
-  storage.worm,storage.nest=enemy('medium-worm-turret',36,0),enemy('biter-spawner',36,9) storage.near=99 \
+  storage.worm,storage.nest=enemy('medium-worm-turret',36,0),enemy('biter-spawner',33,9) storage.near=99 \
   mod('jobs').start(r,'follow',{engineer='1'}) rcon.print(1)";
 
 /// What stands: health of the worm and the nest (0 gone), rounds left, how near the engineer has come to the worm, and to the other.
