@@ -26,7 +26,7 @@ async fn play(
          for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}},{{'mortar-turret',1}},{{'mortar-bomb',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
          for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='{worm}',position=p,force='enemy'}} end \
          for _,p in ipairs({{{{112,-4}},{{116,6}},{{118,-14}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end \
-         if {wall} then storage.wall=s.create_entity{{name='stone-wall',position={{116,-4}},force='player'}} end \
+         if {wall} then s.create_entity{{name='biter-spawner',position={{101,-14}},force='enemy'}} storage.wall=s.create_entity{{name='stone-wall',position={{101,-18}},force='player'}} end \
          storage.sup={{planned='none',dealt=0,nearest=1000,empty=0,named={{}}}} rcon.print(1)"
     );
     modl(server, &set).await?;
