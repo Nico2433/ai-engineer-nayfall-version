@@ -7,6 +7,7 @@ local working_stock = require("scripts.job.working_stock")
 local choice = require("scripts.knowledge.supply_choice")
 local decide = require("scripts.job.supply_decide")
 local words = require("scripts.words.init")
+local containers = require("scripts.core.containers")
 
 return function(M, H)
 local data, key_of, cell_key, item_key, key_item = H.data, H.key_of, H.cell_key, H.item_key, H.key_item
@@ -449,7 +450,7 @@ function M.far(rec, item, need, skip, among, apart, past)
   local function source(m, entry)
     local kind = m.type == "mining-drill" and "ring" or "chest"
     local have = m.get_item_count(item)
-    have = have - (entry and keep(entry, item, m.get_item_count{name = item, quality = "normal"}) or M.FLOOR[kind])
+    have = have - containers.promised(m, item) - (entry and keep(entry, item, m.get_item_count{name = item, quality = "normal"}) or M.FLOOR[kind])
     if have <= 0 then return nil end
     local p = m.position
     local d = util.distance(p, here)
@@ -493,7 +494,12 @@ function M.far(rec, item, need, skip, among, apart, past)
       held = held or m.get_item_count(item) > 0
     end
   end
-  consider(among and among(e.surface, e.force, item) or M.standing(e.surface, e.force, "container"))
+  local known = among and among(e.surface, e.force, item)
+  if known then
+    consider(known)
+  else
+    for _, type in ipairs(containers.CHEST_TYPES) do consider(M.standing(e.surface, e.force, type)) end
+  end
   if prototypes.item[item].fuel_value > 0 then consider(M.standing(e.surface, e.force, "mining-drill")) end
   table.sort(found, function(a, b)
     if a.d ~= b.d then return a.d < b.d end

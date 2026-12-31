@@ -190,7 +190,7 @@ return function(M, H)
         (setting and ", or turn on \"Take from the force's production\" in the map settings" or "")
     else
       why = words.say(reason)
-      if code == "anothers" or code == "reserved" or code == "storage" then way = "ping it if I may" end
+      if code == "anothers" or code == "reserved" or code == "storage" or code == "requested" then way = "ping it if I may" end
     end
     return why .. (way and ": " .. way or ""), why, way, code, setting
   end
@@ -201,6 +201,7 @@ return function(M, H)
   function H.source(rec, m, drill, look, item)
     if ledger.fuel_chest(m) then return nil, {code = "take_fuel"} end
     if containers.hands_off(m) then return nil, {code = "take_hands_off"} end
+    if containers.asks(m) then return nil, {code = "take_requested"} end
     if m.type ~= "cargo-landing-pad" and M.siblings(rec, m) then return nil, {code = "take_anothers"} end
     local entry = H.classify(drill or m)
     if not entry then return nil, {code = "take_storage"} end
@@ -245,10 +246,10 @@ return function(M, H)
       return 0, why
     end
     local drawn, key, have = entry and entry.drawn, H.item_key(item, quality), nil
-    if drawn then
+    if entry and (drawn or m.type == "logistic-container") then
       quality = quality or "normal"
-      have = m.get_item_count{name = item, quality = quality}
-      count = math.min(count, have - H.keep(entry, key, have))
+      have = m.get_item_count{name = item, quality = quality} - containers.promised(m, item, quality)
+      count = math.min(count, have - (drawn and H.keep(entry, key, have) or 0))
       if count <= 0 then return 0, {code = "take_kept"} end
     end
     storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)

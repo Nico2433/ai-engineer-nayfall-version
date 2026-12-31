@@ -98,7 +98,7 @@ local function chests_with(surface, force, item)
   if not held then return nil end
   local out = {}
   for _, r in ipairs(held.stores[item] or {}) do
-    if r.chest and r.entity.valid and r.entity.type == "container" then out[#out + 1] = r.entity end
+    if r.chest and r.entity.valid then out[#out + 1] = r.entity end
   end
   return out
 end
@@ -714,7 +714,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   if stands then
     at = left
     text = text .. left.n .. " " .. item .. " in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
-      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and "not yours to take from yet" or left.off and (left.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
+      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and (left.no.code == "requested" and left.why or "not yours to take from yet") or left.off and (left.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
     yes = containers.is_chest(left.entity.type) and "call " .. place(left, "")
       or "call take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
   else

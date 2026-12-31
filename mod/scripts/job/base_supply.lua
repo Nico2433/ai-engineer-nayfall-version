@@ -5,10 +5,11 @@
 -- Sources, within RADIUS tiles of the engineer, on its surface and of its force (the engineer's own
 -- buildings, `rec.built`, are its own tier in jobs.lua; here they count like anyone's):
 -- - machines: a furnace's or assembler's output inventory, an agricultural tower's harvest inventory;
--- - chests: plain containers that are part of the works: an inserter or a loader fills them, a same-force mining drill's drop
---   position lands on them (its `drop_position`; one that can't be read rules the chest out), or an inserter or a loader takes from
+-- - chests: containers, and logistic chests that give (providers, storage, a buffer with no request), that are part of the works: an
+--   inserter or a loader fills them, a same-force mining drill's drop position lands on them (its `drop_position`; one that can't be read rules the chest out), or an inserter or a loader takes from
 --   them. One that something takes from keeps half for what draws on it (H.keep), and all of the ammo or fuel an inserter brings from
---   it to a turret or a burner. One that nothing fills and nothing empties is somebody's storage. Logistic containers never count.
+--   it to a turret or a burner. One that nothing fills and nothing empties is somebody's storage. What robots are on their way to take
+--   from a logistic chest isn't counted; a chest that asks for things (a requester, a buffer with requests) is never a source.
 --   Inserters are looked for as far as they reach, and farther where a mod lets players move their ends (core/feeders.lua);
 -- - belts: only a terminal belt tile unloaded by an inserter into a chest nothing takes from (the chest first).
 -- - burner drills that feed each other round a ring: the fuel in them past what keeps them running (kind "ring");
@@ -112,10 +113,10 @@ local function drawn_by(taking)
   return out
 end
 
--- Whether a plain chest is part of the base's works (see the top of the file); the units it cost; and, when something takes from it, what
+-- Whether a chest is part of the base's works (see the top of the file); the units it cost; and, when something takes from it, what
 -- draws on it (drawn_by).
 local function chest_ok(chest)
-  if chest.type ~= "container" or containers.hands_off(chest) then return false, 1 end
+  if not containers.is_chest(chest.type) or containers.hands_off(chest) or containers.asks(chest) then return false, 1 end
   local x0, y0, x1, y1 = tiles_of(chest)
   local surface = chest.surface
   -- (Searched around the chest, not its cell: a long inserter across a chunk edge counts.)
@@ -154,7 +155,7 @@ local function belt_chest(belt)
   for _, ins in ipairs(list) do
     cost = cost + 1
     if on_tiles(ins.pickup_position, x0, y0, x0, y0) then
-      local chest = belt.surface.find_entities_filtered{position = ins.drop_position, type = "container", force = belt.force}[1]
+      local chest = belt.surface.find_entities_filtered{position = ins.drop_position, type = containers.CHEST_TYPES, force = belt.force}[1]
       cost = cost + 1
       if chest then
         local ok, c, drawn = chest_ok(chest)
@@ -219,6 +220,12 @@ local function snapshot(entry)
   for _, st in ipairs(contents) do
     local k = item_key(st.name, st.quality)
     out[k] = (out[k] or 0) + st.count
+  end
+  if entry.kind == "chest" and entry.entity.type == "logistic-container" then
+    for k, n in pairs(out) do -- (each by itself: no order in it)
+      local name, quality = k:match("^([^/]+)/(.+)$")
+      out[k] = math.max(0, n - containers.promised(entry.entity, name or k, quality))
+    end
   end
   return out
 end
@@ -286,7 +293,7 @@ local function classify(entity)
     if entity.prototype.has_flag("no-automated-item-removal") then return nil, 1 end
     return entry_of("pad", entity, entity.get_inventory(defines.inventory.cargo_landing_pad_main)), 1
   end
-  if t == "container" then
+  if containers.is_chest(t) then
     local ok, cost, drawn = chest_ok(entity)
     local entry = ok and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil
     if entry then entry.drawn = drawn end
@@ -413,6 +420,7 @@ local function stock(entry, item, quality, id)
   else
     local inv = inventory_of(entry)
     n = inv and inv.get_item_count(id) or 0
+    if entry.kind == "chest" then n = math.max(0, n - containers.promised(entry.entity, item, quality)) end
   end
   if entry.stock then M.set_snapshot(entry.stock, item_key(item, quality), n) end
   return n
@@ -511,7 +519,7 @@ function M.withdraw(rec, src, item, quality, need)
   local drill = src.entry and src.entry.drill
   if drill and not drill.valid then return nil, {code = "drill_gone"} end
   local entry, why = shared.source(rec, ent, drill, nil, item)
-  if entry and entry.kind ~= src.kind or why and why.code == "take_storage" then
+  if entry and entry.kind ~= src.kind or why and (why.code == "take_storage" or why.code == "take_requested") then
     M.forget(ent)
     return nil, {code = "not_output_now", name = ent.name, at = util.pos(ent.position)}
   end
