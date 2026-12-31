@@ -380,7 +380,8 @@ async fn helpevade(server: &Server) -> R<()> {
         "it goes on helping: {jobs:?}"
     );
     // A hit always starts it; it is over once nothing that can bite it is left, whoever is still about.
-    modl(server, "local e=storage.engineers[0].entity e.damage(1,'enemy','physical',storage.biter) rcon.print(1)").await?;
+    // (One it can't hurt: shot, it would turn on the engineer and count from two seconds off.)
+    modl(server, "local e=storage.engineers[0].entity storage.biter.destructible=false e.damage(1,'enemy','physical',storage.biter) rcon.print(1)").await?;
     check_eq!(
         "defense/helpevade",
         job_of_first(server).await?,
