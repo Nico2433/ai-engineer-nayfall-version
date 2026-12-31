@@ -199,7 +199,7 @@ local function stand_up(rec, job, to)
   s.stands = s.stands or {}
   s.stands[#s.stands + 1] = {at = {x = to.stand.x, y = to.stand.y}, turrets = turrets}
   if #s.stands > 1 then job.safe = job.stand end
-  s.next, s.target, s.seen, s.out, s.filling = nil, nil, nil, nil, nil
+  s.next, s.target, s.seen, s.out, s.closing, s.straight = nil, nil, nil, nil, nil, nil
   job.since, job.progress = game.tick, game.tick
   clear_walk.settle(rec, job) -- (the gun's magazines are counted into `ammo_used` from here: what a move before fired)
   job.rounds = clear_walk.stock(rec, job)
@@ -295,10 +295,47 @@ function M.siege_answers(rec, job)
     and e.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3)
     and (siege_spot.clear_to_lay(e, e.position, job.siege.first, job.plan.n) or step_out(rec, job) ~= nil)
 end
+-- The nearest of `left`, when the engineer is a few tiles short of having it in reach and outside every reach itself, else nil.
+local function close_on(e, left, range, from)
+  local near, nd
+  for _, t in ipairs(left) do
+    local d = util.distance(e.position, t.position)
+    if d <= reach_of(t) + 1 then return nil end
+    if not nd or d < nd then near, nd = t, d end
+  end
+  if not near or nd - (range - 1) > CLOSE_TILES then return nil end -- (none left: nothing to close on)
+  -- (Its own group's reach isn't all there is: not where, or by where, another worm or gun reaches. Asked each tick, the
+  -- straight step goes by this too.)
+  local spot = geometry.toward(near.position, e.position, range - 3)
+  -- (By leaps never farther from its turrets than LEAP_CLOSE: as far toward there as that allows, if the gun reaches from it.)
+  if from and util.distance(from, spot) > LEAP_CLOSE then
+    local most
+    for d = 0.5, util.distance(e.position, spot), 0.5 do
+      local p = geometry.toward(e.position, spot, d)
+      if util.distance(from, p) > LEAP_CLOSE then break end
+      most = p
+    end
+    if not most or util.distance(most, near.position) > range - 1 then return nil end
+    spot = most
+  end
+  if calm.may(e, spot, "reload", {path = {e.position, spot}}).go then return near, spot end
+end
 local function no_leap(rec, job)
   job.siege.next, job.siege.no_leap, job.siege.leaps = nil, true, nil
   engineer.halt(rec)
   next_stage(job, "siege_fire")
+end
+-- The turrets put up where it has come to ({stand, at, kind}); none there: on to the next spot.
+local function stand_at(rec, job, to)
+  if not stand_up(rec, job, to) then
+    if job.taken then return finish(rec, job, clear_walk.TAKEN) end
+    if to.kind == "leap" then return no_leap(rec, job) end
+    -- (The next spot round the nest; siege_prepare gives up when none is left.)
+    job.siege.bad = job.siege.bad or {}
+    job.siege.bad[#job.siege.bad + 1] = to.at
+    return next_stage(job, "siege_prepare")
+  end
+  job.siege.early = nil
 end
 -- Back to the oldest stand for its turrets, the newer ones left standing.
 function stages.siege_back(rec, job)
@@ -310,8 +347,7 @@ function stages.siege_back(rec, job)
   if not ok then util.unexpected("siege back walk", there) end
   if not ok or why then return no_leap(rec, job) end
   if not there then return end
-  clear_walk.tally(job)
-  clear_walk.pick_up(rec, job, true, oldest.turrets)
+  if not clear_walk.fetch_stand(rec, job, oldest) then job.current = nil return end
   table.remove(s.stands, 1)
   job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
@@ -328,6 +364,15 @@ function stages.siege_approach(rec, job)
   local up, ended = on_the_way(rec, job)
   if up then return ended end
   local to = going(job)
+  if to.rest then
+    local ok, done, why = pcall(walk, rec, job, to.rest, true)
+    if not ok and type(done) == "table" and done.pending then error(done, 0) end
+    if not ok then util.unexpected("siege rest walk", done) end
+    if ok and not why and not done then return end
+    if ok and done and not why then to.stand, to.at = to.rest, geometry.toward(to.rest, job.siege.first, 2) end
+    to.rest, job.current = nil, nil
+    return stand_at(rec, job, to)
+  end
   local there, ended
   if to.kind == "leap" then
     -- (A leap that can't be walked is none: it goes on from where it is, as a siege with no leaps does.)
@@ -342,35 +387,23 @@ function stages.siege_approach(rec, job)
   end
   if not there then return ended end
   job.siege.tries, job.siege.nearest = nil, nil
-  if not stand_up(rec, job, to) then
-    if job.taken then return finish(rec, job, clear_walk.TAKEN) end
-    if to.kind == "leap" then return no_leap(rec, job) end
-    -- (The next spot round the nest; siege_prepare gives up when none is left.)
-    job.siege.bad = job.siege.bad or {}
-    job.siege.bad[#job.siege.bad + 1] = to.at
-    return next_stage(job, "siege_prepare")
+  local left, e = alive(job.group), rec.entity
+  local reached = false
+  for _, t in ipairs(left) do reached = reached or util.distance(e.position, t.position) <= job.plan.range - 1 end
+  if not reached then
+    local near, spot = close_on(e, left, job.plan.range)
+    -- (Only where the turrets may go up too: else they go up here, though its gun reaches nothing yet.)
+    if near and siege_spot.clear_to_lay(e, spot, near.position, job.plan.n) then
+      to.rest, job.siege.next, job.current = spot, to, nil
+      return
+    end
   end
-  job.siege.early = nil
+  return stand_at(rec, job, to)
 end
 local function siege_end(rec, job)
   turret_filter.off(job)
   engineer.halt(rec)
   engineer.aim(rec, {hold = true})
-end
--- The nearest of `left`, when the engineer is a few tiles short of having it in reach and outside every reach itself, else nil.
-local function close_on(e, left, range, from)
-  local near, nd
-  for _, t in ipairs(left) do
-    local d = util.distance(e.position, t.position)
-    if d <= reach_of(t) + 1 then return nil end
-    if not nd or d < nd then near, nd = t, d end
-  end
-  if nd - (range - 1) > CLOSE_TILES then return nil end
-  -- (Its own group's reach isn't all there is: not where, or by where, another worm or gun reaches. Asked each tick, the
-  -- straight step goes by this too.)
-  local spot = geometry.toward(near.position, e.position, range - 3)
-  if from and util.distance(from, spot) > LEAP_CLOSE then return nil end
-  if calm.may(e, spot, "reload", {path = {e.position, spot}}).go then return near end
 end
 -- The way off burning ground under it, to the spot the siege's own rule gives (`clear_siege_spot.off_fire`), and with none
 -- away from what is left; nil: nothing burns there.
@@ -503,7 +536,8 @@ function stages.siege_fire(rec, job)
       return
     end
     -- (The stand as reached can be short of the gun's reach - moved off an obstacle, the walk stops short: the last tiles first.)
-    local near = (job.siege.closing or 0) < CLOSE_TICKS and close_on(e, left, plan.range, job.siege.leaps and job.stand)
+    local near, spot
+    if (job.siege.closing or 0) < CLOSE_TICKS then near, spot = close_on(e, left, plan.range, job.siege.leaps and job.stand) end
     if near then
       job.siege.closing = (job.siege.closing or 0) + 1
       engineer.aim(rec, {hold = true})
@@ -517,7 +551,7 @@ function stages.siege_fire(rec, job)
         return
       end
       -- (close_on has asked whether the way is within anyone's reach.)
-      local ok, there = pcall(walk, rec, job, geometry.toward(near.position, e.position, plan.range - 3))
+      local ok, there = pcall(walk, rec, job, spot)
       if not ok then util.unexpected("siege close walk", there) end
       if not ok or there then
         job.siege.straight, job.current = true, nil

@@ -733,8 +733,8 @@ pub(super) async fn siege_short(server: &Server) -> R<()> {
                 "defense/siege-short",
                 result["stopped"]
                     .as_str()
-                    .is_some_and(|w| w.contains("no shot")),
-                "it ends saying no shot is possible from there: {result}"
+                    .is_some_and(|w| w.contains("no shot") || w.contains("can be walked to")),
+                "it ends saying why it gets no nearer: {result}"
             );
         } else {
             check!(

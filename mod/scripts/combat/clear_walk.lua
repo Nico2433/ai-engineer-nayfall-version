@@ -248,6 +248,20 @@ local function pick_up(rec, job, near, only)
   job.turrets = kept -- (one taken back is off the list: what goes invalid on it was lost)
   return #took
 end
+-- Takes back what its hands reach of a siege's `stand` ({at, turrets}); true when that is done with: its last turret in the
+-- pack, or one that twice can't be had from beside it (the end's report names it). Else `stand.at` is where to stand next.
+local function fetch_stand(rec, job, stand)
+  tally(job)
+  local took = pick_up(rec, job, true, stand.turrets)
+  local left = {}
+  for _, t in ipairs(stand.turrets) do if t.valid then left[#left + 1] = t end end
+  stand.turrets = left
+  if not left[1] then return true end
+  stand.missed = took == 0 and (stand.missed or 0) + 1 or 0
+  if stand.missed >= 2 then return true end
+  stand.at = {x = left[1].position.x, y = left[1].position.y}
+  return false
+end
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
 -- when there is no way round.
@@ -450,4 +464,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {fetch_stand = fetch_stand, unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

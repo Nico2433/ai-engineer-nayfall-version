@@ -1532,6 +1532,7 @@
     "away": "function",
     "count_dead": "function",
     "fall_back": "function",
+    "fetch_stand": "function",
     "fighting": "function",
     "finish": "function",
     "flee_spot": "function",
