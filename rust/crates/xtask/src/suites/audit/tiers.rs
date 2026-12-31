@@ -107,7 +107,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         local P = mod('autopilot_place') local stage, asked = P.stage, nil
         P.stage = function(_, _, args) asked = args.extra and args.extra[1] and args.extra[1][1] return "done", {out = {code = "probe"}} end
         local ok, err = pcall(plant)
-        P.stage = stage rec.auto = was e.clear_items_inside()
+        P.stage = stage done()
         assert(ok, err)
         assert(asked == "coal", "the boiler is to be lit with " .. tostring(asked) .. " " .. serpent.line(last))"#,
         ]
