@@ -314,7 +314,6 @@ pub(super) async fn one(server: &Server) -> R<()> {
 /// A measure, not a bar: an order whose only chest lies past three firing behemoth worms. How often it goes in, its health at the end,
 /// or that it died, is printed: where the acid lands differs from play to play (6 plays: dead 4 without way 4's leg rule, 1 with it).
 pub(super) async fn leg(server: &Server) -> R<()> {
-    let case = "defense/wayleg";
     let mut feed = set(server).await?;
     modl(server, &format!(
         "{ME}s.request_to_generate_chunks({{0,0}},6) s.force_generate_chunk_requests() e.force.chart(s,{{{{-180,-180}},{{180,180}}}}) \
