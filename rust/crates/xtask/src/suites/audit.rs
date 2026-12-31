@@ -270,7 +270,6 @@ async fn body(server: &Server) -> R<()> {
 
     labs::cases(server).await?;
     poles::cases(server).await?;
-    outer::cases(server).await?;
     lines::cases(server).await?;
     place::cases(server).await?;
     ground::cases(server).await?;
@@ -617,7 +616,9 @@ async fn body(server: &Server) -> R<()> {
     leftovers::cases(server).await?;
     mall::cases(server).await?;
     walks::walks(server).await?;
-    words_said::cases(server).await
+    words_said::cases(server).await?;
+    // Last: their far ground adds hundreds of chunks to the surface, and they leave teams and trees behind.
+    outer::cases(server).await
 }
 
 // A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that

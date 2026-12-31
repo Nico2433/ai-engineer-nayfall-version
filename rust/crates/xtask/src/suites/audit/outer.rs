@@ -32,7 +32,9 @@ const YARD: &str = r#"s.request_to_generate_chunks({0, 1300}, 3) s.force_generat
     local tiles = {} for x = -80, 79 do for y = 1220, 1379 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
     for _, x in pairs(s.find_entities_filtered{area = {{-80, 1220}, {80, 1380}}}) do if x ~= e then x.destroy() end end
     local T = mod('tools') pcall(T.run, 0, 'stop', {crafting = true}) pcall(T.run, 0, 'queue', {action = 'clear'})
-    e.teleport({0, 1300}) "#;
+    e.teleport({0, 1300})
+    -- (Unarmed: it would shoot the biter beside it before it is asked about.)
+    e.get_inventory(defines.inventory.character_guns).clear() "#;
 
 /// What the AI is told of the enemies at (a) a biter on a peaceful map, (b) a worm in range past 20 tiles, (c) a rival's turret.
 async fn danger_words(server: &Server) -> R<()> {
