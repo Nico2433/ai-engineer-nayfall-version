@@ -1,4 +1,5 @@
 //! The layouts' answers where two files had their own (a block's machines, a player's ghosts...).
+use super::columns::RUN;
 use super::wanted;
 use crate::R;
 use crate::case::skip;
@@ -84,6 +85,50 @@ const GHOSTS: &str = r#"local claims = mod('claims')
     assert(not claims.keep_out(rec).ghosts, "a ghost laid before the mark, by no player, is taken ground")
     clear() storage.goals, rec.auto = {}, nil"#;
 
+/// Ghosts pasted on a column's ground after it was chosen, before anything is laid: nothing goes over them.
+const LATE_CELL: &str = r#"fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iron-plate', count = 2000}
+  put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5)
+  local goal = G.add(rec, 'iron-gear-wheel', 30, 'PLAYER') plan_out(rec)
+  rec.t_most = 0 for i = 1, 900 do decide(goal) if goal.block then break end end rec.t_most = nil
+  assert(goal.block and not goal.block.placed, 'no column chosen: ' .. goal.status .. ' ' .. tostring(goal.reason))
+  local at = G.machine_pos(goal.block, 1)
+  s.create_entity{name = 'entity-ghost', inner_name = 'stone-wall', position = at, force = f}
+  local spot = {{math.floor(at.x), math.floor(at.y)}, {math.floor(at.x) + 1, math.floor(at.y) + 1}}
+  for i = 1, 900 do decide(goal) if goal.status ~= 'ACTIVE' or (goal.block and goal.block.placed) then break end end
+  local over = s.count_entities_filtered{area = spot, force = f, name = {'assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3'}}
+  assert(over == 0, 'a machine was laid over the ghost')
+  assert(goal.block and goal.block.placed, 'no column elsewhere: ' .. goal.status .. ' ' .. tostring(goal.reason))
+  fresh(58)"#;
+
+/// The same for a bus block: a ghost put down on a chosen spot before the block's own ghosts are laid there.
+const LATE_BLOCK: &str = r#"fresh(58) e.teleport({-10, 0}) storage.blocks = nil
+  for _, n in ipairs({'assembling-machine-1', 'inserter', 'long-handed-inserter', 'iron-chest', 'wooden-chest', 'transport-belt', 'underground-belt', 'splitter', 'small-electric-pole', 'medium-electric-pole'}) do e.insert{name = n, count = 200} end
+  for x = -30, 30 do
+    for _, line in ipairs({{10.5, 'iron-plate'}, {12.5, 'copper-plate'}}) do
+      local belt = s.create_entity{name = 'transport-belt', position = {x + 0.5, line[1]}, direction = defines.direction.east, force = f}
+      for lane = 1, 2 do belt.get_transport_line(lane).insert_at_back({name = line[2]}) end
+    end
+  end
+  put('electric-energy-interface', -3, -2) put('small-electric-pole', -1.5, -1.5)
+  local B = mod('block_build')
+  local id = B.start(rec, {item = 'iron-gear-wheel', x = 0.5, y = 10.5, rate = 1})
+  local b = B.get(id)
+  -- (The bus is watched for a game minute, which a case has no ticks for: told what it would have found.)
+  local function tick() storage.tick_budget, storage.outpost_turn = nil, nil
+    if b.phase == 'budget' then b.left, b.totals, b.budget, b.phase = {['iron-plate'] = 15}, {}, nil, 'plan' end
+    B.tick() end
+  for i = 1, 3000 do tick() if b.phase == 'ghosts' or b.phase == 'blocked' or b.phase == 'cancelled' then break end end
+  assert(b.phase == 'ghosts' and b.made == 0, 'no site chosen: ' .. b.phase .. ' ' .. tostring(b.why) .. serpent.line(b.siting and {b.siting.done, b.siting.code, b.siting.site, b.siting.i, b.siting.x} or {b.run ~= nil}))
+  local t for _, x in ipairs(b.todo) do if x.name == 'assembling-machine-1' then t = x end end
+  t = t or b.todo[#b.todo]
+  local at = t.position
+  local late = s.create_entity{name = 'entity-ghost', inner_name = 'stone-wall', position = at, force = f}
+  for i = 1, 5 do tick() end
+  local over = 0
+  for _, g in ipairs(s.find_entities_filtered{type = 'entity-ghost', area = {{at.x - 0.4, at.y - 0.4}, {at.x + 0.4, at.y + 0.4}}}) do if g ~= late then over = over + 1 end end
+  assert(late.valid and over == 0 and b.resited, 'the block was laid over the ghost: ' .. b.phase .. ' ' .. over)
+  B.cancel({hung = {block = id}}) fresh(58)"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("block_sizes") {
         if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
@@ -93,5 +138,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         }
     }
     super::case(server, "ghost_ground", GHOSTS).await?;
+    if wanted("late_cell") {
+        super::case(server, "late_cell", &[RUN, LATE_CELL].concat()).await?;
+    }
+    if wanted("late_block") {
+        super::case(server, "late_block", &[RUN, LATE_BLOCK].concat()).await?;
+    }
     Ok(())
 }
