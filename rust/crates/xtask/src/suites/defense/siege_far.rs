@@ -73,7 +73,7 @@ async fn ordered(server: &Server, feed: &Feed, name: &str, args: Value) -> R<Str
 
 pub(super) async fn arm_far_chest(server: &Server) -> R<()> {
     let case = "defense/armfarchest";
-    let feed = world(server).await?;
+    let mut feed = world(server).await?;
     let mut got = Vec::new();
     // (A better kind, far off only.)
     let rockets = "stor.insert{name='rocket-turret',count=10} stor.insert{name='rocket',count=200}";
@@ -121,7 +121,13 @@ pub(super) async fn arm_far_chest(server: &Server) -> R<()> {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         then = modl(server, STEPS).await?.trim().to_string();
     }
-    println!("{case}: too few near {first}\n{case}: then {then}");
+    feed.poll().await?;
+    let ended = format!(
+        "{:?} {:?}",
+        feed.of("job_done").last().map(|e| e["data"].to_string()),
+        feed.of("job_failed").last().map(|e| e["data"].to_string())
+    );
+    println!("{case}: too few near {first}\n{case}: then {then}\n{case}: ended {ended}");
     check!(
         case,
         first.contains("gun-turret@-10")
