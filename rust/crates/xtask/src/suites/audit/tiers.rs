@@ -226,10 +226,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
 
 /// The cases that need that mod.
 #[rustfmt::skip]
-pub(super) const MODDED: &[&str] = &["drill_tier", "tier_radar", "tier_pair", "kit_renamed"];
+pub(super) const MODDED: &[&str] = &["drill_tier", "tier_radar", "tier_pair", "kit_renamed", "kiln_fuel"];
 
 /// A mod with better buildings of the plain ones' size, which the game builds over them, and with other names for the recipes of a
-/// magazine and an armor.
+/// magazine and an armor; and a burner machine set by recipe that alone makes its own (as Obsidiax's foundry).
 pub(super) fn fixture() -> (String, Vec<(String, String)>) {
     let name = "aie-test-tiers";
     let info = json!({"name": name, "version": "1.0.0", "title": name, "author": "test", "factorio_version": "2.1", "dependencies": ["base"]});
@@ -243,6 +243,14 @@ for _, item in pairs{"firearm-magazine", "light-armor"} do
   data.raw.recipe[item], r.name = nil, "aie-test-made-" .. item
   data:extend{r}
 end
+local kiln, item = table.deepcopy(data.raw.furnace["stone-furnace"]), table.deepcopy(data.raw.item["stone-furnace"])
+kiln.type, kiln.name, kiln.minable.result, kiln.crafting_categories = "assembling-machine", "aie-test-bakery", "aie-test-bakery", {"aie-test-bake"}
+item.name, item.place_result = "aie-test-bakery", "aie-test-bakery"
+data:extend{kiln, item, {type = "recipe-category", name = "aie-test-bake"},
+  {type = "recipe", name = "aie-test-bakery", enabled = true, ingredients = {{type = "item", name = "stone", amount = 5}},
+    results = {{type = "item", name = "aie-test-bakery", amount = 1}}},
+  {type = "recipe", name = "aie-test-bake", categories = {"aie-test-bake"}, enabled = true, energy_required = 20,
+    ingredients = {{type = "item", name = "stone", amount = 1}}, results = {{type = "item", name = "iron-stick", amount = 1}}}}
 "#;
     (
         name.into(),
@@ -266,6 +274,30 @@ pub(super) async fn modded(server: &Server) -> R<()> {
         async move { case(server, name, &code).await }
     };
     drill_tier(server).await?;
+    // A recipe machine's first fuel is few, what is in it counted: a batch that would burn more doesn't have coal taken back out of
+    // another machine for it at every turn.
+    case(
+        server,
+        "kiln_fuel",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside() e.teleport({0, 0})
+        local was, built = rec.auto, rec.built
+        rec.auto, rec.built, storage.goals = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}, {}
+        local m = put("aie-test-bakery", -4, 0) rec.built[m.unit_number] = m m.set_recipe("aie-test-bake") m.get_fuel_inventory().insert{name = "coal", count = 2}
+        local d = put("burner-mining-drill", 6, 6) rec.built[d.unit_number] = d d.get_fuel_inventory().insert{name = "coal", count = 10}
+        rec.auto.hand_spots = {["aie-test-bake"] = {x = m.position.x, y = m.position.y}}
+        e.insert{name = "stone", count = 20}
+        local AP = mod('autopilot')
+        local is = AP.hand_machine(rec, prototypes.recipe["aie-test-bake"])
+        -- (Ten crafts of 20 s: 18 MJ, more than the two coal in it.)
+        local a, why = AP.hand_smelt(rec, AP.survey(rec), "iron-stick", 10, f.recipes["aie-test-bake"])
+        local out = {}
+        for _, st in ipairs(a and a.args and a.args.steps or {}) do out[#out + 1] = st.action .. " " .. tostring(st.item) end
+        local said = table.concat(out, ", ")
+        m.destroy() d.destroy() rec.auto, rec.built = was, built e.clear_items_inside()
+        assert(is == "aie-test-bakery" and said == "insert stone", "in the " .. tostring(is) .. ": '" .. said .. "' " .. serpent.line(why))"#,
+    )
+    .await?;
     // The kit and self-care name an item where a recipe is asked for, and its recipe may have another name.
     case(
         server,

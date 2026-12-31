@@ -76,7 +76,8 @@ pub(super) async fn long_wait(server: &Server) -> R<()> {
 }
 
 /// The planners that fuel a standing furnace of the engineer's (a pair's earlier batch, the hand smelting of a goal), with
-/// wood in its slot and coal held: the wood comes out before the coal goes in, or nothing goes in.
+/// wood in its slot and coal held. Both ask the same of the slot, by what it holds burns for: a batch the wood covers gets
+/// nothing more; one it doesn't has the wood taken out before the coal goes in.
 pub(super) async fn other_fuel(server: &Server) -> R<()> {
     case(
         server,
@@ -88,18 +89,26 @@ pub(super) async fn other_fuel(server: &Server) -> R<()> {
         for x = 6, 9 do for y = -2, 1 do s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 500} end end
         storage.sources_seen = nil -- (an earlier case's "no iron patch here" is kept, and ore a script makes doesn't change it)
         local m = put("stone-furnace", -4, 0) rec.built[m.unit_number] = m m.get_fuel_inventory().insert{name = "wood", count = 1}
-        e.insert{name = "coal", count = 20} e.insert{name = "iron-ore", count = 20} e.insert{name = "stone-furnace"}
+        e.insert{name = "coal", count = 20} e.insert{name = "iron-ore", count = 100} e.insert{name = "stone-furnace"}
         local AP = mod('autopilot')
-        local function order(a, why)
+        local bad = {}
+        local function order(what, want, a, why)
           local out = {}
           for _, st in ipairs(a and a.args and a.args.steps or {}) do out[#out + 1] = st.action .. " " .. tostring(st.item) end
-          return table.concat(out, ", "), tostring(why)
+          local said = table.concat(out, ", ")
+          if said ~= want then bad[#bad + 1] = what .. ": '" .. said .. "' (" .. serpent.line(why) .. "), not '" .. want .. "'" end
         end
-        local said, why = order(AP.get_items(rec, AP.survey(rec), {{"iron-plate", 5}}, "x"))
-        assert(said:find("take wood, insert coal", 1, true), "a pair's batch: " .. said .. " " .. why)
-        rec.auto.hand_furnace = {x = -4, y = 0}
-        said, why = order(AP.hand_smelt(rec, AP.survey(rec), "iron-plate", 5, AP.smelt_recipe(rec, "iron-plate", 0, true)))
-        assert(said:find("take wood, insert coal", 1, true), "a goal's hand smelting: " .. said .. " " .. why)
+        -- (One wood is 2 MJ: six plates. Twenty take 5.76 MJ; fifty 14.4, which four wood (8 MJ) don't cover.)
+        local function pair(n, want) order("a pair's batch of " .. n, want, AP.get_items(rec, AP.survey(rec), {{"iron-plate", n}}, "x")) end
+        local function hand(n, want)
+          rec.auto.hand_furnace = {x = -4, y = 0}
+          order("a goal's hand smelting of " .. n, want, AP.hand_smelt(rec, AP.survey(rec), "iron-plate", n, AP.smelt_recipe(rec, "iron-plate", 0, true)))
+        end
+        pair(5, "insert iron-ore") hand(5, "insert iron-ore")
+        pair(20, "take wood, insert coal, insert iron-ore") hand(20, "take wood, insert coal, insert iron-ore")
+        m.get_fuel_inventory().insert{name = "wood", count = 3}
+        pair(50, "take wood, insert coal, insert iron-ore") hand(50, "take wood, insert coal, insert iron-ore")
+        assert(#bad == 0, table.concat(bad, "; "))
         rec.auto, rec.built = was, built e.clear_items_inside()"#,
     )
     .await

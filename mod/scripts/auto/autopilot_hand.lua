@@ -13,7 +13,6 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
-local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local compat = require("scripts.compat.loader")
@@ -27,7 +26,6 @@ local FURNACE = ap_core.FURNACE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
 local tell = ap_core.tell
-local fuel = ap_survey.fuel
 local take = ap_actions.take
 local round = ap_actions.round
 local can_place = ap_layout.can_place
@@ -510,12 +508,16 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   local spot = furnace and furnace.position or M.hand_spot(rec, machine)
   if not spot then return nil, {code = "no_room_to_smelt", warm = by_recipe and true or nil, machine = machine, plate = plate} end
   -- (What this batch burns. A recipe machine's fuel it makes itself, and the first are few: two at most.)
-  local lit = feed.batch(proto, recipe.prototype, math.ceil(count / per), fuel_item)
+  local runs = math.ceil(count / per)
+  local lit = feed.batch(proto, recipe.prototype, runs, fuel_item)
   if by_recipe then lit = math.min(lit, 2) end
-  local add_fuel = math.max(0, lit - (furnace and fuel(furnace) or 0))
-  -- (Too little of another fuel in its slot: taken back, or ours doesn't go in.)
-  local fuel_out = furnace and add_fuel > 0 and feed.fuel_out(furnace, fuel_item)
-  if fuel_out then add_fuel = lit end
+  -- (A standing one: what it holds counts, and too little of another fuel is taken back, or ours doesn't go in.)
+  local add_fuel, fuel_out = lit, nil
+  if furnace then
+    -- (No more is asked of the slot than `lit` burns for: what it holds counts against a recipe machine's two.)
+    local joules = math.min(feed.joules(proto, recipe.prototype, runs), lit * prototypes.item[fuel_item].fuel_value)
+    add_fuel, fuel_out = feed.lacking(furnace, joules, fuel_item)
+  end
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
   if not furnace then list[#list + 1] = {item, 1} end

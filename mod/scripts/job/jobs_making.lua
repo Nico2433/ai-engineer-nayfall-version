@@ -190,7 +190,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
   -- Hand-mining is the slow part (about 2 s an ore): a big order gets a second furnace, fed a batch at a
   -- time as the ore is mined, so the smelting keeps up instead of starting once it's all mined.
   local wanted = runs > SMELT_BATCH and 2 or 1
-  local furnaces = {} -- {at, proto, stored}
+  local furnaces = {} -- {at, proto, entity}
   -- (Only the engineer's own furnaces outside goals' areas: another engineer's goal furnace isn't for
   -- hand-smelting, and its plates aren't taken with ours. Never the insert's destination.)
   local candidates = e.surface.find_entities_filtered{position = e.position, radius = 32, force = e.force, type = smelter.TYPES}
@@ -206,13 +206,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
     local free = output.is_empty()
     for _, stack in ipairs(output.get_contents()) do free = free or plates[stack.name] end
     if input.is_empty() and free and #furnaces < wanted then
-      -- Fuel energy already in it: the burning item's rest and what's in its fuel slot.
-      local stored = f.burner and f.burner.remaining_burning_fuel or 0
-      local fuel = f.get_fuel_inventory()
-      for _, stack in ipairs(fuel and fuel.get_contents() or {}) do
-        stored = stored + stack.count * prototypes.item[stack.name].fuel_value
-      end
-      furnaces[#furnaces + 1] = {at = util.pos(f.position), proto = f.prototype, stored = stored, entity = f}
+      furnaces[#furnaces + 1] = {at = util.pos(f.position), proto = f.prototype, entity = f}
     end
   end
   local planned = {}
@@ -229,7 +223,7 @@ local function furnace_steps(rec, smelts, steps, exclude)
           if math.abs(f.at.x - p.x) < apart and math.abs(f.at.y - p.y) < apart then clear = false end
         end
         if clear then
-          furnaces[#furnaces + 1] = {at = p, proto = proto, stored = 0}
+          furnaces[#furnaces + 1] = {at = p, proto = proto}
           steps[#steps + 1] = {action = "place", item = item, x = p.x, y = p.y}
           planned[item] = (planned[item] or 0) + 1
           item = #furnaces < wanted and new_furnace(e, planned)
@@ -255,13 +249,11 @@ local function furnace_steps(rec, smelts, steps, exclude)
       local energy = 0
       for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
       local needed = energy / f.proto.get_crafting_speed() * rates.burner_watts(f.proto)
-      local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
-      local out = n > 0 and f.entity and feed.fuel_out(f.entity, fuel)
-      if out then
-        -- (Another fuel in its slot, too little of it: taken back, or ours doesn't go in.)
-        steps[#steps + 1] = out
-        n = math.ceil((needed - f.stored + out.count * prototypes.item[out.item].fuel_value) / prototypes.item[fuel].fuel_value)
-      end
+      local n, out
+      if f.entity then n, out = feed.lacking(f.entity, needed, fuel)
+      else n = math.ceil(needed / prototypes.item[fuel].fuel_value) end
+      -- (Another fuel in its slot, too little of it: taken back, or ours doesn't go in.)
+      if out then steps[#steps + 1] = out end
       if n > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = fuel, count = n} end
     end
   end

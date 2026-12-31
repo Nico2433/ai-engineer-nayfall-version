@@ -136,27 +136,34 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   end
   -- (This world's fuel: coal where the map makes it.)
   local fuel_item = goals.work_fuel(e, 5)
-  -- (What this batch burns.)
+  -- A hand-fed furnace of an earlier batch, done and emptied, gets the next one (no drill feeds it).
+  local orphan
+  for _, f in ipairs(w.orphans) do
+    if f.valid and f.get_output_inventory().is_empty() and not smelter.holding(f) then orphan = f break end
+  end
+  -- (What this batch burns; of the earlier batch's furnace, what it still lacks: feed.lacking.)
   local smelt = prototypes.recipe[plate]
   local batch = math.min(wanted, 50)
-  local lit = smelt and feed.batch(prototypes.entity[FURNACE], smelt, math.ceil(batch / smelt.ingredients[1].amount), fuel_item) or util.PRIME_FUEL
-  if e.get_item_count(fuel_item) < lit then
+  local runs = smelt and math.ceil(batch / smelt.ingredients[1].amount)
+  local lit = smelt and feed.batch(prototypes.entity[FURNACE], smelt, runs, fuel_item) or util.PRIME_FUEL
+  local add, out = lit, nil
+  if orphan and smelt then
+    add, out = feed.lacking(orphan, feed.joules(orphan.prototype, smelt, runs), fuel_item)
+    add = math.min(add, lit)
+  elseif orphan then
+    out = feed.fuel_out(orphan, fuel_item)
+  end
+  if e.get_item_count(fuel_item) < add then
     if fuel_item == "coal" then return get_coal(rec, w, 15) end
     local action, why = M.obtain(rec, w, fuel_item, 15)
     return action, why or ("needs " .. fuel_item .. " to smelt " .. plate)
   end
-  -- A hand-fed furnace of an earlier batch, done and emptied, gets the next one (no drill feeds it).
-  for _, f in ipairs(w.orphans) do
-    if f.valid and f.get_output_inventory().is_empty() and not smelter.holding(f) then
-      local x, y = f.position.x, f.position.y
-      local steps = {
-        {action = "insert", item = fuel_item, count = lit, x = x, y = y},
-        {action = "insert", item = goal.ore, count = math.min(wanted, 50), x = x, y = y},
-      }
-      local out = feed.fuel_out(f, fuel_item)
-      if out then table.insert(steps, 1, out) end
-      return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = steps}}
-    end
+  if orphan then
+    local x, y = orphan.position.x, orphan.position.y
+    local steps = {out}
+    if add > 0 then steps[#steps + 1] = {action = "insert", item = fuel_item, count = add, x = x, y = y} end
+    steps[#steps + 1] = {action = "insert", item = goal.ore, count = batch, x = x, y = y}
+    return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = steps}}
   end
   local p, why = find_spot(rec, w, goal)
   if not p then return nil, why end

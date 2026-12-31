@@ -29,6 +29,21 @@ function M.batch(proto, recipe, runs, name)
   return D.batch(runs, recipe.energy / proto.get_crafting_speed(), rates.burner_watts(proto), prototypes.item[name].fuel_value)
 end
 
+-- The joules `runs` of `recipe` take in a burner `proto`.
+function M.joules(proto, recipe, runs) return runs * recipe.energy / proto.get_crafting_speed() * rates.burner_watts(proto) end
+
+-- THE answer to "does what is in it cover this?", by what it burns for, whatever the fuel: how many of `name` `machine` is still
+-- to be given to have `joules` to burn (what is burning and what its slot holds count), 0 when it has; and the step that takes
+-- another fuel out first (M.fuel_out), after which `name` covers what that one gave.
+function M.lacking(machine, joules, name)
+  local stored = machine.burner and machine.burner.remaining_burning_fuel or 0
+  local slot = machine.get_fuel_inventory()
+  for _, x in ipairs(slot and slot.get_contents() or {}) do stored = stored + x.count * prototypes.item[x.name].fuel_value end
+  local out = stored < joules and M.fuel_out(machine, name) or nil
+  if out then stored = stored - out.count * prototypes.item[out.item].fuel_value end
+  return math.max(0, math.ceil((joules - stored) / prototypes.item[name].fuel_value)), out
+end
+
 -- Whether a recipe a furnace of prototype `p` crafts takes `item`.
 local function made_there(p, item)
   for _, r in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = item}}}}) do
