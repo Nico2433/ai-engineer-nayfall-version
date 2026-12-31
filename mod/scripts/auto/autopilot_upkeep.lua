@@ -7,6 +7,7 @@ local crafts = require("scripts.crew.crafts")
 local put_away = require("scripts.core.put_away")
 local goals = require("scripts.production.goals")
 local feed = require("scripts.job.feed")
+local fuel_facts = require("scripts.knowledge.fuel")
 local sources = require("scripts.knowledge.sources")
 local ap_core = require("scripts.auto.autopilot_core")
 local stocked = require("scripts.job.jobs_own_stock").stocked
@@ -130,13 +131,20 @@ local function by_row(rec, w, item, want)
   -- (A chest keeps nothing for the arm into a machine the fuel is for.)
   local steps, feeds = {}, {}
   for _, b in ipairs(w.burners) do feeds[b.unit_number] = true end
-  local left, n, looking, _, _, no = supply.take_steps(rec, item, want, steps, {row = "fuel", by = w.by, part = true, feeds = feeds})
+  local function ask(name, into) return supply.take_steps(rec, name, want, into, {row = "fuel", by = w.by, part = true, feeds = feeds}) end
+  local left, n, looking, _, _, no = ask(item, steps)
   -- (A part, or a base still being read: not yet "nothing is short", so what was said of it stays said.)
   w.part = w.part or looking or left > 0
   if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
   if looking then return nil end
-  w.short = supply.said(rec, no) or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
-  w.reason = item .. ":" .. (no and no.code or "none")
+  w.named, w.reason = supply.said(rec, no), item .. ":" .. (no and no.code or "none")
+  -- (Another fuel than coal is only what the world has: coal that is there and can't be taken is what a player sees.)
+  if not w.named and item ~= "coal" and fuel_facts.coal_burns() then
+    no = select(6, ask("coal", {}))
+    w.named = supply.said(rec, no)
+    if w.named then w.reason = "coal:" .. no.code end
+  end
+  w.short = w.named or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
 end
 
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
@@ -266,7 +274,7 @@ local function maintenance(rec, w, refuel_only, own_only)
       for _, name in ipairs(from and M.reach.spoils_into(fuel_item) or {}) do
         if name == from then
           w.waits = true
-          w.short = {code = "fuel_spoiling", item = fuel_item, from = from, minutes = math.ceil(prototypes.item[from].get_spoil_ticks() / 3600)}
+          w.short = {code = "fuel_spoiling", item = fuel_item, from = from, named = w.named, minutes = math.ceil(prototypes.item[from].get_spoil_ticks() / 3600)}
         end
       end
       -- (Fuel is coming: when it is out of reach again, that is said again.)

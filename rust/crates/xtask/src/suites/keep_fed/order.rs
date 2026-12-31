@@ -65,7 +65,7 @@ const KEPT_SET: &str = "storage.m[1] = own('lab', 0.5, 4.5) theirs('lab', 20.5, 
     rcon.print(helpers.table_to_json{told = told() - storage.was, missing = tostring(k.missing)})";
 /// Two cold furnaces, no coal to dig and no wood to fell, and the only coal in a requester chest: first asked before the base is read.
 const ASKED_FUEL: &str = "for _, o in ipairs(s.find_entities_filtered{name = 'coal'}) do o.destroy() end \
-    for _, o in ipairs(s.find_entities_filtered{type = {'tree', 'simple-entity', 'fish'}}) do o.destroy() end \
+    for _, o in ipairs(s.find_entities_filtered{type = {'tree', 'simple-entity'}}) do o.destroy() end \
     for i, x in ipairs({0, 4}) do storage.m[i] = own('stone-furnace', x, 4) end theirs('requester-chest', -4.5, 1.5).insert{name = 'coal', count = 50} \
     mod('memory').add(rec, 'order', 'keep the burners fed', nil, nil, nil, {what = 'fuel', x = 0, y = 0, r = 30}) storage.was = told() \
     rec.own_view, storage.sources_seen, storage.base_supply = nil, nil, nil round() rcon.print(1)";
