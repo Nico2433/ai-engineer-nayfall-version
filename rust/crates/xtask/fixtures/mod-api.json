@@ -1218,6 +1218,7 @@
     "stays": "function",
     "stuck": "number",
     "take": "number",
+    "take_up": "number",
     "turn_back": "number",
     "turns": "function",
     "turret": "number",

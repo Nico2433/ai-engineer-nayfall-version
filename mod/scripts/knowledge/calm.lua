@@ -19,6 +19,7 @@ local M = {}
 M.stuck = 30 -- (walking, stuck) it gives the walk up sooner: within a biter's sight, they are on their way
 M.turret = 35 -- a turret is reloaded or upgraded, and the turrets that fight beside it: past a biter's sight, short of a big worm
 M.gear = 45 -- crafting, fetching, loading its own gun: 10 past a turret's, so there is time to finish; short of a behemoth worm
+M.take_up = 40 -- a dead nest's turrets are taken up: a wave this near is let fall to them first
 M.shelter = 40 -- (lightning) it goes for the rod's cover only with nothing this near
 M.replace = 40 -- a mined-out or worn machine is replaced
 M.turn_back = 40 -- a trip it started by itself turns back from units this near
