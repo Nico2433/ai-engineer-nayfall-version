@@ -111,9 +111,17 @@ function M.load(e, gun, ctx)
     return n * (prototypes.item[name].magazine_size or 1)
   end
   local ap = gunproto.attack(prototypes.item[gun])
-  local function tier(name, n) return D.tier(e.force, ap, name, rounds(name, n)) end
-  -- (The priority gun against the toughest is fired from afar: what flies past near counts there.)
-  local function afar(name, n) return rounds(name, n) >= D.ENOUGH and 1 or 0 end
+  local foes
+  local function tier(name, n)
+    if foes == nil then
+      foes = ctx.enemies
+      if type(foes) == "function" then foes = foes() end
+      foes = foes or false
+    end
+    return D.tier(e.force, ap, name, rounds(name, n), foes or nil)
+  end
+  -- (A gun fired from afar - the priority one against the toughest, one that out-reaches the gun for the bulk - takes what does most.)
+  local function afar(name, n) return D.enough_tier(rounds(name, n)) end
   local function of(area, score, rank)
     local c = {}
     for k, v in pairs(ctx) do c[k] = v end
@@ -133,6 +141,12 @@ function M.load(e, gun, ctx)
     return roles[key] ~= nil and roles[key].name == gun
   end
   local off = area_off or plain_off
+  local far = plain and of(false, nil, afar)
+  if far and far ~= plain then
+    for _, key in ipairs(M.ROLE_KEYS) do
+      if is(key) and roles[key].far then plain = far end
+    end
+  end
   if area and (not plain or is("area")) then return area, off end
   local top = plain and priority_of(e)
   if top then
