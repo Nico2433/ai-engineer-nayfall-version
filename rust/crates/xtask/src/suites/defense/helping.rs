@@ -1,0 +1,273 @@
+//! Helping who it follows: whose hits on a nest or a worm say that they are attacking (knowledge/struck). `CASE=struck`.
+use super::*;
+
+/// Engineer 0 follows engineer 1, a worm and a nest side by side and a nest far off; each look starts with nothing remembered.
+const SCENE: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface mod('jobs').cancel(r) r.job=nil \
+  local function enemy(n,x) local u=s.create_entity{name=n,position={x,30},force='enemy'} u.disabled_by_script=true return u end \
+  storage.worm,storage.nest,storage.far=enemy('small-worm-turret',30),enemy('biter-spawner',45),enemy('biter-spawner',100) \
+  mod('jobs').start(r,'follow',{engineer='1'}) rcon.print(r.job and r.job.kind or 'no job')";
+
+/// What `body` is told after `hit` was done: the names of the group, sorted, or "none".
+fn look(hit: &str, body: &str) -> String {
+    format!(
+        "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local worm,K=storage.worm,mod('struck') storage.struck=nil \
+         {hit} local g=K.by({body},600) local out={{}} for _,u in ipairs(g or {{}}) do out[#out+1]=u.name end table.sort(out) \
+         rcon.print(g and table.concat(out,',') or 'none')"
+    )
+}
+
+async fn struck(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-struck"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.game
+        .test_engineer(1, 1, Some("Second"), Some((0.0, 4.0)))
+        .await?;
+    feed.poll().await?;
+    let job = modl(server, SCENE).await?;
+    check_eq!(
+        "defense/struck",
+        job.trim(),
+        "follow",
+        "it follows the other"
+    );
+    let both = "biter-spawner,small-worm-turret";
+    let turret = "K.note(worm,{valid=true,type='ammo-turret',last_user={index=7}})";
+    let player = "{unit_number=f.unit_number,player={index=7},surface=f.surface,force=f.force}";
+    for (what, hit, body, want) in [
+        (
+            "the followed one hits the worm: it and the nest by it, not the far one",
+            "worm.damage(1,'player','physical',f,f)",
+            "f",
+            both,
+        ),
+        (
+            "its own hit is not the followed one's",
+            "worm.damage(1,'player','physical',e,e)",
+            "f",
+            "none",
+        ),
+        ("a turret of their player's", turret, player, both),
+        ("a turret of nobody's that is theirs", turret, "f", "none"),
+        (
+            "the vehicle they are in",
+            "local car=e.surface.create_entity{name='car',position={-8,4},force='player'} car.set_driver(f) worm.damage(1,'player','physical',car,car) car.destroy()",
+            "f",
+            both,
+        ),
+    ] {
+        let got = modl(server, &look(hit, body)).await?;
+        check_eq!("defense/struck", got.trim(), want, "{what}");
+    }
+    let got = modl(server, &look("worm.damage(1,'player','physical',f,f)", "f")).await?;
+    check_eq!("defense/struck", got.trim(), both, "hit again");
+    // A hit on what was hit already counts from now, in the reading made before it too.
+    wait_ticks(server, 30).await?;
+    let got = modl(server, "local f=storage.engineers[1].entity storage.worm.damage(1,'player','physical',f,f) rcon.print(mod('struck').by(f,10) and 'some' or 'none')").await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        "some",
+        "hit again within one reading"
+    );
+    wait_ticks(server, 601).await?;
+    let got = modl(server, "local o=storage.engineers[1] rcon.print(mod('struck').by(o.entity,600) and 'some' or 'none')").await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        "none",
+        "601 ticks without a hit of theirs"
+    );
+    // A worm they are still at stays in the group when an older hit beside it has run out.
+    let got = modl(server, "local f=storage.engineers[1].entity storage.struck=nil storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    check_eq!("defense/struck", got.trim(), "1", "the first of the two");
+    wait_ticks(server, 400).await?;
+    let second = "local f=storage.engineers[1].entity storage.nest.damage(1,'player','physical',f,f) local n={} for _,u in ipairs(mod('struck').by(f,600) or {}) do n[#n+1]=u.name end table.sort(n) rcon.print(table.concat(n,','))";
+    let got = modl(server, second).await?;
+    check_eq!("defense/struck", got.trim(), both, "both hit");
+    wait_ticks(server, 300).await?;
+    let got = modl(server, second).await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        both,
+        "the older hit ran out, the newer goes on"
+    );
+    wait_ticks(server, 601).await?;
+    // Who hit nothing for that long is let go of, his reading with him, where another's new hit is told.
+    let got = modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity storage.far.damage(1,'player','physical',e,e) \
+        local k='body:'..f.unit_number rcon.print((storage.struck.hits[k] or storage.struck.read[k]) and 'kept' or 'gone')").await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        "gone",
+        "stale hits of another"
+    );
+    let got = modl(server, "local r,o=storage.engineers[0],storage.engineers[1] mod('jobs').cancel(r) r.job=nil \
+        storage.worm.damage(1,'player','physical',o.entity,o.entity) rcon.print(storage.struck and 'kept' or 'nothing')").await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        "nothing",
+        "with nobody following anybody"
+    );
+    Ok(())
+}
+
+/// Engineer 0, a rocket launcher and a submachine gun, follows engineer 1 (no gun) up to a medium worm with a nest behind it. Both
+/// stand still on their own (disabled): only what the engineer does moves their health, and the followed one's hits are told by hand.
+const HELP: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface mod('jobs').cancel(r) r.job=nil r.defense={kit_on=false} \
+  e.teleport({-10,0}) f.teleport({6,0}) e.clear_items_inside() f.clear_items_inside() e.health=e.max_health \
+  e.insert{name='heavy-armor'} e.insert{name='rocket-launcher'} e.insert{name='submachine-gun'} e.insert{name='rocket',count=40} e.insert{name='firearm-magazine',count=50} \
+  local function enemy(n,x,y) local u=s.create_entity{name=n,position={x,y},force='enemy'} u.disabled_by_script=true return u end \
+  storage.worm,storage.nest=enemy('medium-worm-turret',36,0),enemy('biter-spawner',33,9) storage.near=99 \
+  mod('jobs').start(r,'follow',{engineer='1'}) rcon.print(1)";
+
+/// What stands: health of the worm and the nest (0 gone), rounds left, how near the engineer has come to the worm, and to the other.
+const STATE: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local U=mod('util') \
+  local function hp(x) return x.valid and x.health or 0 end if storage.worm.valid then storage.near=math.min(storage.near,U.distance(e.position,storage.worm.position)) end \
+  local mags=0 for _,i in ipairs{e.get_main_inventory(),e.get_inventory(defines.inventory.character_ammo)} do for k=1,#i do local s=i[k] if s.valid_for_read and s.name=='firearm-magazine' then mags=mags+(s.count-1)*10+s.ammo end end end \
+  local far={} for _,u in ipairs(s_biters()) do far[#far+1]=math.floor(U.distance(e.position,u.position)) end \
+  rcon.print(helpers.table_to_json{worm=hp(storage.worm),nest=hp(storage.nest),rockets=e.get_item_count('rocket'),bullets=mags,near=storage.near,off=U.distance(e.position,f.position),biters=#s_biters(),gun=e.selected_gun_index,at=e.shooting_state.position,shoot=e.shooting_state.state,far=far})";
+
+async fn state(server: &Server) -> R<Value> {
+    let lua = STATE.replace(
+        "s_biters()",
+        "e.surface.find_entities_filtered{type='unit',force='enemy'}",
+    );
+    modj(server, &lua).await
+}
+
+/// The followed one's hit on whatever of the two still stands, the worm first: their being at it.
+const THEY_HIT: &str = "local f=storage.engineers[1].entity local t=storage.worm.valid and storage.worm or storage.nest \
+  if t.valid then t.damage(1,'player','physical',f,f) end rcon.print(1)";
+
+async fn helping(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-helping"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.game
+        .test_engineer(1, 1, Some("Second"), Some((6.0, 0.0)))
+        .await?;
+    feed.poll().await?;
+    modl(server, HELP).await?;
+    // Nobody has hit anything: it follows, and fires at neither.
+    wait_ticks(server, 240).await?;
+    let quiet = state(server).await?;
+    check!(
+        "defense/helping",
+        quiet["worm"].as_f64() >= Some(500.0)
+            && quiet["nest"].as_f64() >= Some(350.0)
+            && quiet["rockets"] == json!(40),
+        "not a shot at a nest nobody hit: {quiet}"
+    );
+    // They hit: the worm, then the nest, with the rockets, from outside the worm's reach (30).
+    let mut at_worm = Value::Null;
+    let mut now = quiet;
+    for _ in 0..90 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 30).await?;
+        now = state(server).await?;
+        if now["worm"] == json!(0) && at_worm.is_null() {
+            at_worm = now.clone();
+        }
+        if now["nest"] == json!(0) {
+            break;
+        }
+    }
+    check!(
+        "defense/helping",
+        now["worm"] == json!(0)
+            && now["nest"] == json!(0)
+            && at_worm["nest"].as_f64() >= Some(340.0)
+            && now["near"].as_f64() > Some(30.0)
+            && now["rockets"].as_f64() < Some(40.0),
+        "worm first ({at_worm}), then nest, never in reach: {now}"
+    );
+    // A second worm and biters near: the biters get the other gun, the rockets wait.
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface storage.worm=s.create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true storage.near=99 \
+      for i=1,5 do local u=s.create_entity{name='medium-biter',position={e.position.x+6,e.position.y+i*2-6},force='enemy'} u.disabled_by_script=true end rcon.print(1)").await?;
+    let before = state(server).await?;
+    let mut with_biters = before.clone();
+    for _ in 0..30 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 15).await?;
+        let s = state(server).await?;
+        if s["biters"] == json!(0) {
+            break;
+        }
+        println!("biters: {s}");
+        with_biters = s;
+    }
+    check!(
+        "defense/helping",
+        with_biters["rockets"] == before["rockets"]
+            && with_biters["bullets"].as_f64() < before["bullets"].as_f64(),
+        "biters with the other gun: {before} then {with_biters}"
+    );
+    // They hit the nest and run back 40 tiles with biters at their heels, their hits still fresh: it comes away with them and shoots
+    // the biters with the other gun.
+    modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity local s=e.surface \
+      for _,u in pairs(s.find_entities_filtered{type={'unit','turret','unit-spawner'},force='enemy'}) do u.destroy() end \
+      local function enemy(n,x,y) local u=s.create_entity{name=n,position={x,y},force='enemy'} u.disabled_by_script=true return u end \
+      storage.worm,storage.nest=enemy('medium-worm-turret',36,0),enemy('biter-spawner',33,9) storage.near=99 \
+      storage.nest.damage(1,'player','physical',f,f) f.teleport({-34,0}) for i=1,5 do enemy('small-biter',-28,i*2-6) end rcon.print(1)").await?;
+    let before = state(server).await?;
+    wait_ticks(server, 540).await?;
+    let ran = state(server).await?;
+    check!(
+        "defense/helping",
+        ran["off"].as_f64() < Some(8.0)
+            && ran["biters"] == json!(0)
+            && ran["rockets"] == before["rockets"]
+            && ran["bullets"].as_f64() < before["bullets"].as_f64(),
+        "came away with them, biters with the other gun: {before} then {ran}"
+    );
+    modl(
+        server,
+        "storage.engineers[1].entity.teleport({6,0}) rcon.print(1)",
+    )
+    .await?;
+    wait_ticks(server, 600).await?;
+    // Few rockets left: they are its own, and it says so.
+    modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
+    modl(server, THEY_HIT).await?;
+    wait_ticks(server, 60).await?;
+    let said = modl(
+        server,
+        "rcon.print(tostring(storage.engineers[0].job.helping_said))",
+    )
+    .await?;
+    check_eq!("defense/helping", said.trim(), "true", "few rockets, told");
+    // They walk away: it stops helping and follows.
+    modl(server, "storage.worm.destroy() storage.worm=game.surfaces[1].create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true \
+      for _,u in pairs(game.surfaces[1].find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end storage.engineers[1].entity.teleport({-50,0}) rcon.print(1)").await?;
+    wait_ticks(server, 660).await?;
+    let left = state(server).await?;
+    wait_ticks(server, 180).await?;
+    let still = state(server).await?;
+    check!(
+        "defense/helping",
+        still["off"].as_f64() < Some(6.0)
+            && still["worm"].as_f64() >= Some(500.0)
+            && still["rockets"] == left["rockets"],
+        "it went after them and lets the nest be: {still}"
+    );
+    Ok(())
+}
+
+pub(super) async fn cases(session: &Session) -> R<()> {
+    if wanted("helping") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helping)
+            .await?;
+    }
+    if wanted("struck") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), struck)
+            .await?;
+    }
+    Ok(())
+}
