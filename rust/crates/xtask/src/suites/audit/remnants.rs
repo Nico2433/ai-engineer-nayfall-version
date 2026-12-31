@@ -256,7 +256,7 @@ async fn modded(server: &Server) -> R<()> {
     let said = format!("{} {}", asked.error, done["why"]);
     check!(
         "audit",
-        said.contains("gone after 5 minutes") && said.contains("biter-spawner"),
+        said.contains("gone after 5 minutes") && said.contains("some destroyed nests and worms"),
         "remnants: none: {said}"
     );
 
