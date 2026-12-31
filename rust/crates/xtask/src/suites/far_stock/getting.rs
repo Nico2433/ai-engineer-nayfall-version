@@ -90,6 +90,19 @@ fn scenes() -> Vec<Scene> {
             ],
         ),
         scene(
+            "what no arm takes on from its own machine is got by row `build`, with the force's production on",
+            concat!(
+                "f.recipes['iron-gear-wheel'].enabled=false ",
+                "local a=own(rec,put('assembling-machine-1',10.5,0.5)) a.set_recipe('iron-gear-wheel') a.get_output_inventory().insert{name='iron-gear-wheel',count=20}"
+            ),
+            asks!("{{'iron-gear-wheel',5}}"),
+            &[
+                "J.have(rec,'build')('iron-gear-wheel')>0 or 'not counted'",
+                HAS,
+                NOT_SHORT,
+            ],
+        ),
+        scene(
             "12 #20: the far chest left for a craft, the nearer circuits it counted on are taken",
             concat!(
                 "for _,n in ipairs({'transport-belt','assembling-machine-1','inserter'}) do f.recipes[n].enabled=false end own(rec,chest(-55,-51,'electronic-circuit',5)) ",
