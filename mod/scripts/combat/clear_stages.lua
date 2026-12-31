@@ -557,7 +557,7 @@ function stages.fight(rec, job)
     next_stage(job, "pick")
     return
   end
-  if game.tick - job.since > GROUP_TICKS then cease(rec) return finish(rec, job, "I couldn't finish the nest on foot with " .. plan.ammo) end
+  if clear_scan.stalled(job, #alive(job.group), GROUP_TICKS) then cease(rec) return finish(rec, job, "I couldn't finish the nest on foot with " .. plan.ammo) end
   -- (An area gun (explosive rockets) gives way to the one that blasts nothing when something comes close; and holds fire when its blast
   -- would reach something of ours: engineer.shoot_guard.)
   local gun, range = plan.gun, plan.range

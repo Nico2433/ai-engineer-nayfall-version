@@ -2,7 +2,6 @@
 # It may only shrink: `cargo xtask reasons --write` lowers the numbers; a new line is written by hand. `either` ends at 0.
 # A why that begins "stays:" is closed: it is counted by form, and says why it is no work to do.
 1 either net/bridge_app: a caught error's own shape (expected), not a reason; goes when errors carry reasons (2e)
-1 read production/goals_lifecycle: a sentence read to decide: why-codes 1b
 1 said auto/autopilot_core: stays: what a set-aside job says, only told
 2 said combat/clear_walk: held by another lane
 1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody

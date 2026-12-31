@@ -198,7 +198,7 @@ function P.outlets(rec, ore)
   for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     if entity.valid then
       local target = util.drill_target(entity)
-      if target and target.valid and containers.is_chest(target.type) and target.unit_number and by_type.own(rec, target.unit_number)
+      if target and target.valid and containers.is_chest(target.type) and target.unit_number and by_type.get(rec, target.unit_number) == target
           and ore_under(entity) == ore and not M.base.barred(rec, target) then
         out[#out + 1] = {drill = entity, chest = target}
       end

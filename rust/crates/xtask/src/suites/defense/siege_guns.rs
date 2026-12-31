@@ -406,7 +406,7 @@ pub(super) async fn siege_over(server: &Server) -> R<()> {
     // that was (a second or two in: the engineer dead; at once: untouched).
     modl(server, "storage.over=nil script.on_nth_tick(1,function() local r=storage.engineers[0] local e,j,o=r.entity,r.job,storage.over \
         if not o then if not (j and j.stage=='siege_fire') then return end \
-          j.since=-1000000 \
+          j.fell={since=j.since,n=0,tick=-1000000} \
           o={up=0,low=100,t=0,from=e.position,sent={}} storage.over=o \
           for _,t in pairs(e.surface.find_entities_filtered{name='gun-turret'}) do t.disabled_by_script=true o.up=o.up+1 end \
           for i=1,6 do local u=e.surface.create_entity{name='medium-biter',position={e.position.x-14,e.position.y+i-3},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} o.sent[i]=u end \
