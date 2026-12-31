@@ -102,7 +102,9 @@ local function to_spot(rec, job, spot)
 end
 function stages.siege_prepare(rec, job)
   local e, plan = rec.entity, job.plan
-  for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}, {plan.ammo, plan.mags}}) do
+  -- (With turrets already standing it isn't made a whole plan's again: what is in the pack goes ahead.)
+  local turrets = job.siege and job.siege.stands and math.min(e.get_item_count(plan.turret), plan.n) or plan.n
+  for _, want in ipairs({{plan.turret, turrets}, {plan.tammo, plan.n * plan.each}, {plan.ammo, plan.mags}}) do
     local short = want[2] - (want[1] == plan.tammo and util.turret_spare(e, want[1]) or e.get_item_count(want[1]))
     if short > 0 and (crafts.awaits(rec, job, want[1]) or H.craft(rec, want[1], short, true) > 0) then return end
   end
@@ -196,7 +198,7 @@ local function stand_up(rec, job, to)
   for _, t in ipairs(job.turrets) do if t.valid and not before[t.unit_number] then turrets[#turrets + 1] = t end end
   s.stands = s.stands or {}
   s.stands[#s.stands + 1] = {at = {x = to.stand.x, y = to.stand.y}, turrets = turrets}
-  if s.leaps and #s.stands > 1 then job.safe = job.stand end
+  if #s.stands > 1 then job.safe = job.stand end
   s.next, s.target, s.seen, s.out, s.filling = nil, nil, nil, nil, nil
   job.since, job.progress = game.tick, game.tick
   clear_walk.settle(rec, job) -- (the gun's magazines are counted into `ammo_used` from here: what a move before fired)
@@ -411,6 +413,21 @@ local function go_on(rec, job, left)
   next_stage(job, "siege_approach")
   return true
 end
+-- The position moves: its turrets stay standing and loaded behind it until the next ones are, and are fetched at the end.
+-- With none to take ahead they are taken back first.
+local function move_on(rec, job, left)
+  local s = job.siege
+  leap.lighten(rec, job, s.first)
+  turret_filter.off(job)
+  s.target, s.early, s.closing, s.straight, job.shut = nil, nil, nil, nil, nil
+  if rec.entity.get_item_count(job.plan.turret) == 0 then
+    next_stage(job, "recover")
+    job.after_recover = "siege_prepare"
+    return
+  end
+  leap.bring(rec, job, left)
+  next_stage(job, "siege_prepare")
+end
 function stages.siege_fire(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then siege_end(rec, job) return end
@@ -473,10 +490,7 @@ function stages.siege_fire(rec, job)
     if coming[1] then return meet(rec, job, coming) end
     if job.siege.leaps and go_on(rec, job, left) then return end
     siege_end(rec, job)
-    job.siege.early = nil
-    next_stage(job, "recover")
-    job.after_recover = "siege_prepare"
-    return
+    return move_on(rec, job, left)
   end
   if not target then
     -- (With biters on it, it goes on keeping them off: walking back for the reach at the same time, the two cancelled each other
@@ -523,12 +537,8 @@ function stages.siege_fire(rec, job)
       job.after_recover = "siege_over"
       return
     end
-    turret_filter.off(job)
     job.siege.moves = job.siege.moves + 1
-    job.siege.target = nil
-    next_stage(job, "recover")
-    job.after_recover = "siege_prepare"
-    return
+    return move_on(rec, job, left)
   end
   if job.siege.closing then job.siege.closing, job.siege.straight, job.current = nil, nil, nil end -- (the walk there is over)
   if job.siege.target ~= target.unit_number then

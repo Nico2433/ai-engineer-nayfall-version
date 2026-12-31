@@ -1484,6 +1484,7 @@
   },
   "clear_siege_leap": {
     "bring": "function",
+    "lighten": "function",
     "ready": "function"
   },
   "clear_siege_spot": {

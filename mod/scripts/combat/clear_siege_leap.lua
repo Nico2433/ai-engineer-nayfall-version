@@ -28,6 +28,14 @@ local function rear(stand, first)
   return up
 end
 
+-- With too few in the pack to put a stand up: the rear half of the last one goes along, the rest stays.
+function M.lighten(rec, job, first)
+  local last = job.siege.stands and job.siege.stands[#job.siege.stands]
+  if not last or rec.entity.get_item_count(job.plan.turret) >= math.min(job.plan.n, 3) then return end
+  local along = rear(last, first)
+  if along[1] then clear_walk.pick_up(rec, job, false, along) end
+end
+
 -- The next stand, to leap to now ({stand, at}); or nil and "wait" (something is near, or the turrets are filling), "back" (the
 -- oldest stand's turrets are wanted first) or nothing: no leap from here.
 function M.ready(rec, job, left, near)
@@ -43,10 +51,7 @@ function M.ready(rec, job, left, near)
   local to = siege_spot.leap_spot(e, left, job.stand, plan.proto, plan.range, cover, plan.n)
   if not to then return nil end
   if e.get_item_count(plan.turret) < plan.n and #s.stands > 1 then return nil, "back" end
-  if e.get_item_count(plan.turret) < math.min(plan.n, 3) then
-    local along = rear(last, to.first)
-    if along[1] then clear_walk.pick_up(rec, job, false, along) end
-  end
+  M.lighten(rec, job, to.first)
   if e.get_item_count(plan.turret) == 0 or util.turret_spare(e, plan.tammo) == 0 then return nil end
   return to
 end

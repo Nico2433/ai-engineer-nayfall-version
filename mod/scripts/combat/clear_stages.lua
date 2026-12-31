@@ -419,6 +419,11 @@ function stages.recover(rec, job)
   -- leave them there.)
   -- (A siege of several stands: each is walked to, the nearest first, for what it holds.)
   local stands, at = not job.over and job.siege and job.siege.stands, nil
+  for i = #(stands or {}), 1, -1 do -- (one with nothing left of it isn't walked to)
+    local any = false
+    for _, t in ipairs(stands[i].turrets) do any = any or t.valid end
+    if not any and i < #stands then table.remove(stands, i) end
+  end
   if stands and #stands > 1 then
     for i, stand in ipairs(stands) do
       if not at or util.distance(rec.entity.position, stand.at) < util.distance(rec.entity.position, stands[at].at) then at = i end
