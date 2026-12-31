@@ -17,6 +17,7 @@ local defense = require("scripts.combat.defense")
 local H = defense.h
 local clear_estimate = require("scripts.combat.clear_estimate")
 local clear_scan = require("scripts.combat.clear_scan")
+local supply = require("scripts.job.supply")
 local fight_turret = require("scripts.combat.fight_turret")
 local clear_walk = require("scripts.combat.clear_walk")
 local volley = require("scripts.combat.defense_volley")
@@ -127,6 +128,18 @@ function stages.pick(rec, job)
     job.stage = "hunt"
     job.since, job.current, job.hunt_from = game.tick, nil, job.site or rec.entity.position
     return
+  end
+  -- (What the base's chests hold is part of the choice, so it is read first where that can be waited for, by supply's one clock. With
+  -- enemies on it or a turret up it goes on, and says so once.)
+  if not supply.ready(rec) then
+    if job.placed == 0 and not defense.kit.chased(rec) and not supply.look_over(rec) then
+      job.look_at = game.tick + LOOK_EVERY
+      return
+    end
+    if not job.unread_told then
+      job.unread_told = true
+      util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = words.say({code = "clear_unread"})})
+    end
   end
   -- (Between two rounds too: a fight is not given up for a few magazines the plates are there for.)
   local plan, why, making, no, looking, lacks = judge(rec, job, group)

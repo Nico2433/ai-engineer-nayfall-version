@@ -463,7 +463,11 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
   -- (Then what no gear chest has, wherever supply goes for it.)
   if hand then
     local steps = {}
-    for _, name in ipairs(order) do supply.take_steps(rec, name, want[name], steps, faraway[name] and far.opts or hand.opts) end
+    local unread = false
+    for _, name in ipairs(order) do
+      local _, _, looking = supply.take_steps(rec, name, want[name], steps, faraway[name] and far.opts or hand.opts)
+      unread = unread or looking
+    end
     for _, waits in ipairs({false, true}) do -- (what it stands and waits for: last)
       for _, s in ipairs(steps) do
         if (s.wait == true) == waits then
@@ -473,7 +477,7 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
         end
       end
     end
-    out.looking = hand.looking
+    out.looking = hand.looking or unread or nil
   end
   out.sized = #sized > 0 and sized or nil
   out.vehicle = vehicle_info
