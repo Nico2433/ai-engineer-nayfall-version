@@ -87,11 +87,19 @@ function M.slots(e)
 end
 -- Which gun is in hand: the long-range one while the nearest enemy is beyond the short one's reach, the short one when they are
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
-function M.select(rec)
+-- `without`: a slot kept for something else (helping's priority gun), which isn't chosen among.
+function M.select(rec, without)
   local e = rec.entity
   worn.unload_bombs(rec)
-  local list = M.slots(e)
-  if #list < 2 then return end
+  local list = {}
+  for _, s in ipairs(M.slots(e)) do
+    if s.slot ~= without then list[#list + 1] = s end
+  end
+  if #list < 2 then
+    local only = without and list[1]
+    if only and only.ammo and e.selected_gun_index ~= only.slot then F.aim(rec, {slot = only.slot, defence = true}) end
+    return
+  end
   local loaded = {}
   for _, s in ipairs(list) do if s.ammo then loaded[#loaded + 1] = s end end
   if #loaded == 0 then return end
@@ -120,7 +128,7 @@ function M.select(rec)
       pick_slot = area
     else
       -- The priority target and the gun for it (M.engage); the old short/long rule when there is none.
-      local eng = M.engage(rec)
+      local eng = M.engage(rec, without)
       if eng then
         for _, s in ipairs(loaded) do if s.slot == eng.slot then pick_slot = s end end
       end
@@ -157,14 +165,14 @@ local KEEP, KEEP_TICKS = threat.KEEP, threat.KEEP_TICKS
 local HEAVY_SHOT, KILL_SECONDS = 3, 3
 -- {slot, target} for the moment, or nil when no loaded gun is for anything in view. The gun may not reach its target yet: it is taken
 -- in hand and waits.
-function M.engage(rec)
+function M.engage(rec, without)
   local e = rec.entity
   local list = M.slots(e)
   local guns = {}
   local widest = 0
   local held_back = F.reserved(rec)
   for _, s in ipairs(list) do
-    if s.ammo and not s.area and s.ammo ~= held_back then
+    if s.ammo and not s.area and s.ammo ~= held_back and s.slot ~= without then
       local ap = gunproto.attack(prototypes.item[s.gun])
       s.stats = threat.shot_stats(e.force, ap, s.ammo)
       s.info = threat.ammo(s.ammo)
@@ -265,8 +273,8 @@ local function engaged(rec, row, index, range)
   return geometry.nearest(row.who(rec, e.position, range), e.position)
 end
 -- The best gun in hand first (M.select), then what that gun fires at; no target with nothing to fire at, or with no shot it may take.
-local function best(rec, row)
-  M.select(rec)
+local function best(rec, row, ask)
+  M.select(rec, ask and ask.without)
   local e = rec.entity
   local index = e.selected_gun_index
   local gun = index and e.get_inventory(defines.inventory.character_guns)[index]
@@ -404,8 +412,62 @@ local function spare(rec, _, ask)
   end
   return {}
 end
+local DEFENCE = {who = roaming, order = engaged, gun = best} -- on foot, by itself
+local CLOSE = 12 -- tiles: who is this near it, or who it follows, is dealt with before what they attack
+local FEW = 10   -- rounds left in the gun kept for them: under this they are for its own life
+-- What gun `s` is worth against `foe` from here.
+local function worth(e, s, foe)
+  local value = arms.gun_value(e.force, s.gun, {{resist = threat.resistances(foe.prototype), health = math.max(foe.health, 1), weight = 1,
+    at = util.distance(e.position, foe.position)}}, s.ammo)
+  return value > arms.NOTHING * 1.01 and value or 0
+end
+-- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are). The loaded gun worth the most
+-- against the worm of the group (the nest, with none) is kept for the group: who comes near is shot with another. Else the group's
+-- target (line, worm, nearest), with the best of those that reach it from here; none reaches: its own defence, without the kept one.
+local function kept(rec, row, ask)
+  local e, held_back = rec.entity, F.reserved(rec)
+  local guns, widest = {}, 0
+  for _, s in ipairs(M.slots(e)) do
+    if s.ammo and not s.area and s.ammo ~= held_back then guns[#guns + 1], widest = s, math.max(widest, s.range) end
+  end
+  local foes = row.who(rec, ask.from, widest, ask)
+  local first
+  for _, t in ipairs(foes) do
+    if not first or (t.type == "turret") and first.type ~= "turret"
+        or (t.type == first.type and util.distance(e.position, t.position) < util.distance(e.position, first.position)) then first = t end
+  end
+  local own, most = nil, 0
+  for _, s in ipairs(guns) do
+    local v = first and worth(e, s, first) or 0
+    if v > most or v == most and own and s.range > own.range then own, most = s, v end
+  end
+  if not own then return best(rec, DEFENCE) end
+  if own.count * (prototypes.item[own.ammo].magazine_size or 1) < FEW then
+    if not rec.job.helping_said then
+      rec.job.helping_said = true
+      util.emit(rec.id, "goal_note", {goal = rec.job.describe, item = own.ammo,
+        result = "I have few rounds left for the nests and worms: I keep them to defend myself"})
+    end
+    return best(rec, DEFENCE)
+  end
+  local other = #guns > 1 and {without = own.slot} or nil
+  if moving(rec, e.position, CLOSE)[1] or moving(rec, ask.with, CLOSE)[1] then return best(rec, DEFENCE, other) end
+  local target = row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
+  local pick, value = nil, 0
+  if target then
+    local d = util.distance(e.position, target.position)
+    for _, s in ipairs(guns) do
+      local v = d <= s.range - 1 and M.clear_to_fire(rec, s.ammo, target.position) and worth(e, s, target) or 0
+      if v > value then pick, value = s, v end
+    end
+  end
+  if not pick then return best(rec, DEFENCE, other) end
+  if e.selected_gun_index ~= pick.slot then F.aim(rec, {slot = pick.slot, defence = true}) end
+  return {target = target, slot = pick.slot, range = pick.range, held = rec.engage}
+end
 local ROWS = {
-  defence = {who = roaming, order = engaged, gun = best}, -- on foot, by itself
+  defence = DEFENCE,
+  helping = {who = group, order = line_worm_nearest, gun = kept}, -- beside who it follows, as they attack
   escape = {who = escaping, order = engaged, gun = best}, -- the same, in an escape
   seat = {who = roaming, order = priority, gun = seated}, -- by itself, from a vehicle
   cut_in = {who = moving, order = nearest, gun = other}, -- into a job's shot

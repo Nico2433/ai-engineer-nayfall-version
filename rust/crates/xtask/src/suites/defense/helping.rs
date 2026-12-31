@@ -98,3 +98,113 @@ pub(super) async fn struck(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Engineer 0, a rocket launcher and a submachine gun, follows engineer 1 (no gun) up to a medium worm with a nest behind it. Both
+/// stand still on their own (disabled): only what the engineer does moves their health, and the followed one's hits are told by hand.
+const HELP: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface mod('jobs').cancel(r) r.job=nil r.defense={kit_on=false} \
+  e.teleport({-10,0}) f.teleport({6,0}) e.clear_items_inside() f.clear_items_inside() e.health=e.max_health \
+  e.insert{name='heavy-armor'} e.insert{name='rocket-launcher'} e.insert{name='submachine-gun'} e.insert{name='rocket',count=40} e.insert{name='firearm-magazine',count=50} \
+  local function enemy(n,x,y) local u=s.create_entity{name=n,position={x,y},force='enemy'} u.disabled_by_script=true return u end \
+  storage.worm,storage.nest=enemy('medium-worm-turret',36,0),enemy('biter-spawner',36,9) storage.near=99 \
+  mod('jobs').start(r,'follow',{engineer='1'}) rcon.print(1)";
+
+/// What stands: health of the worm and the nest (0 gone), rounds left, how near the engineer has come to the worm, and to the other.
+const STATE: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local U=mod('util') \
+  local function hp(x) return x.valid and x.health or 0 end if storage.worm.valid then storage.near=math.min(storage.near,U.distance(e.position,storage.worm.position)) end \
+  local mags=0 for _,i in ipairs{e.get_main_inventory(),e.get_inventory(defines.inventory.character_ammo)} do for k=1,#i do local s=i[k] if s.valid_for_read and s.name=='firearm-magazine' then mags=mags+(s.count-1)*10+s.ammo end end end \
+  rcon.print(helpers.table_to_json{worm=hp(storage.worm),nest=hp(storage.nest),rockets=e.get_item_count('rocket'),bullets=mags,near=storage.near,off=U.distance(e.position,f.position),biters=#s_biters()})";
+
+async fn state(server: &Server) -> R<Value> {
+    let lua = STATE.replace(
+        "#s_biters()",
+        "e.surface.find_entities_filtered{type='unit',force='enemy'}",
+    );
+    modj(server, &lua).await
+}
+
+/// The followed one's hit on whatever of the two still stands, the worm first: their being at it.
+const THEY_HIT: &str = "local f=storage.engineers[1].entity local t=storage.worm.valid and storage.worm or storage.nest \
+  if t.valid then t.damage(1,'player','physical',f,f) end rcon.print(1)";
+
+pub(super) async fn helping(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-helping"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(120, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.game
+        .test_engineer(1, 1, Some("Second"), Some((6.0, 0.0)))
+        .await?;
+    feed.poll().await?;
+    modl(server, HELP).await?;
+    // Nobody has hit anything: it follows, and fires at neither.
+    wait_ticks(server, 240).await?;
+    let quiet = state(server).await?;
+    check!(
+        "defense/helping",
+        quiet["worm"].as_f64() >= Some(500.0)
+            && quiet["nest"].as_f64() >= Some(350.0)
+            && quiet["rockets"] == json!(40),
+        "not a shot at a nest nobody hit: {quiet}"
+    );
+    // They hit: the worm, then the nest, with the rockets, from outside the worm's reach (30).
+    let mut at_worm = Value::Null;
+    let mut now = quiet;
+    for _ in 0..40 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 30).await?;
+        now = state(server).await?;
+        if now["worm"] == json!(0) && at_worm.is_null() {
+            at_worm = now.clone();
+        }
+        if now["nest"] == json!(0) {
+            break;
+        }
+    }
+    check!(
+        "defense/helping",
+        now["worm"] == json!(0)
+            && now["nest"] == json!(0)
+            && at_worm["nest"].as_f64() >= Some(340.0)
+            && now["near"].as_f64() > Some(30.0)
+            && now["rockets"].as_f64() < Some(40.0),
+        "worm first ({at_worm}), then nest, never in reach: {now}"
+    );
+    // A second worm and biters near: the biters get the other gun, the rockets wait.
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface storage.worm=s.create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true storage.near=99 \
+      for i=1,5 do local u=s.create_entity{name='medium-biter',position={e.position.x+6,e.position.y+i*2-6},force='enemy'} u.disabled_by_script=true end rcon.print(1)").await?;
+    let before = state(server).await?;
+    let mut with_biters = before.clone();
+    for _ in 0..30 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 15).await?;
+        let s = state(server).await?;
+        if s["biters"] == json!(0) {
+            break;
+        }
+        with_biters = s;
+    }
+    check!(
+        "defense/helping",
+        with_biters["rockets"] == before["rockets"]
+            && with_biters["bullets"].as_f64() < before["bullets"].as_f64(),
+        "biters with the other gun: {before} then {with_biters}"
+    );
+    // They walk away: it stops helping and follows.
+    modl(server, "storage.worm.destroy() storage.worm=game.surfaces[1].create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true \
+      for _,u in pairs(game.surfaces[1].find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end storage.engineers[1].entity.teleport({-50,0}) rcon.print(1)").await?;
+    wait_ticks(server, 660).await?;
+    let left = state(server).await?;
+    wait_ticks(server, 180).await?;
+    let still = state(server).await?;
+    check!(
+        "defense/helping",
+        still["off"].as_f64() < Some(6.0)
+            && still["worm"].as_f64() >= Some(500.0)
+            && still["rockets"] == left["rockets"],
+        "it went after them and lets the nest be: {still}"
+    );
+    Ok(())
+}

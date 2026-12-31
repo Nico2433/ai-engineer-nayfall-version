@@ -96,7 +96,7 @@ use combatfix::*;
 use fights::*;
 use fortify::*;
 use ground::*;
-use helping::struck;
+use helping::{helping, struck};
 use hunt::hunt;
 use kit::*;
 use kitammo::{
@@ -570,6 +570,11 @@ pub async fn run() -> R<()> {
         armlevels::cases(session).await?;
         calm::cases(session).await?;
         trip_ways::cases(session).await?;
+        if wanted("helping") {
+            session
+                .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helping)
+                .await?;
+        }
         if wanted("struck") {
             session
                 .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), struck)
@@ -666,6 +671,7 @@ pub(super) const CASES: &[&str] = &[
     "posts",
     "bystanders",
     "struck",
+    "helping",
     "flee",
     "fleeways", "runheld", "fleeworm", "wayedge", "waybehind", "waycrowd", "waylost", "wayorder", "wayblock", "waytake", "wayinsert", "waycut", "waylake", "wayagain", "wayarmor", "waybuilt", "waystep", "waybeside", "wayone", "wayleg", "waygoal", "fleewater", "fleehome",
 ];

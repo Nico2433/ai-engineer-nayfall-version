@@ -10,6 +10,8 @@ local jobs_policy = require("scripts.job.jobs_policy")
 local person, person_arg, engineer_key = jobs_policy.person, jobs_policy.person_arg, jobs_policy.engineer_key
 
 local locate = require("scripts.core.where")
+local struck = require("scripts.knowledge.struck")
+local calm = require("scripts.knowledge.calm")
 
 local P = {}
 
@@ -97,6 +99,24 @@ local function await(rec, job, label, why, doing)
   end
 end
 
+local EDGE_TICKS = 30 -- the edge of the worms' reach is looked for this often
+-- While who it follows attacks nests or worms (knowledge/struck) it goes no nearer than where none reaches: behind them when
+-- that spot is out of reach, else as far as that on the way there. Whether it is held back there now.
+local function held_back(rec, job, at)
+  if not struck.by(job.with, 600) then job.edge = nil return false end
+  local e, edge = rec.entity, job.edge
+  if not edge or game.tick - edge.tick >= EDGE_TICKS or util.distance(edge.at, at) > FOLLOW_MOVED then
+    local spot = behind(e.surface, e.name, at, e.position)
+    edge = {tick = game.tick, at = {x = at.x, y = at.y}}
+    if not calm.may(e, spot, "reload").go then edge.spot = calm.short_of(e, spot) or {x = e.position.x, y = e.position.y} end
+    job.edge = edge
+  end
+  if not edge.spot then return false end
+  if util.distance(e.position, edge.spot) > FOLLOW_SLACK then approach(rec, job, edge.spot, FOLLOW_SLACK)
+  elseif job.walk then engineer.halt(rec) job.walk = nil end
+  return true
+end
+
 local kind_follow = {
   endless = true, -- (never ends by itself: nothing may wait for it to, jobs_making's wait_for_drills)
   start = function(rec, args)
@@ -115,11 +135,14 @@ local kind_follow = {
     if id and loops(rec, job.player) then util.fail(job.label .. " now follows you: two engineers following each other would only circle") end
     local character, label, why = whom(rec, job.player)
     if not character then
+      job.with = nil
       await(rec, job, label, why, "following")
       return nil
     end
     job.away, job.told = nil, nil
+    job.with = character -- (who its own defence may help: crew/engineer_reflex)
     local at = character.position
+    if held_back(rec, job, at) then return nil end
     local goal = job.walk and job.walk.target
     if not goal then
       if util.distance(rec.entity.position, at) <= FOLLOW_GAP + FOLLOW_SLACK then return nil end
