@@ -69,7 +69,7 @@ guard.on_init(function()
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
-  storage.put_away_marked = true
+  storage.put_away_marked, storage.put_away_unmarked = true, true
   index.list_ground()
 end)
 guard.on_configuration_changed(function(data)
@@ -107,5 +107,9 @@ guard.on_configuration_changed(function(data)
   if not storage.put_away_marked then
     for _, id in ipairs(util.engineer_order()) do stash.mark_old(storage.engineers[id]) end
     storage.put_away_marked = true
+  end
+  if not storage.put_away_unmarked then
+    for _, id in ipairs(util.engineer_order()) do stash.unmark_roles(storage.engineers[id]) end
+    storage.put_away_unmarked = true
   end
 end)
