@@ -184,6 +184,17 @@ const PARTS_ARMS: &str = r#"local sh, goals = {}, mod('goals') mod('cells_geomet
     end
   end"#;
 
+/// A lane another goal planned is seen as far as an underground pipe reaches, a mod's long one too.
+const LONG_UNDERGROUND: &str = r#"local sh = {cats_share = function() return true end, ug_proto = function() return {reach = 30, cats = {'default'}} end,
+    box_ids = function() return {} end, connections = function() return {} end, fluid_neighbourhood = function() return {}, {} end,
+    key = function(x, y) return math.floor(x) .. ',' .. math.floor(y) end}
+  mod('fluid_line_routes').init({}, sh)
+  local lane = {axis = 'x', line = 0, lo = 50, hi = 60, cats = {'default'}}
+  local ctx = {surface = s, lanes = function(a) return (lane.lo <= a.x1 and lane.hi >= a.x0) and {lane} or {} end}
+  local L = {pipes = {}, grounds = {{a = {x = 0.5, y = 0.5}, b = {x = 25.5, y = 0.5}, axis = 'x', line = 0, lo = 0, hi = 25, cats = {'default'}}},
+    machine = {position = {x = 0, y = 0}}, area = {left_top = {x = 0, y = 0}, right_bottom = {x = 26, y = 1}}}
+  assert(sh.publish_clash({o = {ground = 'pipe-to-ground', machine = 'chemical-plant'}}, ctx, L), "another goal's lane 25 tiles on, in reach of the pair, is not seen")"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("block_sizes") {
         if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
@@ -210,7 +221,10 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("late_block") {
         super::case(server, "late_block", &[RUN, LATE_BLOCK].concat()).await?;
     }
-    for (name, code) in [("parts_arms", PARTS_ARMS)] {
+    for (name, code) in [
+        ("parts_arms", PARTS_ARMS),
+        ("long_underground", LONG_UNDERGROUND),
+    ] {
         if wanted(name) {
             super::case(server, name, &[FAKES, code, FAKES_END].concat()).await?;
         }

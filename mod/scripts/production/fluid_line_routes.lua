@@ -647,7 +647,8 @@ function P.init(M, shared)
     for _, k in ipairs(targets) do if occupied[k] then return true end end
     if #(L.grounds or {}) > 0 then
       local u = ug_proto(o.ground)
-      local lanes = ctx.lanes and ctx.lanes({x0 = near_claims.x0 - 14, y0 = near_claims.y0 - 14, x1 = near_claims.x1 + 14, y1 = near_claims.y1 + 14}) or {}
+      local far = math.max(14, u.reach) -- (a mod's underground pipe may reach further than 14 past the claims read)
+      local lanes = ctx.lanes and ctx.lanes({x0 = near_claims.x0 - far, y0 = near_claims.y0 - far, x1 = near_claims.x1 + far, y1 = near_claims.y1 + far}) or {}
       for _, g in ipairs(L.grounds) do
         for _, lane in ipairs(lanes) do
           if lane.axis == g.axis and lane.line == g.line and cats_share(lane.cats, g.cats) and lane.hi + u.reach >= g.lo and lane.lo - u.reach <= g.hi then return true end
