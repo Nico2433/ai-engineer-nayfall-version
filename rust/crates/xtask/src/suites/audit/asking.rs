@@ -247,6 +247,43 @@ const SAME_PLACE: &str = r#"local goal = G.add_custom(rec, {kind = 'automate', i
   assert(goal.status == 'CANCELLED', 'another place kept the old block: ' .. goal.status)
   fresh(58)"#;
 
+/// A supply line the player paused, or whose parts they took, is waited for: not built beside, not dropped with a goal they only paused.
+const LINE_PAUSED: &str = r#"for x = 25, 44 do for y = -5, 14 do s.create_entity{name = 'iron-ore', position = {x + 0.5, y + 0.5}, amount = 100000} end end
+  for x = -45, -31 do for y = 10, 24 do s.create_entity{name = 'coal', position = {x + 0.5, y + 0.5}, amount = 100000} end end
+  storage.sources_seen = nil
+  local supply, was = mod('supply_goals'), G.supply_short
+  G.supply_short = function() return {{item = 'iron-plate', have = 0, need = 60, ore = {name = 'iron-ore'}}} end
+  local ok, err = pcall(function()
+    local parent = build(30)
+    local function step() for i = 1, 3 do rec.supply_tried, parent.supply_at = nil, nil supply.step(rec, parent, function() end) plan_out(rec) end end
+    local function lines()
+      local all = {}
+      for _, g in ipairs(G.list(rec.id)) do if g.item == 'iron-plate' and g.status ~= 'CANCELLED' then all[#all + 1] = g end end
+      return all
+    end
+    step()
+    local own = lines()[1]
+    assert(#lines() == 1 and G.is_supply(own) and own.line and own.status == 'ACTIVE', 'no supply line: ' .. #lines() .. ' ' .. tostring(parent.short))
+    local function waits(what)
+      step()
+      assert(#lines() == 1, what .. ': a second line beside the paused one')
+      assert(parent.short:find(own.id .. ', which makes it, is paused', 1, true), what .. ': ' .. parent.short)
+    end
+    own.block = {placed = true}
+    G.pause(rec.id, own, nil, 'player')
+    waits('built, paused')
+    own.block = nil G.take_up(rec.id, own)
+    G.pause(rec.id, own, 'PAUSED_BY_OWNER')
+    waits('a part taken')
+    G.take_up(rec.id, own)
+    G.pause(rec.id, parent, 'PAUSED_BY_OWNER')
+    supply.release(rec)
+    assert(own.status ~= 'CANCELLED', 'its unbuilt line was dropped though the goal is only paused')
+  end)
+  G.supply_short = was
+  assert(ok, err)
+  fresh(58)"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     for (name, body) in [
         ("kept_again", KEPT_AGAIN),
@@ -255,6 +292,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("site_wakes", SITE_WAKES),
         ("own_again", OWN_AGAIN),
         ("same_place", SAME_PLACE),
+        ("line_paused", LINE_PAUSED),
     ] {
         case(server, name, &[RUN, SET, body].concat()).await?;
     }
