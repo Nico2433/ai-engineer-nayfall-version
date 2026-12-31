@@ -52,13 +52,17 @@ function W.look(b, rec)
   return made, used, dry
 end
 
--- Whether the block's product has nowhere to go.
-local function chest_full(b, e)
+-- Whether the block's product has nowhere to go: each of its output chests is full (a fast block has several).
+function W.chest_full(b, e)
+  local any = false
   for _, t in ipairs(b.todo) do
     local chest = t.name == b.names.chest and parts.on_spot(e.surface, e.force, t.name, t.position, t.dir)
-    if chest then return not chest.get_inventory(defines.inventory.chest).can_insert{name = b.goal, count = 1} end
+    if chest then
+      if chest.get_inventory(defines.inventory.chest).can_insert{name = b.goal, count = 1} then return false end
+      any = true
+    end
   end
-  return false
+  return any
 end
 
 -- The watch over a done block from now on, against `per_s` of its product. One that stands in for hand-fed machines gives the item
@@ -86,7 +90,7 @@ function W.watch(b, goal_of, released, measured)
   w.tick, w.made = game.tick, made
   if not last then return end
   local per_s = (made - before) * 60 / (game.tick - last)
-  local full = chest_full(b, rec.entity)
+  local full = W.chest_full(b, rec.entity)
   local short = sorted.keys(dry)
   -- (Between the two thresholds neither `low` nor `ok` runs.)
   w.low = not full and per_s < DRY * w.measured and (w.low or last) or nil

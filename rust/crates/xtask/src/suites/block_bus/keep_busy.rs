@@ -141,8 +141,14 @@ pub(super) async fn keep_busy(server: &Server) -> R<()> {
         "still fed while the block goes up"
     );
     modj(server, ITEMS).await?;
+    // Its chest is full all the while it is measured (nobody takes from it): full, not slow.
+    const FULL: &str = "local b = mod('block_build').get(storage.block) for _, t in ipairs(b.todo or {}) do if t.name == 'wooden-chest' and game.surfaces[1].find_entity(t.name, t.position) then \
+        local inv = game.surfaces[1].find_entity(t.name, t.position).get_inventory(defines.inventory.chest) storage.chest = inv.entity_owner inv.set_bar(2) \
+        inv.insert{name = 'automation-science-pack', count = 200} end end \
+        if b.phase == 'measure' then local made = mod('block_watch').look(b, storage.engineers[b.engineer]) if made ~= storage.made then b.sample = nil end storage.made = made end rcon.print('{}')";
     server
         .until("the block to be measured", 600.0, async || {
+            modj(server, FULL).await?;
             let v = modj(server, LEDGER).await?;
             let got = of(&v, &hung)["status"].clone();
             check!(
@@ -173,6 +179,13 @@ pub(super) async fn keep_busy(server: &Server) -> R<()> {
         of(&v, &hand(1))["status"] == json!("ACTIVE"),
         "the others go on: {v}"
     );
+    let watched = modl(server, "local b = mod('block_build').get(storage.block) rcon.print(tostring(b.short) .. ' | ' .. (b.watch.measured >= b.block.rate and 'at its rate' or b.watch.measured))").await?;
+    check!(
+        T,
+        watched.trim() == "nil | at its rate",
+        "measured with its chest full: {watched}"
+    );
+    modj(server, "local b = mod('block_build').get(storage.block) for _, t in ipairs(b.todo) do if t.name == 'wooden-chest' then local inv = game.surfaces[1].find_entity(t.name, t.position).get_inventory(defines.inventory.chest) inv.clear() inv.set_bar(11) end end rcon.print('{}')").await?;
     // A full chest isn't a block run dry.
     modj(server, "local b = mod('block_build').get(storage.block) for _, t in ipairs(b.todo) do if t.name == 'wooden-chest' then storage.chest = game.surfaces[1].find_entity(t.name, t.position) end end \
         local inv = storage.chest.get_inventory(defines.inventory.chest) inv.set_bar(2) inv.insert{name = 'automation-science-pack', count = 200} rcon.print('{}')").await?;

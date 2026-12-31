@@ -392,7 +392,8 @@ local function roamer_alarm(rec, job)
   end
   job.holding = nil
   if #near == 0 then return nil end
-  local covered = (job.stage == "artillery" or job.stage == "guard" or job.stage == "hunt") and e.health > e.max_health * HURT
+  local covered = (job.stage == "artillery" or job.stage == "guard" or job.stage == "hunt" or job.stage == "siege_fire" and job.siege.early)
+    and e.health > e.max_health * HURT
     and defense.loaded_turrets_near(e, e.position) >= defense.turrets_to_hold(#near)
   if covered and job.stage ~= "hunt" then return nil end
   -- (With no nest of its own, a hunt or a sally, it is judged as it set out: crowd by crowd.)
@@ -426,7 +427,8 @@ local function run(rec, job)
   if not job.over then done, result = stalled(rec, job) end -- (ending: stages.over has its own patience)
   if done then return result end
   -- (With spidertrons sent ahead the engineer is not on its way there.)
-  if game.tick % 20 == 0 and not job.fleet and not job.over then
+  -- (On the way to a siege's stand with turrets to put up, somebody coming is the siege's to answer: they go up there.)
+  if game.tick % 20 == 0 and not job.fleet and not job.over and not M.siege_answers(rec, job) then
     local why = roamer_alarm(rec, job)
     if why then return clear_walk.fall_back(rec, job, why) end
   end

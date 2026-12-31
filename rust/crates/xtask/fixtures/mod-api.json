@@ -978,6 +978,7 @@
   "block_watch": {
     "EVERY": "number",
     "GOOD": "number",
+    "chest_full": "function",
     "look": "function",
     "start": "function",
     "watch": "function"
@@ -1369,6 +1370,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1411,6 +1413,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1459,6 +1462,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1469,6 +1473,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1638,6 +1643,7 @@
     "settled_again": "function",
     "settled_left": "function",
     "siege_cant_hurt": "function",
+    "siege_early": "function",
     "siege_left": "function",
     "siege_no_ground": "function",
     "siege_no_gun": "function",
@@ -2780,6 +2786,7 @@
     "paused_by_owner": "function",
     "planning_failed": "function",
     "poles_unwired": "function",
+    "recipe_changed": "function",
     "recycler_route_gone": "function",
     "resume_to_retry": "function",
     "side_means_nothing": "function",
@@ -2924,6 +2931,7 @@
     "on_unblocked": "function",
     "once": "function",
     "one_ask": "function",
+    "other_recipe": "function",
     "outlet_event": "function",
     "output_chests": "function",
     "output_spots": "function",
@@ -2953,6 +2961,7 @@
     "planned_now": "function",
     "power_sources": "function",
     "prune": "function",
+    "recipes_changed": "function",
     "recycler_asks": "function",
     "refusals": "function",
     "rename_surface": "function",
@@ -4321,6 +4330,7 @@
   },
   "mined_out": {
     "again": "function",
+    "line_left": "function",
     "look": "function",
     "report": "function",
     "tick": "function"
