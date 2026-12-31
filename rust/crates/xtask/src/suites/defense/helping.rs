@@ -79,6 +79,21 @@ pub(super) async fn struck(server: &Server) -> R<()> {
         "none",
         "601 ticks without a hit of theirs"
     );
+    // A worm they are still at stays in the group when an older hit beside it has run out.
+    let got = modl(server, "local f=storage.engineers[1].entity storage.struck=nil storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    check_eq!("defense/struck", got.trim(), "1", "the first of the two");
+    wait_ticks(server, 400).await?;
+    let second = "local f=storage.engineers[1].entity storage.nest.damage(1,'player','physical',f,f) local n={} for _,u in ipairs(mod('struck').by(f,600) or {}) do n[#n+1]=u.name end table.sort(n) rcon.print(table.concat(n,','))";
+    let got = modl(server, second).await?;
+    check_eq!("defense/struck", got.trim(), both, "both hit");
+    wait_ticks(server, 300).await?;
+    let got = modl(server, second).await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        both,
+        "the older hit ran out, the newer goes on"
+    );
     // Who hit nothing for that long is let go of, his reading with him, where another's new hit is told.
     let got = modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity storage.far.damage(1,'player','physical',e,e) \
         local k='body:'..f.unit_number rcon.print((storage.struck.hits[k] or storage.struck.read[k]) and 'kept' or 'gone')").await?;
