@@ -48,7 +48,7 @@ async fn stow_asks_may_name(server: &Server) -> R<()> {
     let got = ask(server, "local plain = chest(8.5, 0.5) e.insert{name = 'battery-equipment', count = 1} \
         local ok, why = pcall(mod('kit').stow, rec, {items = {{item = 'battery-equipment', count = 1}}}) \
         local held = e.get_item_count('battery-equipment') local there = plain.get_item_count('battery-equipment') \
-        e.clear_items_inside() plain.destroy() rcon.print(helpers.table_to_json({ok = ok, why = tostring(why), held = held, there = there}))").await?;
+        e.clear_items_inside() plain.destroy() rcon.print(helpers.table_to_json({ok = ok, why = serpent.line(why), held = held, there = there}))").await?;
     check!(
         "defense/searches-stow",
         got["ok"] == json!(false)
