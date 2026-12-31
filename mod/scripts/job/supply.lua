@@ -396,6 +396,11 @@ function P.where(rec, ask)
     a.no = p and {code = code, have = p.whose == "force" and holding(p.entity, id) or p.n, at = {name = p.entity.name, x = p.x, y = p.y}, tiles = (code == "far" or code == "death") and math.floor(choice.between(p, here)) or nil}
       or refused and {code = refused.code, have = refused.have, setting = refused.setting, at = refused.at} or {code = "none"}
     a.no.item, a.no.n = item, a.short
+    -- (A force's chest that keeps all it has isn't among the places at all: it is still not "none left", it is said where.)
+    local left = a.no.code == "none" and not ask.most and P.left(rec, item, a.short, nil)
+    if left and left.stays then
+      a.no = {code = "kept", item = item, n = a.short, have = left.all, at = left.no.at}
+    end
   end
   return a
 end
