@@ -200,7 +200,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         biter.destroy() wall.destroy() s.peaceful_mode = true
         for _, x in pairs(s.find_entities_filtered{type = 'character-corpse'}) do x.destroy() end
         mod('engineer_body').respawn({index = 1, name = 'P', connected = true, valid = true, surface = s, force = f, color = {1, 1, 1}}, rec)
-        rec.defense = nil
+        -- (The bite leaves no trace for the cases after: the enemy as an aggressor, the wall's place guarded.)
+        rec.defense, storage.aggressors, storage.guard = nil, nil, nil
         assert(last and last.what == 'stone-wall' and noted, 'attack ' .. serpent.line(last) .. ', chest noted ' .. tostring(noted))"#,
     )
     .await?;
