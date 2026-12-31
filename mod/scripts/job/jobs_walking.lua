@@ -31,13 +31,18 @@ local OWN_WAY = {clear = true, drive = true, evade = true}
 local DRIVEN = 2 -- times one errand of the mod's own is driven off on its way before it leaves the spot for now
 local SAME = 25 -- tiles: a place to turn back to this near the end of the way is that same place
 
+-- The defence jobs its own clocks start: its own work. The others of `defense` (arm, arty, fortify) are asked for.
+local OWN_CLOCK = {kit = true, repair = true, upkeep = true}
+-- The defence jobs that judge their own way, or are the getting away: the one trip for rounds, the shelter, a sally.
+local OWN_JUDGE = {rounds = true, shelter = true, sally = true}
+
 -- By whom a walk is judged on its way (knowledge/calm.turns): "trip" to a corpse, "work" of the mod's own, else "order". Nil: by the job itself
--- (OWN_WAY; the turrets' and the kit's, combat/reload_safety), or it is getting away already.
+-- (OWN_WAY, OWN_JUDGE; a turret's reload or one under attack, combat/reload_safety), or it is getting away already.
 local function asker(rec, job)
   local top = rec.job or job
-  if OWN_WAY[top.kind] or top.defense or job.fleeing or job.turned then return nil end
+  if OWN_WAY[top.kind] or OWN_JUDGE[top.defense] or top.reload or top.under_attack or job.fleeing or job.turned then return nil end
   if job.kind == "recover" then return "trip" end
-  return (top.auto or top.block) and "work" or "order"
+  return (top.auto or top.block or OWN_CLOCK[top.defense]) and "work" or "order"
 end
 
 ---------------------------------------------------------------------------
