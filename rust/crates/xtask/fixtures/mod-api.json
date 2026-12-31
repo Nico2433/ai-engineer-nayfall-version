@@ -5180,6 +5180,10 @@
     "struck": "function",
     "tick": "function"
   },
+  "struck": {
+    "by": "function",
+    "note": "function"
+  },
   "supply": {
     "by_index": "function",
     "chest_has": "function",
