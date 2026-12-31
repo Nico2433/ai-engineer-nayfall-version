@@ -122,13 +122,6 @@ M.NEST_CLEARANCE = enemies.NEST_CLEARANCE
 M.enemy_bases = enemies.enemy_bases
 M.base_near = enemies.base_near
 
--- How worrying an enemy at distance `d` is, in words (the AI misjudges raw tile distances).
-function M.threat(d)
-  if d <= 20 then return "close: in attack range" end
-  if d <= 50 then return "nearby: keep an eye on it" end
-  return "far: no threat, ignore unless it comes closer"
-end
-
 -- The world's fuel a burner inserter gets as it's placed (jobs' place; goals gather it first): an empty one
 -- where burner leech is on (Lignumis) takes fuel out of its furnace and can drop some into the output chest.
 M.PRIME_FUEL = 5

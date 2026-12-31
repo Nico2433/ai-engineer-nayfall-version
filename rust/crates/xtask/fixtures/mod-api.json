@@ -1407,6 +1407,12 @@
     "summary": "function",
     "tool": "function"
   },
+  "clear_late": {
+    "fell": "function",
+    "last_look": "function",
+    "take": "function",
+    "unlisted": "function"
+  },
   "clear_scan": {
     "ASSAULT_CAP": "number",
     "BASE_RADIUS": "number",
@@ -1473,6 +1479,7 @@
     "hurt": "function",
     "judge": "function",
     "load_up": "function",
+    "nearest_left": "function",
     "shoot": "function"
   },
   "clear_support": {
@@ -1620,6 +1627,8 @@
     "sally_hurt": "function",
     "sally_stopped": "function",
     "same_gear": "function",
+    "settled_again": "function",
+    "settled_left": "function",
     "siege_cant_hurt": "function",
     "siege_left": "function",
     "siege_no_ground": "function",
@@ -1816,7 +1825,8 @@
     "assess_route": "function",
     "describe": "function",
     "reach": "function",
-    "record_death": "function"
+    "record_death": "function",
+    "worry": "function"
   },
   "deaths": {
     "GEAR_BONUS": "number",
@@ -2311,6 +2321,7 @@
     "walk_counts": "function"
   },
   "engineer": {
+    "SCAN_EVERY": "number",
     "SCHEMA": "number",
     "aim": "function",
     "allocate": "function",
@@ -2530,7 +2541,8 @@
   },
   "fight_turret": {
     "fits": "function",
-    "put": "function"
+    "put": "function",
+    "take_up": "function"
   },
   "fluid_line": {
     "LOW_SAMPLES": "number",
@@ -2828,6 +2840,7 @@
     "column_power": "function",
     "come_back": "function",
     "counted_chests": "function",
+    "counts_for": "function",
     "describe": "function",
     "drop_job": "function",
     "drop_plans": "function",
@@ -2860,7 +2873,6 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
-    "ground_blocks": "function",
     "ground_free": "function",
     "ground_taken": "function",
     "ground_words": "function",
@@ -2978,6 +2990,7 @@
     "takes_supply": "function",
     "too_many_stages": "function",
     "touch": "function",
+    "unstop_columns": "function",
     "verified_text": "function",
     "watch_wild": "function",
     "with_given": "function",
@@ -3066,6 +3079,7 @@
     "init": "function"
   },
   "gone": {
+    "drop_buildings": "function",
     "drop_keys": "function",
     "drop_naming": "function",
     "is": "function",
@@ -3858,6 +3872,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -3921,6 +3936,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -3962,6 +3978,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -4099,7 +4116,6 @@
     "line_wrong_fluid": "function",
     "line_wrong_port": "function",
     "machines_ground": "function",
-    "machines_stay": "function",
     "part_ground": "function"
   },
   "lines": {
@@ -4153,6 +4169,7 @@
   "marks": {
     "CHEST_RADIUS": "number",
     "annotate": "function",
+    "asked_at": "function",
     "chests_at": "function",
     "current": "function",
     "forget_engineer": "function",
@@ -4206,6 +4223,7 @@
     "list": "function",
     "migrate": "function",
     "missing": "function",
+    "no_room": "function",
     "place_chests": "function",
     "prune": "function",
     "refresh_all": "function",
@@ -4214,6 +4232,7 @@
     "replacing": "function",
     "resolve_place": "function",
     "role_of": "function",
+    "room": "function",
     "set_place": "function",
     "set_ship": "function",
     "set_vehicle": "function",
@@ -4236,7 +4255,9 @@
     "init": "function",
     "keep_note": "function",
     "keeping": "function",
-    "place_chests": "function"
+    "no_room": "function",
+    "place_chests": "function",
+    "room": "function"
   },
   "memory_stores": {
     "init": "function"
@@ -4497,11 +4518,13 @@
     "cover_count": "function",
     "facts": "function",
     "fed": "function",
+    "fed_near": "function",
     "field": "function",
     "line": "function",
     "line_count": "function",
     "nearest": "function",
     "network": "function",
+    "network_fed": "function",
     "network_step": "function",
     "powered": "function",
     "source_filter": "function",
@@ -4805,8 +4828,10 @@
     "holds": "function",
     "kept_back": "function",
     "mark": "function",
+    "moved": "function",
     "prune": "function",
-    "units": "function"
+    "units": "function",
+    "worked": "function"
   },
   "put_down": {
     "clear_at_once": "function",
@@ -4888,6 +4913,7 @@
     "over": "function"
   },
   "replace": {
+    "finished": "function",
     "placed": "function",
     "tick": "function",
     "unsafe": "function"
@@ -4984,6 +5010,7 @@
   },
   "shot": {
     "BADLY_HURT": "number",
+    "SCAN_EVERY": "number",
     "choose": "function",
     "clear_to_fire": "function",
     "engage": "function",
@@ -5119,7 +5146,8 @@
     "decide": "function",
     "mark_old": "function",
     "spare": "function",
-    "spot": "function"
+    "spot": "function",
+    "unmark_roles": "function"
   },
   "status": {
     "kind": "function"
@@ -5486,7 +5514,6 @@
     "status_name": "function",
     "stir": "function",
     "take": "function",
-    "threat": "function",
     "tile": "function",
     "tower_ok": "function",
     "try": "function",

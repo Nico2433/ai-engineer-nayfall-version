@@ -1,4 +1,4 @@
--- One turret put down in a fight: a small procedure its askers use, not an engine (it asks the building, and the upkeep for the
+-- A turret put down in a fight, and taken up again: a small procedure its askers use, not an engine (it asks the building, and the upkeep for the
 -- rounds). Where to look for a spot, how many, with what, and whose the turret is afterwards are the asker's.
 local util = require("scripts.core.util")
 local arms = require("scripts.knowledge.arms")
@@ -26,6 +26,19 @@ function M.put(rec, o)
     defense.load_turret(rec, o.told, turret, o.ammo, type(o.each) == "function" and o.each(turret) or o.each)
   end
   return turret
+end
+
+-- The turrets of `list` back into the pack, in its order; `near`: only those in the hands' reach. Returns where each one taken
+-- stood, and the entries left (one out of reach, one that can't be mined, one that is gone), for the asker to deal with.
+function M.take_up(rec, list, near)
+  local e = rec.entity
+  local took, kept = {}, {}
+  for _, t in ipairs(list) do
+    local at = t.valid and t.position
+    if at and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then took[#took + 1] = at
+    else kept[#kept + 1] = t end
+  end
+  return took, kept
 end
 
 return M

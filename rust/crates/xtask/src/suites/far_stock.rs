@@ -41,6 +41,8 @@ pub async fn run() -> R<()> {
     // (TEST_SPACE_AGE=1: with the quality mod, for the case that needs it.)
     let options = StartOptions {
         space_age: space_age(),
+        // (A chest the game lets no automation take from, for the order that names one.)
+        fixture_mods: vec![crate::suites::tasks::hold_mod()],
         ..StartOptions::port(ports::FAR_STOCK)
     };
     with_server("far-stock", options, body).await

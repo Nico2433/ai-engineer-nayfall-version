@@ -21,7 +21,7 @@ use crate::{R, check};
 use serde_json::Value;
 
 /// The cases, the word that is right for each, and whether it needs Space Age.
-pub(super) const CASES: [(&str, &str, bool); 60] = [
+pub(super) const CASES: [(&str, &str, bool); 61] = [
     ("groundrows", "ok", false),
     ("givenback", "ok", false),
     ("stagerows", "ok", false),
@@ -43,6 +43,7 @@ pub(super) const CASES: [(&str, &str, bool); 60] = [
     ("farmtaken", "names it, goes on", true),
     ("farmworm", "inserts 0, said 1, after 1", true),
     ("farmarm", "coal 5, take coal+coal 5, wood 5, none", true),
+    ("farmfull", "take spoilage+put spoilage, none, none", true),
     ("blocktaken", "stays taken", false),
     ("lostblock", "forgotten", false),
     ("quality", "uncommon", true),
@@ -254,6 +255,7 @@ async fn body(server: &Server, only: &Selection) -> R<()> {
             "farmtaken" => farm::farm_taken(server).await,
             "farmworm" => farm::farm_worm(server).await,
             "farmarm" => farm::farm_arm(server).await,
+            "farmfull" => farm::farm_full(server).await,
             "blocktaken" => mend::block_taken(server).await,
             "ownsmelt" => site::own_smelt(server).await,
             "drillchest" => site::drill_chest(server).await,

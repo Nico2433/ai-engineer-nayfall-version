@@ -53,7 +53,7 @@ const MANY: &str = "storage.round = {} pack(1000) rec.auto.tries, rec.auto.aside
 /// A coal map whose fuel ore gives wood beside it (a tree stands in for the ore), some of it in the pack: the round uses that up, but not in a
 /// drill, which `insert` keeps it out of. What lies in the drill's and the furnace's slots once it is walked.
 const BESIDE: &str = "storage.round = {} rec.auto.tries, rec.auto.aside = nil, nil pack(100) e.insert{name = 'wood', count = 50} \
-    storage.fuel_items = {[s.name] = {fuel = 'coal', till = game.tick + 100000}} \
+    storage.fuel_items = {[s.name .. '|' .. game.forces.player.index] = {fuel = 'coal', till = game.tick + 100000}} \
     for x = -1, 0 do for y = -1, 0 do s.create_entity{name = 'iron-ore', position = {4 + x + 0.5, 4 + y + 0.5}, amount = 1000} end end \
     own('burner-mining-drill', 4, 4) own('stone-furnace', 8, 4) local ap = mod('autopilot') local was = ap.fuel_resource \
     ap.fuel_resource = function() return 'tree-01' end local ok, a = pcall(plan) ap.fuel_resource = was if not ok then error(a) end \

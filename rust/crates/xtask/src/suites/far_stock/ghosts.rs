@@ -56,6 +56,16 @@ macro_rules! put_by_order {
         )
     };
 }
+// (Stone to dig at 20 and no rock to take it off instead; iron ore near, so a drill can be made and the most dug by hand holds.)
+macro_rules! stone_patch {
+    () => {
+        concat!(
+            "for _,o in ipairs(s.find_entities_filtered{type='simple-entity'}) do o.destroy() end ",
+            "for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end ",
+            "for x=20,21 do for y=0,1 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=500} end end "
+        )
+    };
+}
 // (Forty iron chest ghosts, more plates than ore is dug by hand for, and iron ore near.)
 macro_rules! chests_planned {
     ($kept:expr) => {
@@ -234,6 +244,17 @@ const SCENES: &[Scene] = &[
         meanwhile: "if rec.starter and rec.starter.ores[1] then T.need=rec.starter.ores[1].need end",
         want: &["T.need==320"],
     },
+    // (What the plates are made into counts no plate the take leaves: an arm empties that chest onto a belt.)
+    Scene {
+        name: "plates an arm takes on to a belt are not counted before the drills are decided",
+        on: true,
+        setup: chests_planned!(
+            "local c=own(rec,chest(8.5,0.5,'iron-plate',1000)) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) "
+        ),
+        act: "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=15,radius=20}) said=ok and '' or (type(r)=='table' and r.message or tostring(r))",
+        meanwhile: "if rec.starter and rec.starter.ores[1] then T.need=rec.starter.ores[1].need end",
+        want: &["T.need==320 or tostring(T.need)..' '..said"],
+    },
     // (An errand that picks its sources itself, as one round a belt line does: its own works pass by what an order put away.)
     Scene {
         name: "an errand of its own passes by what an order put away",
@@ -256,6 +277,39 @@ const SCENES: &[Scene] = &[
         act: "J.start(rec,'supply',{item='solar-panel',count=20,by=rec.owner},{})",
         meanwhile: "",
         want: &["e.get_item_count('solar-panel')==20"],
+    },
+    // (Stone dug by hand is counted as it comes in: a dig that got none isn't told as mined, nor counted against the most it digs.)
+    Scene {
+        name: "a ghost's stone it can't get to dig isn't counted as mined",
+        on: false,
+        setup: concat!(
+            stone_patch!(),
+            "settings.global['ai-engineer-teleport-when-stuck']={value=false} ",
+            "local o=game.forces.other or game.create_force('other') f.set_friend(o,true) o.set_friend(f,true) ",
+            "for x=15,27 do for y=-6,7 do if x==15 or x==27 or y==-6 or y==7 then s.create_entity{name='stone-wall',position={x+0.5,y+0.5},force=o} end end end ",
+            "s.create_entity{name='entity-ghost',inner_name='stone-furnace',position={6,6},force=f}"
+        ),
+        act: "J.start(rec,'ghosts',{x=6,y=6,radius=3,drills_ready=true})",
+        meanwhile: "",
+        want: &[
+            "said:find('stone-furnace',1,true)~=nil",
+            "said:find('mined_by_hand',1,true)==nil",
+            "(function() settings.global['ai-engineer-teleport-when-stuck']={value=true} return true end)()",
+        ],
+    },
+    Scene {
+        name: "a ghost's stone dug by hand is told as mined",
+        on: false,
+        setup: concat!(
+            stone_patch!(),
+            "s.create_entity{name='entity-ghost',inner_name='stone-furnace',position={6,6},force=f}"
+        ),
+        act: "J.start(rec,'ghosts',{x=6,y=6,radius=3,drills_ready=true})",
+        meanwhile: "",
+        want: &[
+            "s.count_entities_filtered{name='stone-furnace'}==1",
+            "said:find('\"mined_by_hand\":{\"stone\":10}',1,true)~=nil",
+        ],
     },
 ];
 

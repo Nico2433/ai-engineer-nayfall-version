@@ -44,6 +44,7 @@
 1 seat crew/ship: the engineer as a cargo pod's passenger
 1 seat job/travel_ride: leaves the pod on arrival
 1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
+2 enemy combat/clear_late: the order's own answer (clear_estimate.fired_at, above), so the last look takes what the order would have
 1 first-product core/group: stays, because what a recipe is for is core/proto.product's: the first product only names a fluid's recipe, which has no item
 2 first-product core/smelter: only a tie-break, the recipe named as its main product first
 1 first-product job/kind_mine: what an entity drops when mined, not a recipe's
@@ -115,7 +116,7 @@
 1 where-from job/craft_gather: stays, because it asks supply, by the row of who asked
 5 where-from job/jobs_making: stays, because it counts what its own round of the machines and chests brings (neither leaves anything back), looks whether more is on its way, and asks before_drills for the rest
 1 where-from job/jobs_supply: the supply errand's next trip to the base: goes when the errand moves to obtain
-8 where-from job/kind_ghosts: a ghost's parts, and what the preflight asks the take to bring
+4 where-from job/kind_ghosts: stays, because it asks supply, row build, and before_drills
 1 where-from job/kind_steps: stays, because a list whose take came short asks supply again, by the row it was planned with
 1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
 1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
@@ -172,7 +173,7 @@
 1 raw-count auto/replace: stays, because it is to_hand's count, with the index added while the base is unread
 5 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
 3 raw-count job/jobs_making: stays, because obtain has waited for the look before it counts
-4 raw-count job/kind_ghosts: the ghost job waits for the look before its first part
+2 raw-count job/kind_ghosts: stays, because it is to_hand's count, asked once the look is over
 1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
 1 raw-count production/cells_feed: a trip's size, to_hand's count
 1 raw-count tool/tools_action: stays, because it hands to_hand to the job engine and counts nothing

@@ -19,6 +19,7 @@ local H = defense.h
 local how_near = require("scripts.knowledge.calm")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
+local clear_late = require("scripts.combat.clear_late")
 local built = require("scripts.core.built")
 local words = require("scripts.words.init")
 local alive = clear_scan.alive
@@ -117,15 +118,19 @@ local function announce(rec, job, plan, group)
 end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
-local function report(job, stopped)
+local function report(rec, job, stopped)
   local nests, worms = 0, 0
   for _, g in ipairs(job.groups) do
     local n, w = counts(alive(g))
     nests, worms = nests + n, worms + w
   end
+  -- (What is left is what really stands there, listed or not.)
+  local more_nests, more_worms = 0, 0
+  if rec.entity and rec.entity.valid then more_nests, more_worms = counts(clear_late.unlisted(rec.entity, job)) end
   local standing = {}
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
-  return {set_off = job.set_off, nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
+  return {set_off = job.set_off, nests_destroyed = job.spawners - nests + (job.felled_nests or 0),
+    worms_destroyed = job.total - job.spawners - worms + (job.felled_worms or 0), nests_left = nests + more_nests, worms_left = worms + more_worms,
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
@@ -188,7 +193,7 @@ local function finish(rec, job, stopped)
   if job.over and job.total > 0 and #alive(job.all) == 0 then stopped = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
-  return report(job, stopped)
+  return report(rec, job, stopped)
 end
 -- The group it dashes at, which a clear's walk may pass (the estimate counted it), as calm's `but`.
 local function own_group(job, dashing)
@@ -220,22 +225,17 @@ local function post(job, t, item, support)
 end
 -- The job's turrets back into the pack; `near`: only those in its hands' reach.
 local function pick_up(rec, job, near)
-  local e = rec.entity
   job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
-  local kept = {} -- (one taken back is off the list: what goes invalid on it was lost)
-  for _, t in ipairs(job.turrets) do
-    local at = t.valid and t.position
-    if at and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then
-      job.recovered = job.recovered + 1
-      -- (Taken back on purpose: what stands there later is another's.)
-      for i = #(job.posts or {}), 1, -1 do
-        if job.posts[i].x == at.x and job.posts[i].y == at.y then table.remove(job.posts, i) end
-      end
-    else kept[#kept + 1] = t end
+  local took, kept = fight_turret.take_up(rec, job.turrets, near)
+  for _, at in ipairs(took) do
+    job.recovered = job.recovered + 1
+    -- (Taken back on purpose: what stands there later is another's.)
+    for i = #(job.posts or {}), 1, -1 do
+      if job.posts[i].x == at.x and job.posts[i].y == at.y then table.remove(job.posts, i) end
+    end
   end
-  local took = #job.turrets - #kept
-  job.turrets = kept
-  return took
+  job.turrets = kept -- (one taken back is off the list: what goes invalid on it was lost)
+  return #took
 end
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused

@@ -29,6 +29,7 @@ local geometry = require("scripts.core.geometry")
 local site = require("scripts.knowledge.site")
 local parts = require("scripts.knowledge.parts")
 local GHOST_CHECKS, GHOST_JOB_TICKS, GHOST_MAKING, GHOST_RETRY, GHOST_TICKS, GHOST_TRIES, GHOST_TYPES, GHOST_WAIT, ghost_refusal, unsafe_spot, ghost_unobtainable, ghost_foot = jobs_ghost_rules.GHOST_CHECKS, jobs_ghost_rules.GHOST_JOB_TICKS, jobs_ghost_rules.GHOST_MAKING, jobs_ghost_rules.GHOST_RETRY, jobs_ghost_rules.GHOST_TICKS, jobs_ghost_rules.GHOST_TRIES, jobs_ghost_rules.GHOST_TYPES, jobs_ghost_rules.GHOST_WAIT, jobs_ghost_rules.ghost_refusal, jobs_ghost_rules.unsafe_spot, jobs_ghost_rules.ghost_unobtainable, jobs_ghost_rules.ghost_foot
+local makings = jobs_ghost_rules.makings
 local STOOD_WAIT = 10 * 60 -- somebody else standing on a ghost is waited for this long
 local TRIPS = 200 -- errands for one kind of part that may not count against its tries
 
@@ -38,7 +39,7 @@ local P = {}
 
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
 -- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil, need = how many of that, or of the ore}}.
--- `stock`: jobs' `stocked`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
+-- `stock`: jobs' `stocked` or `makings`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
 -- pack) isn't counted as to be mined. Second, {[item] = n} of what is neither mined nor smelted by hand here.
 local function patch_raw(rec, need, stock)
   local e = rec.entity
@@ -209,7 +210,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     need[item] = left > 0 and left or nil
   end
   local function had()
-    local stock = stocked(rec)
+    local stock = makings(rec, by)
     return function(name, used)
       if not parts[name] then return stock(name, used) end
       if not used then return 0 end
@@ -293,6 +294,15 @@ end
 
 -- Ends the job when construction robots can do all that is left (working by hand while they couldn't: a roboport recharging, items
 -- missing). Returns the result, or nil.
+-- What the dig under way brought, counted against HAND_MAX once it is over: one that failed or was dropped counts what it got.
+local function dug(rec, job)
+  local d = job.dig
+  if not d then return end
+  job.dig = nil
+  local got = rec.entity.get_item_count(d.ore) - d.had
+  if got > 0 then job.mined[d.ore] = (job.mined[d.ore] or 0) + got end
+end
+
 local function hand_over(rec, job)
   local rest = {}
   for i = job.index, #job.todo do
@@ -304,6 +314,7 @@ local function hand_over(rec, job)
     local g = job.todo[i]
     if not g.ghost.valid then count_gone(rec, job, g) end
   end
+  dug(rec, job)
   job.making = nil
   job.to_robots = (job.to_robots or 0) + #rest
   engineer.halt(rec)
@@ -390,6 +401,7 @@ local kind_ghosts = {
     end
     if job.ending ~= nil then return finish(job, job.ending or nil) end
     if game.tick - job.started > GHOST_JOB_TICKS then
+      dug(rec, job)
       job.making = nil
       engineer.halt(rec)
       return finish(job, #job.todo - job.index + 1)
@@ -434,6 +446,7 @@ local kind_ghosts = {
             end
           end
         end
+        dug(rec, job)
         job.making, job.walk, job.before, job.from_base = nil, nil, nil, nil
         engineer.halt(rec)
       end
@@ -638,7 +651,7 @@ local kind_ghosts = {
       end
       if job.cant[key] then return nil end
       if M.saving_plates and M.saving_plates(rec) then
-        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stocked(rec))) do
+        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, makings(rec, by, g.item))) do
           if o.plate then
             job.retry_at = game.tick + GHOST_RETRY
             job.waiting_since = job.waiting_since or game.tick
@@ -649,7 +662,7 @@ local kind_ghosts = {
       end
       job.tries[key] = (job.tries[key] or 0) + 1
       if job.tries[key] > GHOST_TRIES then
-        local raw, short = raw_for(e, g.item, want - have, stocked(rec)), {}
+        local raw, short = raw_for(e, g.item, want - have, makings(rec, by, g.item)), {}
         for _, name in ipairs(sorted.keys(raw)) do short[#short + 1] = math.ceil(raw[name]) .. " more " .. name end
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil
@@ -669,7 +682,6 @@ local kind_ghosts = {
           action, waiting = nil, words.say({code = "ghosts_wait_drills", ore = ore, max = HAND_MAX})
         else
           action.args.count = math.min(action.args.count or allowed, allowed)
-          job.mined[ore] = (job.mined[ore] or 0) + action.args.count
         end
       end
       -- An errand to the force's production stops once the ghost is gone, and takes no plates while a goal
@@ -686,6 +698,7 @@ local kind_ghosts = {
           return nil
         end
         sub.kind = action.kind
+        job.dig = action.kind == "mine" and patch[action.args.name] and {ore = action.args.name, had = e.get_item_count(action.args.name)} or nil
         -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
         if action.collects then job.tries[key] = job.tries[key] - 1 end
         job.making, job.making_since, job.walk, job.waiting_since, job.before = sub, game.tick, nil, nil, nil

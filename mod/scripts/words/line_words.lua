@@ -116,7 +116,6 @@ return {
   end,
   goal_ground = function(r, to, say) return "Goal " .. r.goal .. ": " .. say(r.because, to) .. "." end,
   machines_ground = function(r) return r.name .. " at " .. at(r.at) .. " is where the " .. r.item .. " machines go" end,
-  machines_stay = function(r, to, say) return say(r.because, to) .. "; the finished machines stay: clear it, or goal resume with x, y to move them" end,
 
   -- Why a fluid line's layout search found none (fluid_line_search, fluid_line_sites).
   line_no_output = function(r) return "the " .. r.machine .. " has no output for " .. r.fluid end,

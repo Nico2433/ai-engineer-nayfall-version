@@ -4,7 +4,8 @@ use super::scenes::{Scene, run};
 use crate::R;
 use crate::server::Server;
 
-// (Four belts it plans itself, once the chest holds `$n` of them: a goal's build takes them by the same row.)
+// (Four belts it plans itself, once the chest holds `$n` of them: a goal's build takes them by the same row. Counted where they are
+// planned: the suite's earlier cases leave belts elsewhere.)
 macro_rules! belts_built {
     ($n:literal) => {
         concat!(
@@ -25,7 +26,7 @@ const SCENES: &[Scene] = &[
         meanwhile: belts_built!("440"),
         want: &[
             "T.started==true",
-            "s.count_entities_filtered{name='transport-belt'}==4",
+            "s.count_entities_filtered{name='transport-belt',position={14,10},radius=8}==4",
         ],
     },
     Scene {
@@ -69,8 +70,42 @@ const SCENES: &[Scene] = &[
         want: &[
             "T.started==true",
             "at(6.5,0.5,'transport-belt')==40",
-            "s.count_entities_filtered{name='transport-belt'}==0",
+            "s.count_entities_filtered{name='transport-belt',position={14,10},radius=8}==0",
         ],
+    },
+    // (Ringed by another force's walls and one chest of its own: it takes that one down, gets out and puts it back, a new chest.)
+    Scene {
+        name: "the chest it takes down to get out keeps what an order put there",
+        on: false,
+        setup: concat!(
+            "local o=game.forces.other or game.create_force('other') f.set_friend(o,true) o.set_friend(f,true) e.teleport({0.5,0.5}) ",
+            "for x=-1,1 do for y=-1,1 do if (x~=0 or y~=0) and not (x==1 and y==0) then s.create_entity{name='stone-wall',position={x+0.5,y+0.5},force=o} end end end ",
+            "local c=own(rec,chest(1.5,0.5,'transport-belt',40)) rec.put_away={[c.unit_number]={chest=c,items={['transport-belt']=true}}} T.unit=c.unit_number"
+        ),
+        act: "tool('walk_to',{x=20,y=0})",
+        meanwhile: "",
+        want: &[
+            "said:find('shut in',1,true)~=nil",
+            "(function() local c=thing(1.5,0.5) return c~=nil and c.unit_number~=T.unit and mod('put_away').holds(rec,c,'transport-belt') end)()",
+        ],
+    },
+    // (A hold is loaded only when asked, and an order that waits for drills was asked: its start again, played here as the drills'
+    // end does it, with the stone already in the pack.)
+    Scene {
+        name: "stone for a named hold, ordered again once its drills are up",
+        on: false,
+        setup: concat!(
+            "for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end ",
+            "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=5000} end end ",
+            "for _,o in ipairs(s.find_entities_filtered{type='simple-entity'}) do o.destroy() end ",
+            "chest(6.5,0.5,nil,nil,'aie-test-hold')"
+        ),
+        act: concat!(
+            "ping(6.5,0.5) tool('insert',{item='stone',count=30,x=6.5,y=0.5}) ",
+            "local st=rec.starter if st then T.waited=true rec.starter=nil e.insert{name='stone',count=30} mod('autopilot').start_order(rec,st) end"
+        ),
+        meanwhile: "",
+        want: &["T.waited==true", "at(6.5,0.5,'stone')==30"],
     },
 ];
 

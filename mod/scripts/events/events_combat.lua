@@ -20,6 +20,7 @@ local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
 local base_supply = require("scripts.job.base_supply")
+local clear_late = require("scripts.combat.clear_late")
 
 -- What is watched: a bite on one is an attack and it is mended, one destroyed gets turrets (keep-busy puts them there); and the
 -- engineer dying. (Walls are watched for bites only, in the damage filters below.)
@@ -32,12 +33,21 @@ local told = {}
 for _, t in ipairs(ATTACKED_TYPES) do told[t] = true end
 for _, t in ipairs({"car", "spider-vehicle"}) do told[t] = true end
 local died_filters = {}
-for i, t in ipairs({"unit", "unit-spawner", "turret", "tree", "fish", "simple-entity"}) do
+for i, t in ipairs({"unit", "tree", "fish", "simple-entity"}) do
   died_filters[i] = {filter = "type", type = t, invert = true, mode = "and"}
+end
+
+-- The team an engineer is on: its body's, or while it is dead the one it died in.
+local function team_of(rec)
+  local e = rec.entity
+  if e and e.valid then return e.force.name end
+  return rec.died_force
 end
 
 guard.on(defines.events.on_entity_died, function(event)
   local entity = event.entity
+  -- (A nest's or worm's death is heard for a clear's count alone: nothing below is for them.)
+  if entity.type == "unit-spawner" or entity.type == "turret" then clear_late.fell(entity) return end
   if entity.type == "space-platform-hub" then
     if entity.surface.platform then deaths.ship_lost(entity.surface.platform) end
     return
@@ -61,7 +71,7 @@ guard.on(defines.events.on_entity_died, function(event)
   if containers.is_chest(entity.type) then
     for _, id in ipairs(util.engineer_order()) do
       local rec = storage.engineers[id]
-      local role = rec.entity and rec.entity.valid and rec.entity.force == entity.force and memory.role_of(rec, entity)
+      local role = team_of(rec) == entity.force.name and memory.role_of(rec, entity)
       if role then
         gui.note(rec.id, "A " .. role .. " chest of yours was destroyed at " .. serpent.line(util.pos(entity.position)) .. ": what was in it is gone.")
       end
@@ -73,7 +83,7 @@ guard.on(defines.events.on_entity_died, function(event)
     if rec.entity == entity then
       local trip = corpse.trip(rec) -- (a trip to a corpse is read before it ends with the rest)
       local dropped = jobs.lost(rec)
-      rec.died_on = entity.surface.name
+      rec.died_on, rec.died_force = entity.surface.name, entity.force.name
       kept.forget_body(entity.unit_number)
       -- (On a trip: the schedule stop it asked for goes, and `rec.travel` with it: the sweep must not report a second death.)
       ship.died(rec)
@@ -116,8 +126,7 @@ for _, t in ipairs(containers.VEHICLE_TYPES) do damaged_filters[#damaged_filters
 -- or a biter under fire (enemy), another force's building leave here with one pass over the engineers.
 local function engineer_force(force)
   for _, id in ipairs(util.engineer_order()) do
-    local e = storage.engineers[id].entity
-    if e and e.valid and e.force == force then return true end
+    if team_of(storage.engineers[id]) == force.name then return true end
   end
   return false
 end

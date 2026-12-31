@@ -127,11 +127,20 @@ Date: 26. 12. 2026
     - It no longer asks your leave for one chest when it may take the same thing from another.
     - A chest whose arm feeds a machine gives the same to every job now: it keeps half, a stack at least. Some jobs left it whole and others took half.
     - When all it could use lies in a chest that keeps it for the machine it feeds, it says so, how many and where, instead of that none is left.
+    - Moving a mod's turret out of a build's way no longer fails when its item is named differently.
+    - A mod's burner drill that feeds a furnace is now refueled.
+    - A replacement vehicle is now taken up even when it already remembers six vehicles.
+    - In multiplayer, another player's message no longer makes it treat your ping as an old one or forget the places you named.
+    - Switching keep-busy off no longer drops the job replacing your destroyed vehicle, and a failed try is reported as the order's.
+    - Building ghosts, it counts as mined by hand only the ore it got: a failed dig no longer has it wait for drills.
     - A car it put up no longer passes for the new tank you ordered (or the other way about), and nor does one built on another planet than the lost one's.
+    - A farm whose harvest chest filled up with what the harvest spoils into no longer stays stopped: it carries that to storage.
     - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
+    - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.
     - A turret of a fight that is put up again where it fell (by robots, or by you) is loaded again and taken back with the others.
+    - Spare gear goes back only to the chest it came from or a kit chest, never into a chest a loader or inserter works on.
     - What is brought to the landing pad counts for the research step that asked for it, instead of being asked for again.
     - A belt line's fuel chest that you upgraded is still refilled.
     - A fight with a worm that outranges the gun is no longer judged worse just after a shot: the walk up to it is counted at a walking pace.
@@ -332,6 +341,13 @@ Date: 26. 12. 2026
     - Running to its turrets, a worm on the way no longer turns it back and forth: it goes round it.
     - What it puts down at once (turrets, siege walls, lightning rods, a removed engineer's chest) no longer lands on top of someone, who then couldn't move: a siege could end with "No path to".
     - Left in a dead worm's acid or in flames with no enemy near, it no longer stands there until it dies: it steps out and goes on with what it was doing. In a clear too: in a siege it steps off by its turrets and goes on firing.
+    - Power from a plant far away is seen: with the engines over 256 tiles off it used burner drills, said there was no power, and left laser turrets out.
+    - A science pack your own machines already make is no longer suggested as the next thing to automate.
+    - What it says about enemies follows each one's own range: a peaceful biter is no longer "in attack range", a long-range worm is, and another team's turrets are listed.
+    - Attacks on your base are still noted while the engineer is dead.
+    - Two teams on one surface each get their own answer for what fuel to use.
+    - Research taken back by a script, or a team reset: blocked goals are planned again at once.
+    - A long model name with accented or non-Latin letters is no longer cut in the middle of a letter.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

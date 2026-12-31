@@ -1,10 +1,11 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearresists,clearfleet`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearresists,clearfleet,clearsettled`.
 
 use super::siege_guns::gear;
 use super::*;
 
 mod leaves;
+mod settled;
 
 /// The cases of this file that were asked for.
 pub(super) async fn cases(session: &Session) -> R<()> {
@@ -34,6 +35,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("clearfleet") {
         session.server(options(), fleet_home).await?;
     }
+    settled::cases(session, options).await?;
     leaves::cases(session, options).await
 }
 

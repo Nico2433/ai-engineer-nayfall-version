@@ -457,7 +457,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |
 | `combat/clear_walk.lua` | Walking under threat; moving turrets |
-| `combat/fight_turret.lua` | One turret put down in a fight: whether a spot will do (`fits`), and putting it there loaded (`put`) |
+| `combat/fight_turret.lua` | A turret put down in a fight: whether a spot will do (`fits`), putting it there loaded (`put`), taking turrets up again (`take_up`) |
 | `combat/turret_need.lua` | How many turrets and magazines a fight takes |
 | `combat/guards.lua` | The engine of who sees to an attack and with how many turrets: `decide` works out from facts (done, under way, wait, no), `next` follows it |
 | `combat/guards_need.lua` | The raid to expect at a place and the turrets that hold it |
@@ -466,6 +466,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_siege.lua` | Siege, and the atomic rocket |
 | `combat/clear_job.lua` | The job and the tool |
 | `combat/clear_fleet.lua` | `clear` with several spidertrons, nobody aboard: the arc, who goes home, targeting settings put back |
+| `combat/clear_late.lua` | Nests and worms that go up on the ordered ground after the order: found, counted, taken on |
 
 ## ui, events, compat
 
