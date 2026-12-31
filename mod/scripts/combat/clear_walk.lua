@@ -19,6 +19,7 @@ local H = defense.h
 local how_near = require("scripts.knowledge.calm")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
+local clear_late = require("scripts.combat.clear_late")
 local built = require("scripts.core.built")
 local words = require("scripts.words.init")
 local alive = clear_scan.alive
@@ -117,15 +118,19 @@ local function announce(rec, job, plan, group)
 end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
-local function report(job, stopped)
+local function report(rec, job, stopped)
   local nests, worms = 0, 0
   for _, g in ipairs(job.groups) do
     local n, w = counts(alive(g))
     nests, worms = nests + n, worms + w
   end
+  -- (What is left is what really stands there, listed or not.)
+  local more_nests, more_worms = 0, 0
+  if rec.entity and rec.entity.valid then more_nests, more_worms = counts(clear_late.unlisted(rec.entity, job)) end
   local standing = {}
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
-  return {set_off = job.set_off, nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
+  return {set_off = job.set_off, nests_destroyed = job.spawners - nests + (job.felled_nests or 0),
+    worms_destroyed = job.total - job.spawners - worms + (job.felled_worms or 0), nests_left = nests + more_nests, worms_left = worms + more_worms,
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
@@ -188,7 +193,7 @@ local function finish(rec, job, stopped)
   if job.over and job.total > 0 and #alive(job.all) == 0 then stopped = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
-  return report(job, stopped)
+  return report(rec, job, stopped)
 end
 -- The group it dashes at, which a clear's walk may pass (the estimate counted it), as calm's `but`.
 local function own_group(job, dashing)

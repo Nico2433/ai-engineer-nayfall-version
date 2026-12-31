@@ -28,6 +28,7 @@ local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local remote = require("scripts.combat.vehicle_remote")
 local fleet = require("scripts.combat.clear_fleet")
+local clear_late = require("scripts.combat.clear_late")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
@@ -290,7 +291,9 @@ function stages.hunt(rec, job)
   count_dead(job)
   if #units == 0 then
     cease(rec)
-    return finish(rec, job, nil)
+    local more, left = clear_late.last_look(rec, job, choose)
+    if more then next_stage(job, "pick") return end
+    return finish(rec, job, left)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
   if game.tick % 60 == 0 and not job.after_hunt then
@@ -310,12 +313,7 @@ function stages.hunt(rec, job)
         local plan, why, lacks = choose(rec, job, group)
         if plan or lacks then
           -- (Short of something for it: `pick` goes for that first, as for any group, and says it if it can't.)
-          group.followed = true
-          job.groups[#job.groups + 1] = group
-          for _, t in ipairs(group) do job.all[#job.all + 1] = t end
-          local spawners = counts(group)
-          job.total, job.spawners = job.total + #group, job.spawners + spawners
-          job.followed = (job.followed or 0) + 1
+          clear_late.take(job, group, true)
           next_stage(job, "pick")
           return
         end
@@ -709,6 +707,9 @@ function M.tool(rec, args)
     ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil,
     foot_only = args.on_foot == true or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
+  -- (The ground the order named, for the last look: the same centre, radius and filters as the list above.)
+  job.ground = {x = geometry.pos(center).x, y = geometry.pos(center).y, r = far and 60 or math.min(radius, SCAN),
+    charted = not named or nil, polluted = args.polluted or nil, surface = e.surface.index}
   if remote.is_group(args) then return fleet.start(rec, args, job) end
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)

@@ -466,6 +466,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear_siege.lua` | Siege, and the atomic rocket |
 | `combat/clear_job.lua` | The job and the tool |
 | `combat/clear_fleet.lua` | `clear` with several spidertrons, nobody aboard: the arc, who goes home, targeting settings put back |
+| `combat/clear_late.lua` | Nests and worms that go up on the ordered ground after the order: found, counted, taken on |
 
 ## ui, events, compat
 
