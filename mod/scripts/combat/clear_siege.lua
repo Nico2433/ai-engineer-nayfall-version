@@ -218,6 +218,23 @@ local function close_on(e, left, range)
   end
   if nd - (range - 1) <= CLOSE_TILES then return near end
 end
+-- The way off burning ground under it, to the spot the siege's own rule gives (`clear_siege_spot.off_fire`), and with none
+-- away from what is left; nil: nothing burns there.
+local function off_fire(rec, job, left, range)
+  local e, hold = rec.entity, job.burnt
+  local fires = H.hazards_at(e.surface, e.position, siege_spot.OFF_FIRE + 2)
+  local function burns(p) return H.burning(fires, p, 1.6) > 0 end
+  if not burns(e.position) then job.burnt = nil return nil end
+  local spot = hold.spot
+  -- (Asked again once it is there or that burns too; with none, not on every tick.)
+  if (not spot or burns(spot) or util.distance(e.position, spot) < 0.5) and game.tick >= (hold.look_at or 0) then
+    spot = siege_spot.off_fire(e, left, standing(job), range, burns)
+    hold.spot, hold.look_at = spot, game.tick + 30
+  end
+  -- (Straight for it: weighed against the fires on the way, a step turned back.)
+  if spot then return H.step_toward(e, spot.x - e.position.x, spot.y - e.position.y, {}) end
+  return H.way_out(e, hold, e.position.x - left[1].position.x, e.position.y - left[1].position.y)
+end
 function stages.siege_fire(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then siege_end(rec, job) return end
@@ -265,6 +282,14 @@ function stages.siege_fire(rec, job)
     end
   end
   local target = siege_target(rec, job, plan)
+  -- (Burning ground under it and nothing near to keep off - a kite weighs the fires itself: off it, firing on what is in reach.)
+  local way = job.burnt and not job.move and off_fire(rec, job, left, plan.range)
+  if way then
+    job.current = nil
+    motion.step(rec, way)
+    engineer.aim(rec, target and {slot = plan.gun, at = target.position, may_cut = ON_IT} or {hold = true})
+    return
+  end
   if not target then
     -- (With biters on it, it goes on keeping them off: walking back for the reach at the same time, the two cancelled each other
     -- tick by tick and it stood there being bitten.)

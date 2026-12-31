@@ -324,7 +324,7 @@ Date: 26. 12. 2026
     - Riding beside a driver (only another mod can seat it so) and told to go on foot, it gets out itself instead of throwing the driver out.
     - Running to its turrets, a worm on the way no longer turns it back and forth: it goes round it.
     - What it puts down at once (turrets, siege walls, lightning rods, a removed engineer's chest) no longer lands on top of someone, who then couldn't move: a siege could end with "No path to".
-    - Left in a dead worm's acid or in flames with no enemy near, it no longer stands there until it dies: it steps out and goes on with what it was doing.
+    - Left in a dead worm's acid or in flames with no enemy near, it no longer stands there until it dies: it steps out and goes on with what it was doing. In a clear too: in a siege it steps off by its turrets and goes on firing.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.
