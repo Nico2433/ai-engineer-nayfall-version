@@ -1,5 +1,5 @@
 -- What it fires at and with which gun (`engineer.choose`, one row an asker: by itself on foot and from a seat, in an escape,
--- cutting into a job's shot, a siege, a rocket waiting); and the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
+-- cutting into a job's shot, a siege, a rocket waiting, a clear, a hunt); and the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
@@ -354,10 +354,48 @@ local function line_worm_nearest(rec, row, ask)
   -- (A nest or worm standing before it takes the round: that one first.)
   return best and arms_line.first_hit(rec, best, list, info)
 end
+-- What walks about of `list`, characters too and whoever struck first: a clear is ordered.
+local function walkers(list)
+  local out = {}
+  for _, u in ipairs(list) do
+    if enemies.moves(u.type) then out[#out + 1] = u end
+  end
+  return out
+end
+-- The clear's own list (`ask.about()`, scanned only when a target is chosen again), and a search round the body.
+local function scanned(_, _, _, ask) return walkers(ask.about()) end
+local function walking(rec, from, range) return walkers(enemies.near(rec.entity.surface, rec.entity.force, from, range)) end
+M.SCAN_EVERY = 4 -- ticks a clear's choice and its list stand
+-- The one that matters most to what is worn, held a few ticks while it lives and is in range; else the nearest of the group.
+local function priority_or_nearest(rec, row, ask)
+  local from, foe = ask.from, ask.held
+  local unit = foe and foe.target.valid and game.tick - foe.seen < M.SCAN_EVERY and util.distance(from, foe.target.position) <= ask.range and foe.target
+  if not unit then
+    local units = row.who(rec, from, ask.range, ask)
+    unit = units[1] and threat.priority(units, from, threat.worn(rec.entity), foe, ask.range)
+    foe = unit and {target = unit, tick = foe and foe.target == unit and foe.tick or game.tick, seen = game.tick} or nil
+  end
+  return unit or geometry.nearest(ask.group, from), foe
+end
+-- The nearest of those near at the last look (`ask.about`, only on a look; else the one held), else the nearest of the hunted.
+-- (What roams near is a fact of the hunt, which keeps off the same ones: which is shot is said here.)
+local function biting_or_hunted(rec, row, ask)
+  local at, held = rec.entity.position, ask.held
+  if ask.about then held = geometry.nearest(row.who(rec, ask.from, ask.range, ask), at) end
+  return held and held.valid and held or geometry.nearest(ask.group, at), held
+end
 -- The first of the list, not the nearest.
 local function first(rec, row, ask) return row.who(rec, ask.from, ask.range, ask)[1] end
 -- The plan's gun (`ask.slot`): only what to fire at.
-local function given(rec, row, ask) return {target = row.order(rec, row, ask), slot = ask.slot, range = ask.range} end
+local function given(rec, row, ask)
+  local target, held = row.order(rec, row, ask)
+  return {target = target, slot = ask.slot, range = ask.range, held = held}
+end
+-- The plan's other gun (`ask.alt`, one that blasts nothing) while anything that walks is that close; `held`: whether it is.
+local function alternate(rec, row, ask)
+  local close = row.who(rec, rec.entity.position, ask.range, ask)[1] ~= nil
+  return {slot = close and ask.alt or ask.slot, held = close}
+end
 -- The first other loaded gun than `ask.slot` that blasts nothing; nothing to fire at.
 local function spare(rec, _, ask)
   local slots = rec.entity.get_inventory(defines.inventory.character_ammo)
@@ -375,6 +413,9 @@ local ROWS = {
   -- (Who is on it is a fact of the siege, kept by it for its steps and counts too: which of them is shot, and with what, is said here.)
   siege_off = {who = about, order = first, gun = given}, -- a siege with nothing of the nest in reach
   stand_by = {gun = spare}, -- the atomic rocket waiting to leave
+  clear = {who = scanned, order = priority_or_nearest, gun = given}, -- a clear, on foot or from a vehicle
+  too_close = {who = walking, gun = alternate}, -- a clear on foot with an area gun
+  hunt = {who = about, order = biting_or_hunted, gun = given}, -- a hunt of loose units, with the gun in hand
 }
 -- {target, slot, range, held} for `purpose` (a row of ROWS); `target` nil: nothing to fire at. `ask`: facts and the plan's gun
 -- (from, range, slot), never an order. `held`: what was chosen last; it goes in and comes back, and the asker keeps it (on foot

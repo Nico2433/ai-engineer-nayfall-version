@@ -1,7 +1,7 @@
 -- Clear job stages: pick, guard, prepare, approach, wait, reload, recover, board, advance, fight.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
-local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local words = require("scripts.words.init")
 local enemies = require("scripts.core.enemies")
 local how_near = require("scripts.knowledge.calm")
@@ -472,10 +472,9 @@ function stages.board(rec, job)
   job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
   next_stage(job, "combat")
 end
--- What to shoot at: the biter in range that matters most (threat.priority), else the nearest of the group.
 -- The hostile things within `range` of the engineer, scanned at most every SCAN_EVERY ticks (aim runs every tick; they move a few
--- tenths of a tile in that time, and what it picks from them is measured from their live positions).
-local SCAN_EVERY = 4
+-- tenths of a tile in that time, and what is picked from them is measured from their live positions).
+local SCAN_EVERY = engineer.SCAN_EVERY
 local function nearby(e, job, range)
   local c = job.scan
   if c and c.range == range and game.tick >= c.tick and game.tick - c.tick < SCAN_EVERY then
@@ -487,24 +486,14 @@ local function nearby(e, job, range)
   job.scan = {tick = game.tick, range = range, list = list}
   return list
 end
-local function aim(e, job, from, range)
-  -- (Chosen again every SCAN_EVERY ticks, and at once when the one aimed at is gone or out of reach.)
-  local foe = job.foe
-  local unit = foe and foe.target.valid and game.tick - foe.seen < SCAN_EVERY and util.distance(from, foe.target.position) <= range and foe.target
-  if not unit then
-    local units = {}
-    for _, u in ipairs(nearby(e, job, range)) do
-      if enemies.moves(u.type) then units[#units + 1] = u end
-    end
-    unit = units[1] and threat.priority(units, from, threat.worn(e), foe, range)
-    job.foe = unit and {target = unit, tick = foe and foe.target == unit and foe.tick or game.tick, seen = game.tick} or nil
-  end
-  local target, td
-  for _, t in ipairs(alive(job.group)) do
-    local d = util.distance(from, t.position)
-    if not td or d < td then target, td = t, d end
-  end
-  return unit or target, target, td
+-- The nearest left of the group and how far: where to walk or drive.
+local function nearest_left(job, from) return geometry.nearest(alive(job.group), from) end
+-- What to shoot at from `from` (crew/shot, row `clear`); the one held is the job's.
+local function aim(rec, job, from, range)
+  local shot = engineer.choose(rec, "clear", {from = from, range = range, held = job.foe, group = alive(job.group),
+    about = function() return nearby(rec.entity, job, range) end})
+  job.foe = shot.held
+  return shot.target
 end
 local function shoot(rec, target, from, range, guard)
   if target and util.distance(from, target.position) <= range then
@@ -517,7 +506,8 @@ end
 function stages.advance(rec, job)
   local e = rec.entity
   if hurt(rec, job) then return end
-  local _, target = aim(e, job, e.position, job.plan.range)
+  aim(rec, job, e.position, job.plan.range) -- (so the fight's first tick has its list and target)
+  local target = nearest_left(job, e.position)
   if not target then next_stage(job, "pick") return end
   job.safe = job.safe or ground(e, away(target.position, e.position, math.max(reach_of(target) + 12, util.NEST_CLEARANCE)))
   job.stand = job.stand or ground(e, away(target.position, e.position, job.plan.range - 3))
@@ -532,7 +522,8 @@ end
 function stages.fight(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then cease(rec) return end
-  local shot, target, td = aim(e, job, e.position, plan.range)
+  local shot = aim(rec, job, e.position, plan.range)
+  local target, td = nearest_left(job, e.position)
   if not target then
     cease(rec)
     job.safe, job.stand = nil, nil
@@ -546,10 +537,8 @@ function stages.fight(rec, job)
   if (plan.blast or 0) > 0 and plan.alt then
     -- (Looked for every 5 ticks, and the answer kept between: a surface search every tick for something a unit takes seconds to change.)
     if game.tick >= (job.close_at or 0) then
-      job.close_at, job.close = game.tick + 5, false
-      for _, u in ipairs(defense.hostile_near(e, plan.blast + 6)) do
-        if enemies.moves(u.type) then job.close = true break end
-      end
+      job.close_at = game.tick + 5
+      job.close = engineer.choose(rec, "too_close", {range = plan.blast + 6, slot = plan.gun, alt = plan.alt}).held
     end
     if job.close then
       gun = plan.alt
@@ -587,4 +576,4 @@ end
 ---------------------------------------------------------------------------
 -- Siege stages
 
-return {load_up = load_up, aim = aim, cease = cease, judge = judge, hurt = hurt, shoot = shoot}
+return {load_up = load_up, aim = aim, nearest_left = nearest_left, cease = cease, judge = judge, hurt = hurt, shoot = shoot}

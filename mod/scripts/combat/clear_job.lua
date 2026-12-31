@@ -53,6 +53,7 @@ local home = clear_scan.home
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
 local aim = clear_stages.aim
+local nearest_left = clear_stages.nearest_left
 local cease = clear_stages.cease
 local hurt = clear_stages.hurt
 local shoot = clear_stages.shoot
@@ -79,7 +80,8 @@ function stages.drive(rec, job)
   job.home = job.home or util.pos(v.position)
   job.full = job.full or v.health
   if e.vehicle == v then board_load(rec, job) end
-  local _, target, td = aim(e, job, v.position, job.plan.range)
+  aim(rec, job, v.position, job.plan.range) -- (so the fight's first tick has its list and target)
+  local target, td = nearest_left(job, v.position)
   if not target then
     if e.vehicle == v then engineer.leave_vehicle(rec) end
     cease(rec)
@@ -129,7 +131,7 @@ function stages.combat(rec, job)
     job.engaged = engaged
   end
   if engaged then job.center = {x = engaged.position.x, y = engaged.position.y} end
-  local shot = aim(e, job, v.position, plan.range)
+  local shot = aim(rec, job, v.position, plan.range)
   if not engaged then
     -- (Nothing left but biters: seen off from the seat, not stepped out among.)
     job.clearing = job.clearing or game.tick
@@ -194,7 +196,7 @@ function stages.leave(rec, job)
   if not (v.valid and e.vehicle == v) then return finish(rec, job, job.leave_why and words.say(job.leave_why) or "the vehicle is gone") end
   if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, nil) end
   local center = job.center or e.position
-  local shot = aim(e, job, v.position, plan.range)
+  local shot = aim(rec, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
   -- (This group is done and another waits, nothing on it: it goes straight on from the seat, driving, not out and in again.)
   if not job.leave_why and #alive(job.group) == 0 and not defense.any_hostile(e, 20) then
@@ -343,25 +345,27 @@ function stages.hunt(rec, job)
     local d = util.distance(e.position, u.position)
     if not nd or d < nd then nearest, nd = u, d end
   end
+  local roaming -- (only on a look)
   if game.tick % 5 == 0 then
-    -- (What is shot at is the nearest that roams, whether or not it is one of the hunted: the survivors still on their way to the guns
-    -- are not, and biting they were never fired at.)
-    local list, biting, bd = {}, nil, nil
+    -- (What is shot at may be any that roams, not only the hunted: the survivors still on their way to the guns are not, and biting
+    -- they were never fired at.)
+    local list = {}
+    roaming = {}
     for _, u in ipairs(defense.hostile_near(e, math.max(range, 14))) do
       if enemies.is_roaming(u.type) then
-        local d = util.distance(e.position, u.position)
-        if d <= 14 then list[#list + 1] = u end
-        if not bd or d < bd then biting, bd = u, d end
+        roaming[#roaming + 1] = u
+        if util.distance(e.position, u.position) <= 14 then list[#list + 1] = u end
       end
     end
-    job.biting = biting
     rec.defense = rec.defense or {}
     if #list > 0 then job.move = defense.kite(rec, list)
     elseif nd > range - 2 and not job.holding then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
     else job.move = nil end
   end
   motion.step(rec, job.move)
-  shoot(rec, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
+  local shot = engineer.choose(rec, "hunt", {about = roaming, group = units, held = job.biting})
+  job.biting = shot.held
+  shoot(rec, shot.target, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
 -- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it. Shelling from among
