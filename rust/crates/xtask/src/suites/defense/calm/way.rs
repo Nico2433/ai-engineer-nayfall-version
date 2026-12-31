@@ -368,5 +368,30 @@ pub(super) async fn defence_walks(server: &Server) -> R<()> {
             check!(case, x < 70.0, "its own work turns back: {x}");
         }
     }
+    // (A lone biter on the building, no gun to meet it with: the mend stays, and goes soon after that biter is gone, not half a minute on.)
+    let _feed = stage(server, "small-biter", 0, 0, 0).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface r.rests=nil e.get_inventory(defines.inventory.character_armor).clear() e.insert{name='repair-pack',count=5} \
+        local t=s.create_entity{name='storage-chest',position={8.5,0.5},force=e.force} mod('core.built').add(r,t) t.health=300 mod('guard_places').damaged(t) \
+        local b=s.create_entity{name='medium-biter',position={8,3},force='enemy'} b.destructible=false b.commandable.set_command{type=defines.command.attack,target=t,distraction=defines.distraction.none} storage.t_biter=b \
+        mod('combat.mend').look() rcon.print(1)").await?;
+    wait_ticks(server, 90).await?;
+    let health = num(
+        server,
+        "rcon.print(game.surfaces[1].find_entities_filtered{name='storage-chest'}[1].health)",
+    )
+    .await?;
+    let stayed = modl(server, "local r=storage.engineers[0] storage.t_biter.destroy() rcon.print(r.job and r.job.kind or 'none')").await?;
+    check!(
+        case,
+        stayed.trim() == "none" && health < 300.0,
+        "scene: it stayed back from the biter: {stayed} {health}"
+    );
+    wait_ticks(server, 900).await?;
+    let mended = num(server, "local t=game.surfaces[1].find_entities_filtered{name='storage-chest'}[1] rcon.print(t.health==t.max_health and 1 or 0)").await?;
+    check!(
+        case,
+        mended == 1.0,
+        "the biter dead, it is mended within 15 s: {mended}"
+    );
     Ok(())
 }
