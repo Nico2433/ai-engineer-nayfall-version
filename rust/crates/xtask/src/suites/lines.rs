@@ -99,6 +99,10 @@ async fn body(server: &Server) -> R<()> {
             .await?;
         let same = id.as_str().unwrap_or("");
         check_eq!("lines/mined", own.trim(), format!("{same} true {same} true 0"), "the engineer's own asking plans nothing new");
+        // What other goals may count on from it is what the drills with ore give, not what was planned.
+        const COUNTED: &str = "storage.hands_off = nil rcon.print(math.floor((mod('goals').hands_off(storage.engineers[0])['iron-plate'] or 0) + 0.5))";
+        let half = server.mod_lua(COUNTED).await?;
+        check_eq!("lines/mined", half.trim(), "15", "half its drills dry: it counts for half");
         let beside = game.tool("goal", json!({"item": "iron-plate", "per_minute": 30})).await?;
         check!(
             "lines/mined",
@@ -132,6 +136,8 @@ async fn body(server: &Server) -> R<()> {
             "the line says its ore is gone: {dry}"
         );
         check!("lines/mined", said.len() == 1, "said once: {said:?}");
+        let none = server.mod_lua(COUNTED).await?;
+        check_eq!("lines/mined", none.trim(), "0", "all its drills dry: it counts for nothing");
         let again = game.tool("goal", json!({"item": "iron-plate", "per_minute": 30})).await?;
         check!("lines/mined", again.ok && again.result["id"] != id, "planned again: {} {}", again.result, again.error);
         println!("Lines test passed.");
