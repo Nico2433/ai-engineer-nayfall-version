@@ -179,7 +179,7 @@ local function finish(rec, job, stopped)
   if job.siege and job.siege.short then
     local n = 0
     for _, t in ipairs(job.turrets or {}) do if t.valid then n = n + 1 end end
-    stopped = job.siege.short .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
+    stopped = words.say(job.siege.short) .. ". " .. (n == 0 and "My turrets are taken back" or (n .. " of my turrets stay there: I couldn't get to them"))
   end
   turret_filter.off(job)
   -- (Its turrets went on while it got away: with nothing left standing it wasn't stopped.)
