@@ -16,6 +16,19 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# (The rules of `check` are mostly regexes over the whole mod: unoptimized they take ten times as long.)
+[profile.dev.package.regex-automata]
+opt-level = 2
+
+[profile.dev.package.regex-syntax]
+opt-level = 2
+
+[profile.dev.package.aho-corasick]
+opt-level = 2
+
+[profile.dev.package.memchr]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 strip = true
