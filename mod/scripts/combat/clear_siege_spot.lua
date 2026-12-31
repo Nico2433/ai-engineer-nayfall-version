@@ -165,8 +165,9 @@ function M.stands_of(group, spot, range, cover, hold)
 end
 -- The next stand of a siege by leaps, on from `from` (where its turrets are): straight at the nearest of `group`, else 45 degrees
 -- to a side; as far as the turrets there still cover (`cover`: their reach) and LEAP at most, less when that reaches all of
--- `group`; never within a reach, on ground that takes `proto`, and with one of them in `range` of it. Nil: there is none.
-function M.leap_spot(e, group, from, proto, range, cover, n, hold)
+-- `group`; never within a reach, on ground that takes `proto`, by a way that's fit (`clear_way(p)`), and with one of them in
+-- `range` of it. Nil: there is none.
+function M.leap_spot(e, group, from, proto, range, cover, n, hold, clear_way)
   local first
   for _, t in ipairs(group) do
     if not first or util.distance(from, t.position) < util.distance(from, first.position) then first = t end
@@ -193,7 +194,7 @@ function M.leap_spot(e, group, from, proto, range, cover, n, hold)
       local reaches = false
       for _, t in ipairs(group) do reaches = reaches or util.distance(p, t.position) <= range - 1 end
       local at = geometry.toward(p, f, SIEGE_FRONT)
-      if reaches and stands(e, p, 3) and takes(e, proto, at) and M.clear_to_lay(e, p, f, n) then return {stand = p, at = at, first = f} end
+      if reaches and stands(e, p, 3) and takes(e, proto, at) and M.clear_to_lay(e, p, f, n) and (not clear_way or clear_way(p)) then return {stand = p, at = at, first = f} end
     end
   end
 end

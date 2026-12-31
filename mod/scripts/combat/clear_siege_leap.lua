@@ -1,10 +1,13 @@
 -- When a siege by leaps goes on: from a stand at the gun's full reach to the next one nearer, the turrets behind left standing.
 -- Where the next stand is, clear_siege_spot says; putting it up and walking there is clear_siege's.
 local util = require("scripts.core.util")
+local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
 local defense = require("scripts.combat.defense")
 local clear_walk = require("scripts.combat.clear_walk")
 local siege_spot = require("scripts.combat.clear_siege_spot")
+
+local STRIP = 3 -- tiles to each side of the straight line its walk may take
 
 local M = {}
 
@@ -42,12 +45,13 @@ function M.bring(rec, job, left)
 end
 
 -- The next stand, to leap to now ({stand, at}); or nil and "wait" (something is near), "back" (the
--- oldest stand's turrets are wanted first) or nothing: no leap from here.
-function M.ready(rec, job, left, near)
+-- oldest stand's turrets are wanted first) or nothing: no leap from here. `arm`: the reach it goes on for (the gun's).
+function M.ready(rec, job, left, near, arm)
   local s, e, plan = job.siege, rec.entity, job.plan
   local last = s.stands and s.stands[#s.stands]
   if not (s.leaps and last) then return nil end
   if near then return nil, "wait" end
+  if s.burnt and game.tick < s.look_at then return nil, "wait" end -- (burning ground: asked again twice a second)
   -- (Filled by its own hands before it goes, at every stand they reach: the upkeep fills only with an enemy near, and a leap
   -- needs none. Each with its own rounds, as written when it was put down: a support turret's are not the gun turrets'.)
   local function fill()
@@ -59,7 +63,21 @@ function M.ready(rec, job, left, near)
     end
   end
   local cover = gunproto.attack(prototypes.entity[plan.proto]).range
-  local to = siege_spot.leap_spot(e, left, job.stand, plan.proto, plan.range, cover, plan.n, plan.hold)
+  local burnt, longest = false, 0
+  local function clear_way(p) -- (what a wave spat and died on burns for a while: not over that, by another side or later)
+    local far = util.distance(e.position, p)
+    local fires = defense.h.hazards_at(e.surface, geometry.toward(e.position, p, far / 2), far / 2 + 4, job.pool_reach)
+    for _, f in ipairs(fires) do if type(f) ~= "table" then longest = math.max(longest, f.prototype.initial_lifetime or 0) end end
+    for d = 0, far do
+      if defense.h.burning(fires, geometry.toward(e.position, p, d), STRIP) > 0 then burnt = true return false end
+    end
+    return true
+  end
+  local to = siege_spot.leap_spot(e, left, job.stand, plan.proto, arm or plan.range, cover, plan.n, plan.hold, clear_way)
+  -- (Pools die by themselves; what later spits feed may not: with no way in twice a pool's life, no leap, and the position
+  -- moves the old way.)
+  s.burnt = not to and burnt and (s.burnt or game.tick) or nil
+  if s.burnt and game.tick - s.burnt < math.max(2 * longest, 600) then s.look_at = game.tick + 30 return nil, "wait" end
   local back = to and e.get_item_count(plan.turret) < plan.n and #s.stands > 1
   -- (What goes along is taken up first: no rounds are put into it for the ones that stay to go without.)
   if to and not back then
