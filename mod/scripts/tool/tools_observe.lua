@@ -31,6 +31,7 @@ local index_view = require("scripts.production.index_view")
 local defense = require("scripts.combat.defense")
 require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
+local put_away = require("scripts.core.put_away")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
 local deaths = require("scripts.crew.deaths")
@@ -686,7 +687,7 @@ tools.memory = function(rec, args)
     local at = spot()
     if not at then util.fail("chest needs x, y: the chest that was pointed at") end
     -- (Every chest the point covers, as the ping's "N of your chests" counts them: a ping is never exactly on one.)
-    local done = memory.designate_at(rec, at, args.role, {name = args.name, instead = args.instead == true, by = by})
+    local done, left = memory.designate_at(rec, at, args.role, {name = args.name, instead = args.instead == true, by = by})
     local chest, c = done[1].entity, done[1].entry
     local what = #done > 1 and (#done .. " chests round " .. geometry.short_text(at)) or ("the " .. chest.name .. " at " .. geometry.short_text(chest.position))
     memory.told(rec, by, "gave me " .. what .. " as my " .. c.role .. " chest" .. (#done > 1 and "s" or ""))
@@ -695,7 +696,19 @@ tools.memory = function(rec, args)
       chests = #done > 1 and #done or nil, named = #done > 1 and c.name and "the name is the nearest chest's" or nil,
       contents = util.contents(chest.get_inventory(defines.inventory.chest)),
       same_role = same > 1 and (same .. " " .. c.role .. " chests now: all are used") or nil}
-    if c.role == "storage" then
+    if #left > 0 then
+      local where = {}
+      for i, x in ipairs(left) do where[i] = geometry.short_text(x.position) end
+      out.left_out = #left .. " of the " .. (#done + #left) .. " chests there are NOT remembered, no room (at most " .. memory.MAX_CHESTS ..
+        " a planet): " .. table.concat(where, ", ") .. ". For those, have others forgotten (memory action=forget id=N), then call this again."
+    end
+    local worked = 0
+    for _, x in ipairs(done) do if put_away.worked(x.entity) then worked = worked + 1 end end
+    if worked > 0 then
+      out.note = (worked == #done and "A loader or arm works on it" or ("A loader or arm works on " .. worked .. " of them")) ..
+        ": I take from there but won't put things in."
+    end
+    if c.role == "storage" and worked == 0 then
       local spare = {}
       for _, it in ipairs(stash.spare(rec)) do spare[#spare + 1] = {item = it[1], count = it[2]} end
       if #spare > 0 then

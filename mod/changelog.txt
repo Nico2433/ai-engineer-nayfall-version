@@ -128,6 +128,7 @@ Date: 26. 12. 2026
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.
     - A turret of a fight that is put up again where it fell (by robots, or by you) is loaded again and taken back with the others.
+    - Spare gear goes back only to the chest it came from or a kit chest, never into a chest a loader or inserter works on.
     - What is brought to the landing pad counts for the research step that asked for it, instead of being asked for again.
     - A belt line's fuel chest that you upgraded is still refilled.
     - A fight with a worm that outranges the gun is no longer judged worse just after a shot: the walk up to it is counted at a walking pace.

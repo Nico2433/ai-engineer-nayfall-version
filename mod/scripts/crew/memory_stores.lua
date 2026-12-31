@@ -3,6 +3,7 @@
 
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
+local put_away = require("scripts.core.put_away")
 
 local P = {}
 
@@ -23,14 +24,18 @@ function P.init(M)
 
   -- Where `items` ({{item, count, quality (when not normal)}}) go among `tiers` (lists of chest entities, any role: the caller says which, best first): within a tier
   -- each item goes to a chest that already holds it and has room, else to the first with room, nearest the engineer first; what a tier
-  -- can't take goes on to the next tier. Returns the placements {{item, count, quality, chest}} and what no chest took {{item, count,
+  -- can't take goes on to the next tier. A chest a loader or an arm works on is none of them (core/put_away). Returns the placements {{item, count, quality, chest}} and what no chest took {{item, count,
   -- quality}}; nothing is moved.
   function M.store_plan(rec, tiers, items)
     local from = rec.entity.position
-    local sorted = {}
+    local sorted, worked = {}, {}
+    local function free(c)
+      if worked[c.unit_number] == nil then worked[c.unit_number] = put_away.worked(c) end
+      return not worked[c.unit_number]
+    end
     for t, chests in ipairs(tiers) do
       local list = {}
-      for _, c in ipairs(chests) do if c and c.valid and c.unit_number then list[#list + 1] = c end end
+      for _, c in ipairs(chests) do if c and c.valid and c.unit_number and free(c) then list[#list + 1] = c end end
       table.sort(list, geometry.nearer(from))
       sorted[t] = list
     end
