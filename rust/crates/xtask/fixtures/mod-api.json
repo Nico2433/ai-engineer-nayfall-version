@@ -1503,11 +1503,13 @@
   },
   "clear_vehicle": {
     "FUEL_RESERVE": "number",
+    "blocked": "function",
     "board_load": "function",
     "fleet_guns": "function",
     "held_report": "function",
     "retarget": "function",
     "tune": "table",
+    "tune_ammo": "function",
     "usable_rounds": "function",
     "vehicle_gun": "function",
     "vehicle_plan": "function",
@@ -1892,6 +1894,7 @@
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
+    "blast_on": "function",
     "burnt": "function",
     "carried": "function",
     "combat_drive": "function",
@@ -1961,7 +1964,8 @@
     "vehicle_kinds": "function",
     "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "widest_area": "function"
   },
   "defense_ammo": {
     "AMMO_FILL": "number",
@@ -2096,6 +2100,7 @@
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
+    "blast_on": "function",
     "burnt": "function",
     "carried": "function",
     "combat_drive": "function",
@@ -2165,7 +2170,8 @@
     "vehicle_kinds": "function",
     "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "widest_area": "function"
   },
   "defense_status": {
     "UPKEEP_TICKS": "number",
@@ -2185,6 +2191,7 @@
     "best_fuel": "function",
     "better": "function",
     "blast_blocker": "function",
+    "blast_on": "function",
     "burnt": "function",
     "carried": "function",
     "combat_drive": "function",
@@ -2254,7 +2261,8 @@
     "vehicle_kinds": "function",
     "watch_reloads": "function",
     "wear_best": "function",
-    "why_unfitted": "function"
+    "why_unfitted": "function",
+    "widest_area": "function"
   },
   "defense_upkeep": {
     "fight_topup": "function",
@@ -5041,6 +5049,7 @@
   "shot": {
     "BADLY_HURT": "number",
     "SCAN_EVERY": "number",
+    "aim_may_fire": "function",
     "choose": "function",
     "clear_to_fire": "function",
     "engage": "function",
