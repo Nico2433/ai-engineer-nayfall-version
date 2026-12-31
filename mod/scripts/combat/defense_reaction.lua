@@ -401,12 +401,12 @@ end
 -- the clear counted on them. One it can't pick up goes to the job waiting under it (its end picks it up), else it is returned.
 local CLEARS = 60 * 60
 local function take_back(rec, job)
-  local e = rec.entity
   local under = chain.under(job, "clear") -- (also one still waiting for what it makes)
   if not (under or game.tick - (rec.clear_ended or -CLEARS) < CLEARS) then return nil end
   local left
-  for _, t in ipairs(job.put or {}) do
-    if t.valid and not e.mine_entity(t) then
+  local _, kept = fight_turret.take_up(rec, job.put or {})
+  for _, t in ipairs(kept) do
+    if t.valid then
       if under then
         under.turrets = under.turrets or {}
         under.turrets[#under.turrets + 1] = t

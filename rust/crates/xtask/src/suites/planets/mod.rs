@@ -280,12 +280,24 @@ pub async fn run() -> R<()> {
             ));
         }
     }
+    // `CASE=a,b`: only those of the obsidiax checks, none of the planets' own.
+    let only: Option<Vec<String>> =
+        crate::case::selector("CASE").map(|c| c.split(',').map(|n| n.trim().to_string()).collect());
+    const CASES: [&str; 2] = ["cube-cycle", "farm-supply"];
+    if let Some(n) = only.iter().flatten().find(|n| !CASES.contains(&n.as_str())) {
+        return Err(format!(
+            "No planets CASE {n}; there are {}",
+            CASES.join(", ")
+        ));
+    }
+    let all = only.is_none();
+    let asked = |case: &str| only.as_ref().is_none_or(|o| o.iter().any(|n| n == case));
     // The brief of a case started twice (a new server each time) must be the same: it's from map generation only.
     let again = "gleba";
     with_session("planets", async |session| {
         let briefs = RefCell::new(BTreeMap::new());
         let mut failed = 0;
-        for name in &names {
+        for name in names.iter().filter(|_| all) {
             let o = options(name, ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| one(name, &briefs, server).await)
@@ -317,7 +329,7 @@ pub async fn run() -> R<()> {
                 eprintln!("{again} again: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "fulgora") {
+        if all && names.iter().any(|n| n == "fulgora") {
             let o = options("fulgora", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -331,7 +343,7 @@ pub async fn run() -> R<()> {
                 eprintln!("fulgora busy machines: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "fulgora") {
+        if all && names.iter().any(|n| n == "fulgora") {
             let o = options("fulgora", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -345,7 +357,7 @@ pub async fn run() -> R<()> {
                 eprintln!("fulgora night corpse: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "fulgora") {
+        if all && names.iter().any(|n| n == "fulgora") {
             let o = options("fulgora", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -359,7 +371,7 @@ pub async fn run() -> R<()> {
                 eprintln!("fulgora recycler: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "fulgora") {
+        if all && names.iter().any(|n| n == "fulgora") {
             let o = options("fulgora", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -373,7 +385,7 @@ pub async fn run() -> R<()> {
                 eprintln!("fulgora sorting fresh: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "fulgora") {
+        if all && names.iter().any(|n| n == "fulgora") {
             for (science, drill) in [(false, false), (true, false), (false, true)] {
                 let o = options("fulgora", ports::PLANETS)?;
                 let r = session
@@ -391,7 +403,7 @@ pub async fn run() -> R<()> {
                 }
             }
         }
-        if names.iter().any(|n| n == "gleba") {
+        if all && names.iter().any(|n| n == "gleba") {
             let o = options("gleba", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -405,7 +417,7 @@ pub async fn run() -> R<()> {
                 eprintln!("gleba burns: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "nauvis") {
+        if all && names.iter().any(|n| n == "nauvis") {
             let o = options("nauvis", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -419,7 +431,7 @@ pub async fn run() -> R<()> {
                 eprintln!("wood base: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "nauvis") {
+        if all && names.iter().any(|n| n == "nauvis") {
             let o = options("nauvis", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -433,7 +445,7 @@ pub async fn run() -> R<()> {
                 eprintln!("no coal ore: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "nauvis") {
+        if all && names.iter().any(|n| n == "nauvis") {
             let mut o = options("nauvis", ports::PLANETS)?;
             burns::coal_no_fuel(&mut o);
             let r = session
@@ -448,7 +460,7 @@ pub async fn run() -> R<()> {
                 eprintln!("coal no fuel: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if all && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -462,7 +474,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax cube fuel: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if asked("cube-cycle") && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -500,7 +512,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax cube bootstrap: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if asked("farm-supply") && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -514,7 +526,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax farm supply: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if all && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -528,7 +540,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax far lava: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if all && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -545,7 +557,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax seed loop: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "nauvis") {
+        if all && names.iter().any(|n| n == "nauvis") {
             let mut o = options("nauvis", ports::PLANETS)?;
             o.space_age = true;
             let r = session
@@ -560,7 +572,7 @@ pub async fn run() -> R<()> {
                 eprintln!("nauvis with Space Age: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if all && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -574,7 +586,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax mid-run exhaust: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if all && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -588,7 +600,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax soak: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if all && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {
@@ -602,7 +614,7 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax no coal: FAILED {e}");
             }
         }
-        if names.iter().any(|n| n == "obsidiax") {
+        if all && names.iter().any(|n| n == "obsidiax") {
             let o = options("obsidiax", ports::PLANETS)?;
             let r = session
                 .server(o, async |server: &Server| {

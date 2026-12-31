@@ -342,7 +342,7 @@ function P.init(M, shared)
       if standing and not column then
         util.fail("Goal " .. goal.id .. "'s plan puts two parts on one spot and part of it stands: cancel it and ask again")
       end
-      if standing then goal.moving, goal.was_complete, b.placed = true, nil, nil
+      if standing then goal.moving, b.placed = true, nil
       else
         goal.block = nil
         if goal.outpost then goal.outpost.places = nil end

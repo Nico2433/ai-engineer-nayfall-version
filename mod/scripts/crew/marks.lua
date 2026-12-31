@@ -131,6 +131,13 @@ local function describe(e, p)
   return #parts > 0 and table.concat(parts, "; ") or nil
 end
 
+-- What `t` (msg_tick or request_since) holds for one speaker to engineer `id`. (A number: a save from before they were kept apart.)
+local function by_speaker(t, id, index)
+  local v = (t or {})[id]
+  if type(v) == "table" then return v[index] end
+  return v
+end
+
 -- `text` as engineer `id` gets it from player `index` (whose links without a surface are on `default`):
 -- well-formed [gps] links as plain (x,y) and what stands there, "(x,y on <surface>)" off the engineer's surface, malformed ones left
 -- as they are; then that player's pings from the last RECENT ticks ("[Bob pinged (-65.5,-17.5) 20s ago]").
@@ -153,6 +160,7 @@ function M.annotate(id, index, text, default)
   -- to give (M.current), as the ones at a ping are.
   storage.request_points = storage.request_points or {}
   local points = {}
+  local who = index or 0
   local function point(x, y)
     x, y = tonumber(x), tonumber(y)
     if x and y and here and #points < 8 then points[#points + 1] = {x = x, y = y, surface = here, tick = game.tick, by = "message", index = index} end
@@ -163,13 +171,20 @@ function M.annotate(id, index, text, default)
     for _, q in ipairs(points) do if q.x == tonumber(x) and q.y == tonumber(y) then dup = true end end
     if not dup then point(x, y) end
   end
+  -- (Somebody else's stay: each speaker's message takes the place of their own.)
+  for _, p in ipairs(storage.request_points[id] or {}) do
+    if p.index ~= index then points[#points + 1] = p end
+  end
   storage.request_points[id] = points
   -- Newest first, the ones sent with this message marked: the model acted on a ping 114 s old rather than the one sent just now.
-  -- (`request_since`: when the owner's previous message came; pings after it belong to this request: M.current.)
+  -- (`request_since`: when the speaker's previous message came; pings after it belong to this request: M.current.)
   storage.msg_tick = storage.msg_tick or {}
   storage.request_since = storage.request_since or {}
-  storage.request_since[id] = storage.msg_tick[id] or 0
-  storage.msg_tick[id] = game.tick
+  local last = by_speaker(storage.msg_tick, id, who) or 0
+  for t, tick in pairs({[storage.request_since] = last, [storage.msg_tick] = game.tick}) do
+    if type(t[id]) ~= "table" then t[id] = {} end
+    t[id][who] = tick
+  end
   local mine = {}
   for _, p in ipairs((storage.pings or {})[id] or {}) do
     if p.index == index and game.tick - p.tick <= RECENT and still_ok(rec, e, p) then mine[#mine + 1] = p end
@@ -177,7 +192,7 @@ function M.annotate(id, index, text, default)
   table.sort(mine, function(a, b) return a.tick > b.tick end)
   local notes = {}
   for _, p in ipairs(mine) do
-    local new = p.tick > storage.request_since[id]
+    local new = p.tick > last
     notes[#notes + 1] = "[" .. (new and "NEW ping with this message" or "earlier ping, an old one") .. " from " .. p.by .. " at " .. at(p.x, p.y) .. ", " ..
       math.floor((game.tick - p.tick) / 60) .. "s ago" .. (function() local d = e and e.valid and describe(e, p) return d and (": " .. d) or "" end)() .. "]"
   end
@@ -290,6 +305,9 @@ local function asker_index(rec)
   return state == "owner" and rec.owner or (state == "guest" and who.index) or nil
 end
 
+-- When the asker's last message to the engineer came, or nil.
+function M.asked_at(rec) return by_speaker(storage.msg_tick, rec.id, asker_index(rec) or rec.owner or 0) end
+
 -- The pings of the asker's current request for engineer `id`: those made since the message before it (annotate), newest first; only the
 -- asker's own and still valid, never a third player's.
 function M.current(id)
@@ -297,7 +315,7 @@ function M.current(id)
   local index = rec and asker_index(rec)
   if not index then return {} end
   local e = rec.entity
-  local since = (storage.request_since or {})[id] or 0
+  local since = by_speaker(storage.request_since, id, index) or 0
   local out = {}
   for _, p in ipairs((storage.pings or {})[id] or {}) do
     if p.tick > since and p.index == index and still_ok(rec, e, p) then

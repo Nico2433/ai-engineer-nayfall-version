@@ -227,8 +227,8 @@ function P.clear_way(rec, steps, places)
         if id and not seen[id] and ground.movable(rec, other) and not own[other.name .. "@" .. key_of(other.position)]
           and not (other.name == name and util.distance(other.position, step) < 0.1) then
           seen[id] = true
+          local item = other.prototype.items_to_place_this and other.prototype.items_to_place_this[1]
           if other.type == "electric-pole" then
-            local item = other.prototype.items_to_place_this and other.prototype.items_to_place_this[1]
             local to = pole_swap(e, other, off())
             if to and item then
               out[#out + 1] = {action = "place", item = item.name, x = to.x, y = to.y}
@@ -245,8 +245,8 @@ function P.clear_way(rec, steps, places)
               for _, a in ipairs(ok and off() or {}) do
                 if box[1][1] < a[2][1] and a[1][1] < box[2][1] and box[1][2] < a[2][2] and a[1][2] < box[2][2] then ok = false; break end
               end
-              if ok then
-                out[#out + 1] = {action = "place", item = other.name, x = to.x, y = to.y}
+              if ok and item then
+                out[#out + 1] = {action = "place", item = item.name, x = to.x, y = to.y}
                 avoid[#avoid + 1] = box
                 break
               end
