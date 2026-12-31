@@ -49,7 +49,7 @@ local function reaches(proto)
 end
 local CLOSE_TILES = 8    -- short of the gun's reach by no more than this, it walks the rest itself
 local CLOSE_TICKS = 300  -- and no longer than this without a target
-local LEAP_CLOSE = 5     -- and of a siege by leaps no farther from its turrets than this
+local LEAP_CLOSE = 10    -- and of a siege by leaps no nearer the target than this past its turrets' stand
 -- How far round it is looked for who is coming, on the way in and laid short of the stand. 40: past what a biter or spitter
 -- notices it from (30), with ten tiles to spare - with nothing on the move nearer, nothing has it in sight.
 local QUIET_TILES = 40
@@ -72,6 +72,29 @@ local function name_support(job, e, first)
   end
   job.siege.filtered = not area and job.siege.support or nil
 end
+local function movers(e, range)
+  local out = {}
+  for _, u in ipairs(defense.hostile_near(e, range)) do
+    if enemies.moves(u.type) then out[#out + 1] = u end
+  end
+  return out
+end
+-- A walk refused with its own turrets right beside it: the engine's path request is stricter than the body (between two turrets
+-- it can walk out, and `walkable.flood` says so, yet no path is given from there). In quiet, the nearest one is taken up, to be
+-- asked again: one at a time, so no more than opens the way; it goes up again ahead. True when one was.
+local BOXED = 4 -- tiles: a turret farther off than this walls nobody in
+local function free_way(rec, job)
+  local e = rec.entity
+  if movers(e, QUIET_TILES)[1] then return false end
+  local near, nd
+  for _, t in ipairs(job.turrets or {}) do
+    local d = t.valid and util.distance(t.position, e.position)
+    if d and d <= BOXED and (not nd or d < nd) then near, nd = t, d end
+  end
+  if not near then return false end
+  clear_walk.tally(job)
+  return clear_walk.pick_up(rec, job, true, {near}) > 0
+end
 local WALK_TRIES = 4 -- spots round a nest tried before it gives the siege up: a path request each, answered in the walk's own time
 local function no_way(s)
   return "no place to lay the siege from can be walked to (" .. s.tries .. (s.tries == 1 and " spot" or " spots") .. " tried, the nearest at " ..
@@ -90,6 +113,7 @@ local function to_spot(rec, job, spot)
   local s, e = job.siege, rec.entity
   engineer.halt(rec)
   job.current, job.detour = nil, nil
+  if free_way(rec, job) then return false end -- (the spot isn't to blame: no try is counted)
   s.tries = (s.tries or 0) + 1
   s.walk_why = tostring(type(there) == "table" and there.message or there)
   if not s.nearest or util.distance(e.position, spot) < util.distance(e.position, s.nearest) then s.nearest = {x = spot.x, y = spot.y} end
@@ -206,13 +230,6 @@ local function stand_up(rec, job, to)
   next_stage(job, "siege_fire")
   return true
 end
-local function movers(e, range)
-  local out = {}
-  for _, u in ipairs(defense.hostile_near(e, range)) do
-    if enemies.moves(u.type) then out[#out + 1] = u end
-  end
-  return out
-end
 -- The units on the move that have it in sight, each by its own notice, whether it meets them on foot, and if not whether
 -- turrets may go up where it stands: not within reach of a worm or another's gun (calm's "reload" row asks that). All looked for
 -- every 5 ticks (match.meets measured at 0.4 to 0.7 ms with 25 to 85 units of the owner's mods round it: not every tick).
@@ -307,12 +324,14 @@ local function close_on(e, left, range, from)
   -- (Its own group's reach isn't all there is: not where, or by where, another worm or gun reaches. Asked each tick, the
   -- straight step goes by this too.)
   local spot = geometry.toward(near.position, e.position, range - 3)
-  -- (By leaps never farther from its turrets than LEAP_CLOSE: as far toward there as that allows, if the gun reaches from it.)
-  if from and util.distance(from, spot) > LEAP_CLOSE then
+  -- (By leaps never more than LEAP_CLOSE nearer the target than its stand is - measured toward the target, so that walking
+  -- round its own row costs none of it: as far toward there as that allows, if the gun reaches from it.)
+  local function on(p) return util.distance(from, near.position) - util.distance(p, near.position) end
+  if from and on(spot) > LEAP_CLOSE then
     local most
     for d = 0.5, util.distance(e.position, spot), 0.5 do
       local p = geometry.toward(e.position, spot, d)
-      if util.distance(from, p) > LEAP_CLOSE then break end
+      if on(p) > LEAP_CLOSE then break end
       most = p
     end
     if not most or util.distance(most, near.position) > range - 1 then return nil end

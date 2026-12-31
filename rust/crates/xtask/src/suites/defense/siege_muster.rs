@@ -31,11 +31,13 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegeworm") {
         session.server(options(), closing).await?;
         session.server(options(), crowded).await?;
+        session.server(options(), wedged).await?;
     }
     if wanted("siegeleap") {
         let mut o = options();
         o.fixture_mods = vec![long_gun_mod()];
         session.server(o, leaps).await?;
+        session.server(options(), topped).await?;
     }
     if wanted("siegemove") {
         session.server(options(), moves).await?;
@@ -54,6 +56,28 @@ fn long_gun_mod() -> (String, Vec<(String, String)>) {
             ("data.lua".to_string(), data.to_string()),
         ],
     )
+}
+
+/// At a leap the siege tops up what its hands reach: a support turret of another kind gets its own rounds, and what the
+/// upkeep holds it should have is not changed to the gun turrets'.
+async fn topped(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let _feed = kitnext::world(server).await?;
+    let got = modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.job=nil e.teleport({0,0}) \
+        for _,v in pairs(s.find_entities_filtered{area={{-20,-20},{20,20}}}) do if v~=e then v.destroy() end end \
+        e.clear_items_inside() e.insert{name='firearm-magazine',count=100} e.insert{name='rocket',count=20} \
+        local t=s.create_entity{name='rocket-turret',position={-3,0},force=e.force} t.insert{name='rocket',count=2} \
+        local n=s.create_entity{name='biter-spawner',position={90,0},force='enemy'} \
+        local job={plan={n=1,turret='gun-turret',proto='gun-turret',tammo='firearm-magazine',each=5,range=36},stand={x=0,y=0},turrets={t},loads={[t.unit_number]={ammo='rocket',each=5}},\
+          siege={leaps=true,stands={{at={x=0,y=0},turrets={t}}}}} \
+        mod('clear_siege_leap').ready(r,job,{n},false) local l=job.loads[t.unit_number] \
+        rcon.print(l.ammo..' '..t.get_item_count('rocket')..' '..t.get_item_count('firearm-magazine'))").await?;
+    check!(
+        case,
+        got.trim() == "rocket 5 0",
+        "it holds its own rounds, topped up, and is still to hold them: {got}"
+    );
+    Ok(())
 }
 
 /// The farthest any turret of ours is taken up from, in tiles (`storage.taken`): no farther than its hands reach.
@@ -207,7 +231,7 @@ async fn leaps(server: &Server) -> R<()> {
     );
     check!(
         case,
-        got["off"].as_f64() <= Some(6.5),
+        got["off"].as_f64() <= Some(11.5),
         "never far ahead of its turrets: {got}"
     );
     check!(case, got["up"] == 0, "it takes them all back: {got}");
@@ -414,6 +438,34 @@ async fn crowded(server: &Server) -> R<()> {
         case,
         got.trim() == "true",
         "a nest among another group's worms is still taken: {got}"
+    );
+    Ok(())
+}
+
+/// Its own turrets left standing right beside it, as a move leaves them: the walk on is refused though there is a way out.
+/// It takes those in its hands' reach and goes on; the siege isn't given up.
+async fn wedged(server: &Server) -> R<()> {
+    let case = "defense/siegeworm";
+    let (mut feed, done, failed) = set_off(server, 60).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local j=r.job local s=e.surface \
+        local x,y=math.floor(e.position.x),math.floor(e.position.y) e.teleport({x+0.1,y+0.5}) j.turrets=j.turrets or {} \
+        for _,p in ipairs({{-1,0},{1,1},{2,3}}) do j.turrets[#j.turrets+1]=s.create_entity{name='gun-turret',position={x+p[1],y+p[2]},force=e.force} j.placed=j.placed+1 end \
+        j.current=nil rcon.print(1)").await?;
+    server
+        .until("the siege ends", 120.0, async || {
+            feed.poll().await?;
+            Ok((feed.count("job_done") > done || feed.count("job_failed") > failed).then_some(()))
+        })
+        .await?;
+    let end = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    check!(
+        case,
+        end["nests_left"] == 0 && end["worms_left"] == 0,
+        "wedged between its own turrets, it gets on and the siege goes on to the end: {end}"
     );
     Ok(())
 }
