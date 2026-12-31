@@ -5,9 +5,9 @@
 # Read at any depth by the answer to a path (jobs_walking.walk_waiting), and by what says, stops or gives up a job.
 # Who ordered it (core/access.asker), read when it was given; its tick runs as them.
 asker table job/jobs
-walk table crew/vehicle_route job/jobs job/jobs_chests job/jobs_gather job/jobs_group job/jobs_making job/jobs_own_stock job/jobs_supply job/jobs_walking job/kind_ghosts job/kind_insert job/kind_mine job/kind_recover job/kind_walk job/obtain job/put_down
+walk table crew/vehicle_route job/jobs job/jobs_chests job/jobs_gather job/jobs_group job/jobs_making job/jobs_own_stock job/jobs_supply job/jobs_walking job/kind_ghosts job/kind_insert job/kind_mine job/kind_place job/kind_recover job/kind_walk job/obtain job/put_down
 current table combat/clear_job combat/clear_siege combat/clear_stages combat/clear_walk combat/defense_reaction combat/defense_status combat/defense_volley combat/mend combat/storm combat/vehicle combat/vehicle_remote crew/vehicle_route job/kind_deconstruct job/kind_steps job/look
-making table job/jobs_chests job/jobs_making job/kind_ghosts job/kind_insert
+making table job/jobs_chests job/jobs_making job/kind_ghosts job/kind_insert job/kind_place
 gather table job/jobs_chests job/jobs_gather job/kind_insert
 stock table job/obtain
 # Read of any waiting order or job: as a prototype's name after a change of mods (core/gone.lua), in the sum of what is on its
@@ -40,7 +40,7 @@ auto table auto/autopilot auto/autopilot_keep job/jobs
 block any job/jobs
 task any job/jobs
 owed table combat/kit_stock
-steps table combat/ammo_upgrade combat/arm combat/clear_siege combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_status combat/defense_upkeep combat/kit_stock combat/mend combat/own_trips job/kind_fetch_craft job/kind_steps job/look tool/tools_recipes
+steps table combat/ammo_upgrade combat/arm combat/clear_siege combat/clear_stages combat/defense_artillery combat/defense_fortify combat/defense_status combat/defense_upkeep combat/kit_stock combat/mend combat/own_trips job/kind_fetch_craft job/kind_place job/kind_steps job/look tool/tools_recipes
 index number job/kind_ghosts job/kind_steps job/look
 wait_from number job/jobs_machines job/jobs_own_stock job/obtain
 collect table job/jobs_own_stock job/obtain

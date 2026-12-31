@@ -8,6 +8,5 @@ job/ground production/goals # whose ground a spot is (goals.reservation) is GROU
 job/jobs_making production/goals # which fuel this world gives is goals' to say
 job/jobs_policy production/goals # which fuel this world gives is goals' to say
 job/kind_insert production/goals # a farm goal counts what its tower is fed
-job/kind_place production/goals # what it places may be a goal's tower or part, and its fuel
 knowledge/warm combat/kit # the warm-up names every cache of prototypes, kit's among them
 ui/director crew/engineer # the camera follows the engineer chosen

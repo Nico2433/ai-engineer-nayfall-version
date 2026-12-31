@@ -4,7 +4,6 @@
 local words = require("scripts.words.init")
 local pole_facts = require("scripts.knowledge.poles")
 local sorted = require("scripts.core.sorted")
-local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local proto = require("scripts.core.proto")
 local sources = require("scripts.knowledge.sources")
@@ -241,16 +240,7 @@ local RECIPE_SLICE = 1400
   -- (The facade's name for knowledge/fuel's answer, for the callers that have it: a new one asks knowledge/fuel.)
   M.fuel_item = fuel_facts.fuel_item
 
-  -- The fuel `e` works with here when it takes `n` of one: the world's own, but while it hasn't that many of it and holds as much coal, the
-  -- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack. `coal_there()`, when
-  -- given: the coal its chests hold, which is coal to be had as well. Where nothing to burn is to be had at all, what `e` holds that
-  -- burns (fuel_facts.instead).
-  function M.work_fuel(e, n, coal_there)
-    local fuel = M.fuel_item(e.surface, e.force)
-    if e.get_item_count(fuel) >= n then return fuel end
-    if fuel ~= "coal" and fuel_facts.coal_burns() and (util.held(e, "coal") >= n or coal_there and coal_there() >= n) then return "coal" end
-    return fuel_facts.instead(e, n) or fuel
-  end
+  M.work_fuel = fuel_facts.work_fuel
 
   -- The fuel the engineer gives burner `proto` (an entity prototype) on `surface` around `center`: the world's
   -- own fuel where it burns in it and can be had (Nauvis: coal), else the best that can (reach.fuel_for:

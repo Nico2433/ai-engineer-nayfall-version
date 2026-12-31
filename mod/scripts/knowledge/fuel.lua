@@ -4,6 +4,7 @@ local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
 local sorted = require("scripts.core.sorted")
 local core_proto = require("scripts.core.proto")
+local util = require("scripts.core.util")
 
 local M = {}
 
@@ -89,6 +90,17 @@ function M.instead(e, n)
     if e.get_item_count(s.name) >= n then enough[#enough + 1] = s.name end
   end
   return core_proto.best_fuel(enough, burner.fuel_categories) or reach.held_fuel(burner, e)
+end
+
+-- The fuel `e` works with here when it takes `n` of one: the world's own, but while it hasn't that many of it and holds as much coal, the
+-- coal (a map may have none and somebody have brought it): wood was chopped with two hundred of it in the pack. `coal_there()`, when
+-- given: the coal its chests hold, which is coal to be had as well. Where nothing to burn is to be had at all, what `e` holds that
+-- burns (M.instead).
+function M.work_fuel(e, n, coal_there)
+  local fuel = M.fuel_item(e.surface, e.force)
+  if e.get_item_count(fuel) >= n then return fuel end
+  if fuel ~= "coal" and M.coal_burns() and (util.held(e, "coal") >= n or coal_there and coal_there() >= n) then return "coal" end
+  return M.instead(e, n) or fuel
 end
 
 return M
