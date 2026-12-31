@@ -371,7 +371,7 @@ function stages.fleet(rec, job)
     end
     return head_home(job)
   end
-  if game.tick - job.since > clear_scan.GROUP_TICKS * 2 then return head_home(job, "they didn't finish them") end
+  if clear_scan.stalled(job, #left, clear_scan.GROUP_TICKS * 2) then return head_home(job, "they didn't finish them") end
 
   local engaged = job.engaged
   if not (engaged and engaged.valid) or job.standing ~= #fighting then

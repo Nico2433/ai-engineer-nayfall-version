@@ -457,8 +457,9 @@ function stages.recover(rec, job)
   local there, why = walk(rec, job, job.stand, true, true, 4, true)
   if why then return finish(rec, job, why) end
   if not there then return end
+  local plan = job.plan
   -- (A siege whose nest is dead: a wave on its way is let come to the turrets while they stand, loaded, for TAKE_UP_WAIT at most - counted from when it first came for them, once for all of them, however many goes that takes.)
-  if job.plan.method == "siege" and not job.over and not job.after_recover and job.turrets[1] then
+  if plan.method == "siege" and not job.over and not job.after_recover and job.turrets[1] then
     local e = rec.entity
     job.packing = job.packing or game.tick
     if game.tick - job.packing < TAKE_UP_WAIT and how_near.foe(e.surface, e.force, e.position, "take_up", enemies.ROAMING_TYPES, true) then return end
@@ -580,7 +581,7 @@ function stages.fight(rec, job)
     next_stage(job, "pick")
     return
   end
-  if game.tick - job.since > GROUP_TICKS then cease(rec) return finish(rec, job, "I couldn't finish the nest on foot with " .. plan.ammo) end
+  if clear_scan.stalled(job, #alive(job.group), GROUP_TICKS) then cease(rec) return finish(rec, job, "I couldn't finish the nest on foot with " .. plan.ammo) end
   -- (An area gun (explosive rockets) gives way to the one that blasts nothing when something comes close; and holds fire when its blast
   -- would reach something of ours: engineer.shoot_guard.)
   local gun, range = plan.gun, plan.range
