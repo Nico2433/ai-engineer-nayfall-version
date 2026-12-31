@@ -122,6 +122,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Moving a mod's turret out of a build's way no longer fails when its item is named differently.
     - A mod's burner drill that feeds a furnace is now refueled.
     - A replacement vehicle is now taken up even when it already remembers six vehicles.
     - In multiplayer, another player's message no longer makes it treat your ping as an old one or forget the places you named.
