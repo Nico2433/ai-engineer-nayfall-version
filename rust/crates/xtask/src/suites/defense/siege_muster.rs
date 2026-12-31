@@ -1,5 +1,5 @@
 //! On the way to a siege's stand: what has it in sight and can't be met on foot has the turrets go up where it stands, and
-//! its own gun is silent while nothing has. `CASE=siegemet,siegequiet`.
+//! its own gun is silent while nothing has. `CASE=siegemet,siegequiet,siegeworm`.
 
 use super::*;
 
@@ -20,13 +20,17 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session
             .server(options(), async |s| met(s, "bare", 60, false).await)
             .await?;
-        // A worm beside the way: no turret goes up within its reach.
+        // A worm beside the way, reaching where it is met: it steps out of the reach and the turrets go up there.
         session
             .server(options(), async |s| met(s, "worm", 60, true).await)
             .await?;
     }
     if wanted("siegequiet") {
         session.server(options(), quiet).await?;
+    }
+    if wanted("siegeworm") {
+        session.server(options(), closing).await?;
+        session.server(options(), crowded).await?;
     }
     Ok(())
 }
@@ -119,7 +123,8 @@ async fn met(server: &Server, name: &str, x: i32, turrets: bool) -> R<()> {
             got["reached"] != true,
             "{name}: no turret stands within the worm's reach: {got}"
         );
-    } else if turrets {
+    }
+    if turrets {
         check!(
             case,
             got["most"].as_u64() > Some(0) && got["bitten"].as_u64() != Some(0),
@@ -137,6 +142,77 @@ async fn met(server: &Server, name: &str, x: i32, turrets: bool) -> R<()> {
             "{name}: with no turret to put up it gets away: {notes:?}"
         );
     }
+    Ok(())
+}
+
+/// What is left of the nest is a few tiles past the gun's reach, and a worm of no group of the order's reaches the spot
+/// that closes on it: it doesn't walk there.
+async fn closing(server: &Server) -> R<()> {
+    let case = "defense/siegeworm";
+    let (mut feed, done, failed) = set_off(server, 60).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server
+        .until("the siege fires", 120.0, async || {
+            let at = modl(server, &format!("local e={E} local j=storage.engineers[0].job \
+                if not (j and j.stage=='siege_fire') then rcon.print('') return end local s=e.surface \
+                local ux,uy=j.first.x-e.position.x,j.first.y-e.position.y local d=math.sqrt(ux*ux+uy*uy) ux,uy=ux/d,uy/d \
+                local function ahead(f,side) return {{e.position.x+ux*f-uy*side,e.position.y+uy*f+ux*side}} end \
+                for _,t in ipairs(j.group) do if t.valid then t.destroy() end end \
+                local n=s.create_entity{{name='biter-spawner',position=ahead(j.plan.range+5,0),force='enemy'}} \
+                j.group={{n}} j.all[#j.all+1]=n j.total=j.total+1 j.spawners=j.spawners+1 \
+                storage.worm=s.create_entity{{name='medium-worm-turret',position=ahead(33,6),force='enemy'}} storage.worm.destructible=false \
+                storage.near=1e9 rcon.print('set')")).await?;
+            Ok((at.trim() == "set").then_some(()))
+        })
+        .await?;
+    let look = format!(
+        "local e={E} local w=storage.worm if e and w.valid then storage.near=math.min(storage.near,mod('util').distance(e.position,w.position)) end \
+        rcon.print(helpers.table_to_json{{near=storage.near,reach=w.valid and w.prototype.attack_parameters.range,low=e and e.health}})"
+    );
+    let begin = std::time::Instant::now();
+    let mut got = json!(null);
+    while begin.elapsed().as_secs() < 90 {
+        feed.poll().await?;
+        got = serde_json::from_str(modl(server, &look).await?.trim()).map_err(|e| e.to_string())?;
+        if feed.count("job_done") > done || feed.count("job_failed") > failed {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+    println!(
+        "{case}: {got} {:?} {:?}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"]["result"]["stopped"].clone()),
+        &feed.of("job_failed")[failed..]
+    );
+    check!(
+        case,
+        got["near"].as_f64() > got["reach"].as_f64(),
+        "it never stands within that worm's reach: {got}"
+    );
+    Ok(())
+}
+
+/// A nest with another group's worms all round it: no side has a stand out of their reach, and it is still taken from the
+/// side it would have been.
+async fn crowded(server: &Server) -> R<()> {
+    let case = "defense/siegeworm";
+    let _feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 200, 0).await?;
+    let got = modl(server, &format!("local e={E} local s=e.surface \
+        s.request_to_generate_chunks({{80,0}},4) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{{area={{{{-20,-90}},{{180,90}}}}}}) do if v~=e then v.destroy() end end \
+        local tiles={{}} for x=-20,180 do for y=-90,90 do tiles[#tiles+1]={{name='grass-1',position={{x,y}}}} end end s.set_tiles(tiles) \
+        local nest=s.create_entity{{name='biter-spawner',position={{80,0}},force='enemy'}} \
+        for i=0,5 do local a=math.rad(60*i) s.create_entity{{name='medium-worm-turret',position={{80+50*math.cos(a),50*math.sin(a)}},force='enemy'}} end \
+        local p=mod('clear_siege_spot').positions(e,{{nest}},{{proto='gun-turret',range=36}}) \
+        rcon.print(tostring(p~=nil and p.reached==true))")).await?;
+    check!(
+        case,
+        got.trim() == "true",
+        "a nest among another group's worms is still taken: {got}"
+    );
     Ok(())
 }
 

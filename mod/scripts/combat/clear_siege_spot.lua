@@ -7,6 +7,7 @@ local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
 local arms_line = require("scripts.knowledge.arms_line")
 local arms = require("scripts.knowledge.arms")
+local calm = require("scripts.knowledge.calm")
 local compat = require("scripts.compat.loader")
 local clear_scan = require("scripts.combat.clear_scan")
 local standable = require("scripts.knowledge.refuge").standable
@@ -32,6 +33,10 @@ end
 local function stands(e, p, r)
   return not e.surface.is_chunk_generated({math.floor(p.x / 32), math.floor(p.y / 32)}) or e.surface.find_non_colliding_position("character", p, r, 0.5) ~= nil
 end
+
+-- Whether a body may stand at `p`: within reach of no worm and no other force's gun, whichever group they are of (calm's
+-- "reload" row asks that). Whoever picks a place for the engineer in a siege asks this.
+local function clear_of_guns(e, p) return calm.may(e, p, "reload").go end
 
 -- How near a nest its biters (the kind it mostly sends now) take notice; 0 for what is no nest.
 local function notice_of(t)
@@ -69,6 +74,42 @@ end
 
 local M = {}
 M.OFF_FIRE = OFF_FIRE
+
+-- Whether `n` turrets may go up round a body at `p` facing `first`: neither it nor the ends of their front (two rows of at
+-- most six, a little ahead: clear_walk.place) within reach of a worm or another's gun. (One question: the row judges each
+-- leg of the points it is given.) Else false and what reaches.
+function M.clear_to_lay(e, p, first, n)
+  local ux, uy = first.x - p.x, first.y - p.y
+  local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
+  ux, uy = ux / len, uy / len
+  local half = (math.min(math.ceil(n / 2), 6) - 1) * 1.1
+  local x, y = p.x + ux * SIEGE_FRONT, p.y + uy * SIEGE_FRONT
+  local answer = calm.may(e, p, "reload", {path = {p, {x = x - uy * half, y = y + ux * half}, {x = x + uy * half, y = y - ux * half}, p}})
+  return answer.go, answer.thing
+end
+
+-- The nearest ground out of every reach, up to STEP_OUT tiles from where it stands, for turrets that have to go up now:
+-- looked for straight away from what reaches it and to each side of that, and of the spots as near, the one farthest from
+-- `comers`. nil: it is in no reach, or there is none that near.
+local STEP_OUT = 15
+function M.step_out(e, comers, first, n)
+  local free, thing = M.clear_to_lay(e, e.position, first, n)
+  if free then return nil end
+  local away = math.atan2(e.position.y - thing.position.y, e.position.x - thing.position.x)
+  for d = 3, STEP_OUT, 3 do
+    local best, most
+    for _, turn in ipairs({0, 45, -45, 90, -90}) do
+      local a = away + math.rad(turn)
+      local p = {x = e.position.x + d * math.cos(a), y = e.position.y + d * math.sin(a)}
+      if stands(e, p, 1) and M.clear_to_lay(e, p, first, n) then
+        local near = math.huge
+        for _, u in ipairs(comers) do if u.valid then near = math.min(near, util.distance(u.position, p)) end end
+        if not most or near > most then best, most = p, near end
+      end
+    end
+    if best then return best end
+  end
+end
 -- The nearest ground off the fire under a body in a siege, by the stand's rule (`depth_along`, seen from the nearest of `group`) and
 -- out of any other worm's reach (where it already stands deeper than that: no deeper), by one of `turrets`, on a straight walk.
 -- One from which a target is in `range` goes first: it fires on. `burns(p)`: whether `p` is on burning ground. Nil: there is none.
@@ -220,6 +261,15 @@ function M.positions(e, group, opts)
     mult = threat.shot_stats(e.force, gunproto.attack(prototypes.item[opts.gun]), opts.ammo).mult
   end
   local best, least -- (`least`: asked with no turrets, only how far off it has to be, there is an answer with no ground anywhere too)
+  -- (`spare`: the best whose stand another gun reaches: taken only when no way clear of them does, so no nest is refused
+  -- for it that was taken before.)
+  local spare
+  local function better(pos, than)
+    if not than then return true end
+    if pos.reached ~= than.reached then return pos.reached end
+    if pos.reached then return pos.blocked < than.blocked or pos.blocked == than.blocked and pos.short < than.short end
+    return pos.depth < than.depth
+  end
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
     local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
@@ -240,14 +290,17 @@ function M.positions(e, group, opts)
     end
     if ok then
       if scenery then pos.blocked = arms_line.rounds_to_clear(scenery, pos.stand, group, info, mult) end
-      local better = not best
-      if best and pos.reached ~= best.reached then better = pos.reached
-      elseif best and pos.reached then better = pos.blocked < best.blocked or pos.blocked == best.blocked and pos.short < best.short
-      elseif best then better = pos.depth < best.depth end
-      if better then best = pos end
-      if best.reached and (way.again or best.blocked == 0 and best.short == 0) then break end
+      -- (Another group's worm may reach the stand on any side, straight on too, and the waiting spot.)
+      if opts.proto and not clear_of_guns(e, pos.stand) then
+        if better(pos, spare) then spare = pos end
+      else
+        if opts.proto and not clear_of_guns(e, pos.safe) then pos.safe = pos.stand end
+        if better(pos, best) then best = pos end
+        if best.reached and (way.again or best.blocked == 0 and best.short == 0) then break end
+      end
     end
   end
-  return best or least
+  if spare and spare.reached and not (best and best.reached) then return spare end
+  return best or spare or least
 end
 return M

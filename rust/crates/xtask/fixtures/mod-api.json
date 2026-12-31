@@ -1480,10 +1480,12 @@
   },
   "clear_siege_spot": {
     "OFF_FIRE": "number",
+    "clear_to_lay": "function",
     "gap": "function",
     "off_fire": "function",
     "positions": "function",
     "safe_names": "function",
+    "step_out": "function",
     "support_spot": "function"
   },
   "clear_stages": {
