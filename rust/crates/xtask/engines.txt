@@ -77,8 +77,8 @@
 1 powered core/smelter: by id on purpose: a network with nothing producing still counts
 1 powered knowledge/power: the power engine's own side
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
-2 put-down combat/clear_siege: walls and turrets put up in a fight, at once and within reach: no walk, no clearing
-1 put-down combat/clear_walk: a turret put up in a fight, at once and within reach
+1 put-down combat/clear_siege: walls put up in a fight, at once and within reach: no walk, no clearing
+1 put-down combat/fight_turret: a turret put up in a fight, at once and within reach
 1 put-down combat/defense_reaction: a turret put up in a fight, at once and within reach
 1 put-down combat/storm: a rod put up in a storm, at once and within reach
 3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all

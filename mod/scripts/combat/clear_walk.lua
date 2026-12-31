@@ -8,6 +8,7 @@ local geometry = require("scripts.core.geometry")
 local walkable = require("scripts.core.walkable")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
+local fight_turret = require("scripts.combat.fight_turret")
 local engineer = require("scripts.crew.engineer")
 local flight = require("scripts.knowledge.refuge")
 local motion = require("scripts.crew.motion")
@@ -305,13 +306,10 @@ end
 -- body. Where the spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight),
 -- the nearest ground outside it: a few tiles to each side. nil: none. `facing`: as util.off_bodies'.
 local function turret_spot(e, name, ideal, facing)
-  local function calm(p) return H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 end
   for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
     local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-    if p and util.can_build(e.surface, e.force, name, p, 0) and calm(p) then
-      local at = util.off_bodies(e.surface, e.force, name, p, facing, calm)
-      if at then return at end
-    end
+    local at = p and fight_turret.fits(e, name, p, facing)
+    if at then return at end
   end
 end
 -- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
@@ -336,14 +334,14 @@ local function place(rec, job, plan)
     if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
-      local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force, direction = facing(spot)}, {item = plan.turret})
-      -- (The game had room for it and it isn't there: another mod took it. No other spot is tried for that.)
-      if not t and util.can_build(e.surface, e.force, plan.proto, spot, 0) then job.taken = true break end
+      local t, why = fight_turret.put(rec, {item = plan.turret, name = plan.proto, at = spot, direction = facing(spot), ammo = plan.ammo,
+        each = plan.each, told = job})
+      -- (Another mod took it: no other spot is tried for that.)
+      if why == "taken" then job.taken = true break end
       if t then
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
         post(job, t, plan.turret)
-        defense.load_turret(rec, job, t, plan.ammo, plan.each)
       end
     end
   end

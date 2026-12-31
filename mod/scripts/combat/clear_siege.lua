@@ -10,6 +10,7 @@ local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local crafts = require("scripts.crew.crafts")
 local build_site = require("scripts.job.build_site")
+local fight_turret = require("scripts.combat.fight_turret")
 local threat = require("scripts.knowledge.threat")
 local gunproto = require("scripts.core.gun_proto")
 local engineer = require("scripts.crew.engineer")
@@ -152,14 +153,13 @@ local function fortify_siege(rec, job)
       -- (Asked again here: the position moves up as the nests fall.)
       local spot = support_spot(e, sup, job.group, first, job.stand, i)
       if spot then
-        local t = build_site.place(rec, {name = sup.proto, position = spot, force = e.force,
-          direction = util.facing(prototypes.entity[sup.proto], ux, uy)}, {item = sup.item})
+        local t = fight_turret.put(rec, {item = sup.item, name = sup.proto, at = spot,
+          direction = util.facing(prototypes.entity[sup.proto], ux, uy), ammo = sup.ammo, each = sup.each, told = job})
         if t then
           job.placed = job.placed + 1
           job.turrets[#job.turrets + 1] = t
           job.siege.support[#job.siege.support + 1] = t
           clear_walk.post(job, t, sup.item, true)
-          defense.load_turret(rec, job, t, sup.ammo, sup.each)
         end
       end
     end
