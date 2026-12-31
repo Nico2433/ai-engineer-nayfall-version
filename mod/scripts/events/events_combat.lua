@@ -39,12 +39,13 @@ end
 
 guard.on(defines.events.on_entity_died, function(event)
   local entity = event.entity
+  -- (A nest's or worm's death is heard for a clear's count alone: nothing below is for them.)
+  if entity.type == "unit-spawner" or entity.type == "turret" then clear_late.fell(entity) return end
   if entity.type == "space-platform-hub" then
     if entity.surface.platform then deaths.ship_lost(entity.surface.platform) end
     return
   end
   parts.died(entity)
-  if entity.type == "unit-spawner" or entity.type == "turret" then clear_late.fell(entity) end
   -- (A wall lost is only told: nothing is put back for it.)
   if entity.type == "wall" and defense.real_attack(entity, event) then defense.note_attack(entity, event.cause, true) end
   if not told[entity.type] then return end

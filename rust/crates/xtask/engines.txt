@@ -44,6 +44,7 @@
 1 seat crew/ship: the engineer as a cargo pod's passenger
 1 seat job/travel_ride: leaves the pod on arrival
 1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
+2 enemy combat/clear_late: the order's own answer (clear_estimate.fired_at, above), so the last look takes what the order would have
 2 first-product core/group: names a standing group by one product; who makes what is knowledge/index's, by handcraft.gives
 2 first-product core/smelter: only a tie-break, the recipe named as its main product first
 1 first-product job/kind_mine: what an entity drops when mined, not a recipe's
