@@ -537,7 +537,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
     mags = math.ceil(rounds / size)
     result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-      n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds + spot.blocked / gun.rate, rounds = rounds, reach = worst, depth = spot.depth, hold = hold}
+      n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds + spot.blocked / gun.rate, rounds = rounds, reach = worst, depth = spot.depth, hold = hold, unseen = spot.unseen}
     result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
     -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
     if spot.leaps then
@@ -687,8 +687,8 @@ local function choose(rec, job, group)
   table.insert(reasons, job.artillery_why or {code = "no_artillery_in_range"})
   local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
   local turret_no = no
-  -- A siege whenever one can be done: it never stands in any reach. The assault is for when none can; the estimate of both goes with
-  -- the plan.
+  -- A siege first when it stands out of the nests' notice with rounds enough: it never stands in any reach. From nearer, or short
+  -- of rounds, the assault's cost decides; the estimate of both goes with it.
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
   local fetch = not (job.sally or job.support_fetched or defense.kit.chased(rec))
   local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil,
@@ -700,8 +700,13 @@ local function choose(rec, job, group)
       seconds = math.floor(siege.seconds), shots = math.floor(siege.rounds), n = siege.n, turret = siege.turret,
       support = siege.support and {n = siege.support.n, item = siege.support.item} or nil,
       stands = siege.stands and siege.stands > 1 and siege.stands or nil, last = siege.stands and math.floor(siege.last)}
-    local chose = not plan and {code = "assault_cant"} or blocked and {code = "assault_way_unsafe"} or {code = "siege_first"}
-    siege.estimate = {assault = words.say(assault), siege = words.say(sieging), chosen = "siege", why = words.say(chose)}
+    -- (First only where it is one from far: out of the nests' notice, with rounds to spare. Else as it was: by the assault's cost.)
+    local far = siege.unseen and not siege.may_end_short
+    local pick_siege = not plan or blocked or far or (plan.cost or 0) > 0 or plan.n > 6
+    local chose = not plan and {code = "assault_cant"} or blocked and {code = "assault_way_unsafe"} or far and {code = "siege_first"} or
+      (plan.cost or 0) > 0 and {code = "assault_dashes"} or plan.n > 6 and {code = "assault_crowd", n = plan.n} or {code = "assault_quicker"}
+    siege.estimate = {assault = words.say(assault), siege = words.say(sieging), chosen = pick_siege and "siege" or "assault", why = words.say(chose)}
+    if not pick_siege then plan.method, plan.estimate = "turrets", siege.estimate return plan end
     siege.method, siege.estimate.support = "siege", siege.support_left and words.say(siege.support_left)
     return siege
   end

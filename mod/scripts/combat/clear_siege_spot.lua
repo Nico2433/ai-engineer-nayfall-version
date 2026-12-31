@@ -379,7 +379,8 @@ function M.positions(e, group, opts)
       if short < 0.1 then short = 0 end
     end
     far = math.max(far, dist)
-    ways[#ways + 1] = {leaps = leaps, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
+    ways[#ways + 1] = {leaps = leaps, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range,
+      unseen = dist + SIEGE_MARGIN >= depth_along(group, f, dx, dy, keep, types, true)}
   end
   if opts.again then add(true, opts.again.x, opts.again.y, true) end
   local function round(turns)
@@ -423,7 +424,7 @@ function M.positions(e, group, opts)
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
     local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
-      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, leaps = way.leaps, must = way.must, short = way.short, way = way.way}
+      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, unseen = way.unseen, leaps = way.leaps, must = way.must, short = way.short, way = way.way}
     local ok = not opts.proto or takes(e, opts.proto, pos.at)
     if opts.range then
       if not opts.proto and (not least or pos.must < least.must) then least = pos end
