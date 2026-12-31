@@ -16,7 +16,7 @@ local siege_spot = require("scripts.combat.clear_siege_spot")
 
 local EACH = 20  -- rounds a support turret is loaded with at most
 local LEAST = 4  -- and at least: fewer and it isn't worth laying
-local LAY = 1    -- seconds to put one down and pick it up, besides the walk out to it
+local LAY = 0.25 -- seconds each one adds, taken back afterwards; the walk out to them is one for all: they go up in one tick
 
 local M = {}
 
@@ -86,11 +86,14 @@ local function trip(e, stops, stand)
 end
 
 -- One kind's answer with `stock` more turrets (`more` rounds) than the pack's `held` (`spare` rounds); nil: none is laid.
-local function count(e, held, stock, spare, more, targets, seconds, cost)
+local function count(e, held, stock, spare, more, targets, seconds, walk)
   local most = math.min(clear_scan.SUPPORT_MOST, held + stock, math.floor((spare + more) / LEAST))
   -- (The first of the pack's is laid as it is; every other, and every one fetched, only for more than it costs to lay.)
-  local n = math.min(held, most, 1)
-  while n < most and saved(targets, seconds, n + 1) - saved(targets, seconds, n) > cost do n = n + 1 end
+  local free = math.min(held, most, 1)
+  local n = free
+  while n < most and saved(targets, seconds, n + 1) - saved(targets, seconds, n) > LAY do n = n + 1 end
+  -- (What is laid past that one has to pay for the walk, between them.)
+  if n > free and saved(targets, seconds, n) - saved(targets, seconds, free) <= walk + (n - free) * LAY then n = free end
   return n > 0 and n or nil
 end
 
@@ -159,12 +162,12 @@ function M.support(rec, ask)
       end
     end
     if at then
-      local cost = motion.walk_seconds(e, 2 * geometry.distance(from, at)) + LAY
+      local walk = motion.walk_seconds(e, 2 * geometry.distance(from, at))
       local spare, got = util.turret_spare(e, ammo), rounds[ammo] or {n = 0}
-      local own = any and count(e, held, 0, spare, 0, targets, ask.seconds, cost)
+      local own = any and count(e, held, 0, spare, 0, targets, ask.seconds, walk)
       local n = own
       local fetch
-      local with = any and stock + got.n > 0 and count(e, held, stock, spare, got.n, targets, ask.seconds, cost)
+      local with = any and stock + got.n > 0 and count(e, held, stock, spare, got.n, targets, ask.seconds, walk)
       if with then
         local each = math.max(math.min(math.floor((spare + got.n) / with), EACH), 1)
         local want = {}

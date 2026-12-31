@@ -222,6 +222,12 @@ async fn rest_and_shot(server: &Server) -> R<(Value, Value, Value)> {
                 .map_err(|e| e.to_string())?,
         );
     }
+    // Twelve of them in the pack for the same nine: they go up in one tick, so the walk out is one, not one each.
+    modl(server, "local e=storage.engineers[0].entity e.insert{name='mortar-turret',count=12} e.insert{name='mortar-bomb',count=240} rcon.print(1)").await?;
+    grown.push(
+        serde_json::from_str::<Value>(modl(server, ask).await?.trim())
+            .map_err(|e| e.to_string())?,
+    );
     Ok((
         rest,
         serde_json::from_str(shot.trim()).map_err(|e| e.to_string())?,
@@ -401,6 +407,12 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
             && grown[1]["fetch"] == json!(false)
             && grown[1]["why"].is_null(),
         "the trip is made for a nest of any size, and only when all is quiet: {grown}"
+    );
+    println!("{case}: twelve held {}", grown[2]);
+    check!(
+        case,
+        grown[2]["n"].as_u64() >= Some(4) && grown[2]["support"] == json!("mortar-turret"),
+        "with twelve held and nine targets the walk is charged once, and many are laid: {grown}"
     );
     check!(
         case,
