@@ -270,3 +270,128 @@ pub(super) async fn block_waits(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// The walks of the defence jobs are judged like any: an ordered fortify past a pack that means death is refused as `place`
+/// is, one it can beat is gone to, and a mend its own clock sends stays.
+pub(super) async fn defence_walks(server: &Server) -> R<()> {
+    let case = "defense/calmdefence";
+    const X: &str = "rcon.print(math.floor(game.surfaces[1].find_entities_filtered{type='character'}[1].position.x))";
+    const CLEAN: &str = "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil local e=r.entity e.teleport({0,0}) e.health=e.max_health rcon.print(1)";
+    let turrets = json!({"x": 80, "y": 0, "radius": 6, "turrets": 2, "walls": false});
+    for (kind, count, goes) in [("medium-biter", 30, false), ("small-biter", 2, true)] {
+        let mut feed = stage(server, kind, count, 40, 0).await?;
+        modl(server, "local e=storage.engineers[0].entity e.insert{name='gun-turret',count=3} e.insert{name='firearm-magazine',count=60} rcon.print(1)").await?;
+        if !goes {
+            let placed = feed
+                .game
+                .tool("place", json!({"item": "gun-turret", "x": 80, "y": 0}))
+                .await?;
+            wait_ticks(server, 600).await?;
+            feed.poll().await?;
+            let said = format!(
+                "{} {}",
+                placed.error,
+                feed.of("job_failed")
+                    .last()
+                    .map_or(String::new(), |e| e["data"].to_string())
+            );
+            check!(
+                case,
+                said.contains("sure death"),
+                "scene: `place` there is refused: {said}"
+            );
+            modl(server, CLEAN).await?;
+        }
+        let answer = feed.game.tool("fortify", turrets.clone()).await?;
+        wait_ticks(server, 900).await?;
+        feed.poll().await?;
+        let x = num(server, X).await?;
+        let said = format!(
+            "{:?} {} {} {}",
+            answer.result,
+            answer.error,
+            feed.of("job_done")
+                .last()
+                .map_or(String::new(), |e| e["data"].to_string()),
+            feed.of("job_failed")
+                .last()
+                .map_or(String::new(), |e| e["data"].to_string())
+        );
+        let stands = num(
+            server,
+            "rcon.print(game.surfaces[1].count_entities_filtered{name='gun-turret'})",
+        )
+        .await?;
+        println!("{case}: fortify past {count} {kind}: x {x}, turrets {stands}");
+        if goes {
+            check!(
+                case,
+                x > 60.0 && stands > 0.0,
+                "a pack it can beat: it goes: {x} {said}"
+            );
+        } else {
+            check!(
+                case,
+                x < 20.0 && stands == 0.0 && said.contains("sure death"),
+                "into sure death: refused, with why: {x} {said}"
+            );
+        }
+    }
+    // (A wall of ours bitten, 140 tiles off, the mend's own clock sending it. It looks at the spot before it leaves; the pack turns up
+    // across its way once it has left.)
+    let _feed = stage(server, "small-biter", 0, 0, 0).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity e.insert{name='repair-pack',count=5} \
+        local w=e.surface.create_entity{name='stone-wall',position={140,0},force=e.force} mod('core.built').add(r,w) w.health=100 mod('guard_places').damaged(w) rcon.print(1)").await?;
+    for (kind, count, goes) in [("medium-biter", 30, false), ("small-biter", 2, true)] {
+        modl(server, "for _,u in pairs(storage.foes or {}) do if u.valid then u.destroy() end end storage.foes={} local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil r.rests=nil \
+            r.entity.teleport({0,0}) r.defense.next_repair=nil rcon.print(1)").await?;
+        let sent = modl(server, "local r=storage.engineers[0] mod('combat.mend').look() rcon.print(r.job and r.job.kind or 'nothing')").await?;
+        check!(
+            case,
+            sent.trim() == "repair",
+            "scene: the mend sets out by its own clock: {sent}"
+        );
+        server
+            .until(
+                &format!("{case}: the mend is on its way"),
+                30.0,
+                async || Ok((num(server, X).await? > 10.0).then_some(())),
+            )
+            .await?;
+        foes(server, kind, count, 80, 0).await?;
+        wait_ticks(server, 900).await?;
+        let x = num(server, X).await?;
+        println!("{case}: mend, {count} {kind} on its way: x {x}");
+        if goes {
+            check!(case, x > 120.0, "a pack it can beat: it goes on: {x}");
+        } else {
+            check!(case, x < 70.0, "its own work turns back: {x}");
+        }
+    }
+    // (A lone biter on the building, no gun to meet it with: the mend stays, and goes soon after that biter is gone, not half a minute on.)
+    let _feed = stage(server, "small-biter", 0, 0, 0).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface r.rests=nil e.get_inventory(defines.inventory.character_armor).clear() e.insert{name='repair-pack',count=5} \
+        local t=s.create_entity{name='storage-chest',position={8.5,0.5},force=e.force} mod('core.built').add(r,t) t.health=300 mod('guard_places').damaged(t) \
+        local b=s.create_entity{name='medium-biter',position={8,3},force='enemy'} b.destructible=false b.commandable.set_command{type=defines.command.attack,target=t,distraction=defines.distraction.none} storage.t_biter=b \
+        mod('combat.mend').look() rcon.print(1)").await?;
+    wait_ticks(server, 90).await?;
+    let health = num(
+        server,
+        "rcon.print(game.surfaces[1].find_entities_filtered{name='storage-chest'}[1].health)",
+    )
+    .await?;
+    let stayed = modl(server, "local r=storage.engineers[0] storage.t_biter.destroy() rcon.print(r.job and r.job.kind or 'none')").await?;
+    check!(
+        case,
+        stayed.trim() == "none" && health < 300.0,
+        "scene: it stayed back from the biter: {stayed} {health}"
+    );
+    wait_ticks(server, 900).await?;
+    let mended = num(server, "local t=game.surfaces[1].find_entities_filtered{name='storage-chest'}[1] rcon.print(t.health==t.max_health and 1 or 0)").await?;
+    check!(
+        case,
+        mended == 1.0,
+        "the biter dead, it is mended within 15 s: {mended}"
+    );
+    Ok(())
+}

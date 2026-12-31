@@ -348,12 +348,19 @@ local function describe_units(units)
   for i, n in ipairs(names) do names[i] = by[n] .. " " .. n end
   return table.concat(names, ", ")
 end
--- The straight way from the engineer to `to`, roaming enemies within ROAMER_SEEN of it, group by group along it: why it isn't
--- safe on foot, or nil.
-local function route_threat(rec, to, ignore)
+-- The straight way from the engineer to `group`'s nearest member, roaming enemies within ROAMER_SEEN of it, group by group along it:
+-- why it isn't safe on foot, or nil.
+local function route_threat(rec, group)
   local e = rec.entity
   if e.vehicle then return nil end
-  local from = e.position
+  local from, to = e.position, group[1].position
+  -- (What stands at any of the group's nests is part of the nests' own estimate: a chain is longer than one nest's surroundings.)
+  local function own(u)
+    for _, nest in ipairs(group) do
+      if util.distance(u.position, nest.position) <= 40 then return true end
+    end
+    return false
+  end
   local d = util.distance(from, to)
   local steps = math.max(math.ceil(d / 25), 1)
   local seen = {}
@@ -361,8 +368,7 @@ local function route_threat(rec, to, ignore)
     local p = {x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps}
     local near = {}
     for _, u in ipairs(roamers(e, p, ROAMER_SEEN)) do
-      -- (What stands at the nest itself is part of the nest's own estimate.)
-      if not seen[u.unit_number] and util.distance(u.position, to) > 40 and not (ignore and ignore(u)) then
+      if not seen[u.unit_number] and not own(u) then
         seen[u.unit_number] = true
         near[#near + 1] = u
       end
@@ -676,7 +682,7 @@ local function choose(rec, job, group)
     if plan then plan.method = "on foot"; return plan end
     return nil, no
   end
-  local blocked = route_threat(rec, group[1].position)
+  local blocked = route_threat(rec, group)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   table.insert(reasons, job.artillery_why or {code = "no_artillery_in_range"})
   local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)

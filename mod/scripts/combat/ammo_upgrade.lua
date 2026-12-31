@@ -346,7 +346,7 @@ function M.upgrade(rec, e, all)
   -- (Other work doesn't hold back taking rounds that exist, nor making them when the turrets will need them: looked at below.)
   if not foe and (how_near.at(e, "gear") or (why and not only_work)) then d.better_at = nil return end
   local enemies = threat.enemies(e.surface, e.force, e.position, threat.AT_TURRET)
-  local steps, given, weakest, holding = {}, {}, nil, {}
+  local steps, given, weakest, holding, under = {}, {}, nil, {}, nil
   local from, seen, weighed = d.better_at or 0, 0, 0
   d.better_at = nil
   local function left(n) return math.max(spare(e, n, keep) - (given[n] or 0), 0) end
@@ -364,6 +364,7 @@ function M.upgrade(rec, e, all)
       from = foe and reload_safety.far_side(e, t)
       if not from then return true end
       steps[#steps + 1] = {action = "walk_to", x = from.x, y = from.y, bundle = #steps + 1}
+      under = true
     end
     given[name] = (given[name] or 0) + n
     steps[#steps + 1] = {action = "insert", item = name, count = n, x = t.position.x, y = t.position.y, swap = true, tag = "ammo",
@@ -396,6 +397,7 @@ function M.upgrade(rec, e, all)
   if d.better_at then d.next_better = game.tick + SOON end
   if #steps > 0 then
     jobs.start(rec, "upkeep", {steps = steps, tolerant = true, defense = "upkeep", describe = "putting better ammo into the turrets"})
+    rec.job.under_attack = under -- (loaded from where they don't reach: a reload, whose way is reload_safety's)
     return
   end
   if not weakest or d.better_at then return end
