@@ -100,6 +100,23 @@ local function straight(e, from, to, box)
   return surface.count_tiles_filtered{area = area, collision_mask = "player", limit = 1} == 0
 end
 
+-- Whether the straight way from `from` to `to`, at any angle, runs into a building of `e`'s own force (its gates open for it).
+local function crosses(e, from, to)
+  local len = geometry.distance(from, to)
+  local area = geometry.box(math.min(from.x, to.x) - HALF, math.min(from.y, to.y) - HALF, math.max(from.x, to.x) + HALF,
+    math.max(from.y, to.y) + HALF)
+  for _, c in ipairs(e.surface.find_entities_filtered{area = area, force = e.force, collision_mask = "player"}) do
+    if c ~= e and c.type ~= "character" and c.type ~= "gate" then
+      local box = c.bounding_box
+      for d = 0, len, STEP do
+        local p = geometry.toward(from, to, d)
+        if p.x > box.left_top.x - HALF and p.x < box.right_bottom.x + HALF and p.y > box.left_top.y - HALF and p.y < box.right_bottom.y + HALF then return true end
+      end
+    end
+  end
+  return false
+end
+
 -- Whether a straight way leads from `from` out of the flood's reach, `box` standing.
 local function straight_out(e, from, box)
   for _, d in ipairs(DIRS) do
@@ -486,7 +503,7 @@ end
 
 M.STEP, M.N, M.SIDE = STEP, N, SIDE
 M.index, M.free, M.survey, M.flood, M.open, M.spread = index, free, survey, flood, open, spread
-M.with, M.straight, M.straight_out = with, straight, straight_out
+M.with, M.straight, M.straight_out, M.crosses = with, straight, straight_out, crosses
 M.ground_of, M.tile, M.tiles_from, M.tiles_run = ground_of, tile, tiles_from, tiles_run
 
 return M

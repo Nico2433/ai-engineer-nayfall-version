@@ -31,6 +31,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegeworm") {
         session.server(options(), felling).await?;
         session.server(options(), felling_nothing).await?;
+        let mut o = options();
+        o.fixture_mods = vec![fat_turret_mod()];
+        session.server(o, ringed).await?;
         session.server(options(), short_of_it).await?;
         session
             .server(options(), async |s| taken_up(s, false, false).await)
@@ -207,6 +210,74 @@ async fn felling_nothing(server: &Server) -> R<()> {
         case,
         (7000..9500).contains(&ticks) && said.contains("didn't finish the nest in time"),
         "with nothing felled it gives up after two minutes and says why: {ticks} {said}"
+    );
+    Ok(())
+}
+
+/// A gun turret whose box leaves no body between two of them side by side.
+fn fat_turret_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name": "fat-turret-fixture", "version": "1.0.0", "title": "Fat turret", "author": "test", "factorio_version": "2.1", "dependencies": ["base"]}"#;
+    let data = "data.raw['ammo-turret']['gun-turret'].collision_box = {{-0.9, -0.9}, {0.9, 0.9}}";
+    (
+        "fat-turret-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+/// What is left is a tile past the gun's reach and its own turrets (mortars where a mod has them) stand all round it: no path,
+/// and a straight step only presses into them. It takes one up, walks through and shoots.
+async fn ringed(server: &Server) -> R<()> {
+    let case = "defense/siegeworm";
+    let (mut feed, done, failed) = set_off(server, 60).await?;
+    server
+        .until("the siege fires", 120.0, async || {
+            let at = modl(server, "local r=storage.engineers[0] local e=r.entity local j=r.job local s=e.surface \
+                if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+                for _,t in ipairs(j.group) do if t.valid then t.destroy() end end \
+                for _,u in ipairs(s.find_entities_filtered{force='enemy',type='unit'}) do u.destroy() end \
+                local x,y=math.floor(e.position.x)-8,math.floor(e.position.y) e.teleport({x,y}) \
+                local n=s.create_entity{name='biter-spawner',position={x+j.plan.range+3,y},force='enemy'} \
+                n.disabled_by_script=true j.group={n} j.all[#j.all+1]=n j.total=j.total+1 j.spawners=j.spawners+1 \
+                local kind=prototypes.entity['mortar-turret'] and 'mortar-turret' or 'gun-turret' storage.ring={x=x,y=y} \
+                for _,o in ipairs({{-2,-2},{0,-2},{2,-2},{-2,0},{2,0},{-2,2},{0,2},{2,2}}) do local t=s.create_entity{name=kind,position={x+o[1],y+o[2]},force=e.force} \
+                  j.turrets[#j.turrets+1]=t j.placed=j.placed+1 end \
+                storage.shut=game.tick rcon.print('shut')").await?;
+            Ok((at.trim() == "shut").then_some(()))
+        })
+        .await?;
+    let mut out = None;
+    let begin = std::time::Instant::now();
+    while out.is_none() && begin.elapsed().as_secs() < 40 {
+        feed.poll().await?;
+        let got = modl(server, &format!("local e={E} rcon.print(mod('util').distance(e.position,storage.ring)..' '..(game.tick-storage.shut))")).await?;
+        let (far, ticks) = got.trim().split_once(' ').ok_or("no look")?;
+        if far.parse::<f64>().map_err(|_| "no distance")? > 1.5 {
+            out = Some(ticks.parse::<u32>().map_err(|_| "no tick")?);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    server
+        .until("the siege ends", 120.0, async || {
+            feed.poll().await?;
+            Ok((feed.count("job_done") > done || feed.count("job_failed") > failed).then_some(()))
+        })
+        .await?;
+    let end = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!(
+        "{case}: ringed, out after {out:?} ticks, nests left {}",
+        end["nests_left"]
+    );
+    check!(
+        case,
+        out.is_some_and(|t| t < 200) && end["nests_left"] == 0,
+        "shut in by its own turrets, it takes one up and goes on to shoot: {out:?} {end}"
     );
     Ok(())
 }
