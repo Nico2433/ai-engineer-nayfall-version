@@ -137,14 +137,15 @@ local function by_row(rec, w, item, want)
   w.part = w.part or looking or left > 0
   if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
   if looking then return nil end
-  w.named, w.reason = supply.said(rec, no), item .. ":" .. (no and no.code or "none")
+  local function where(name, why) return supply.said(rec, why) or jobs.far_note and jobs.far_note(rec, name, want, true, true) end
+  w.named, w.reason = where(item, no), item .. ":" .. (no and no.code or "none")
   -- (Another fuel than coal is only what the world has: coal that is there and can't be taken is what a player sees.)
   if not w.named and item ~= "coal" and fuel_facts.coal_burns() then
     no = select(6, ask("coal", {}))
-    w.named = supply.said(rec, no)
-    if w.named then w.reason = "coal:" .. no.code end
+    w.named = where("coal", no)
+    if w.named then w.reason = "coal:" .. (no and no.code or "none") end
   end
-  w.short = w.named or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
+  w.short = w.named or "no " .. item .. " left to take for the burners"
 end
 
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
