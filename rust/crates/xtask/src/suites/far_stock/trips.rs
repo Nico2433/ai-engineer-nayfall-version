@@ -145,7 +145,7 @@ async fn steel(server: &Server) -> R<()> {
         println!("trips, steel {far} tiles off: {seen}");
         check!(
             "far-stock/trips",
-            seen["can"] == json!(want) && (seen["kind"] == "supply") == want,
+            seen["can"] == json!(want) && (seen["kind"] == "steps") == want,
             "{far} tiles: planning and fetching give one answer ({seen})"
         );
     }
