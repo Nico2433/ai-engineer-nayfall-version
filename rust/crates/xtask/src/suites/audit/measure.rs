@@ -322,6 +322,28 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // A science column let go because a mod took something of it gives its lane to the labs back.
+    case(
+        server,
+        "lane_freed",
+        r#"local L = mod('goals_ledger')
+        local pack = 'automation-science-pack'
+        local was, at = rec.auto, rec.auto_at
+        rec.auto, rec.auto_at = {science_lanes = {[pack] = 'south'}, science_head = 26, bus_slots = {['0'] = 'm12'}}, s.name
+        local goal = {id = 'm12', kind = 'automate', item = pack, recipe = pack, rate = 30, surface = s.name, force = f.name, origin = 'PLAYER', status = 'ACTIVE',
+          trace = {}, made = 0, units = {}, samples = {}, tasks = {{kind = 'RESEARCH', target = 'aie-no-such-technology', status = 'AVAILABLE'}},
+          block = {bus = {slot = 0}, placed = true, science = {pack = pack, lane = 'south'}, cells = {}, recipes = {pack}, outputs = {}}}
+        table.insert(L.book(rec.id).list, goal)
+        local ok, err = pcall(G.forget_missing)
+        local lanes = serpent.line(rec.auto.science_lanes)
+        local freed = not rec.auto.science_lanes[pack]
+        for i, g in ipairs(L.book(rec.id).list) do if g == goal then table.remove(L.book(rec.id).list, i) break end end
+        rec.auto, rec.auto_at = was, at
+        assert(ok, err)
+        assert(freed, 'the lane stays taken: ' .. lanes)"#,
+    )
+    .await?;
+
     // No well anywhere: asking for less doesn't help, and isn't offered.
     step(
         server,
