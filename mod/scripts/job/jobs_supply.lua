@@ -106,6 +106,12 @@ local function supply_done(rec, job, ph)
     ph.taken = ph.taken + got.taken
     ph.receipts[#ph.receipts + 1] = got.receipt
     gui.note(rec.id, got.receipt)
+    -- (The order's answer names each loose chest it took from, whatever its own report keeps of its steps: jobs.end_job.)
+    local order = rec.job
+    if got.loose and order then
+      order.loose = order.loose or {}
+      order.loose["(" .. got.at.x .. ", " .. got.at.y .. ")"] = true
+    end
   else
     ph.changed = why and words.say(why)
   end

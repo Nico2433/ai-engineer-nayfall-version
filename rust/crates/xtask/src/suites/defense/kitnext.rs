@@ -309,19 +309,19 @@ pub(super) async fn craft_sources(server: &Server) -> R<()> {
         made == 100.0 && done.contains("2 far chests"),
         "all made from the two far chests, said: {made} made, {done}"
     );
-    // A hand-filled chest of nobody's role: left alone, and the answer says where it is and why.
+    // A requester chest of nobody's role: left alone, and the answer says where it is and why.
     modl(
         server,
         &format!(
             "local e={E} e.clear_items_inside() for _,c in ipairs(storage.far) do c.destroy() end \
-             local c=e.surface.create_entity{{name='steel-chest',position={{-100.5,0.5}},force='player'}} c.insert{{name='wood',count=500}} rcon.print(1)"
+             local c=e.surface.create_entity{{name='requester-chest',position={{-100.5,0.5}},force='player'}} c.insert{{name='wood',count=500}} rcon.print(1)"
         ),
     )
     .await?;
     let done = craft_done(server, &mut feed, 30).await?;
     check!(
         case,
-        done.contains("-100") && done.contains("nothing fills or empties it"),
+        done.contains("-100") && done.contains("requester chest"),
         "the refusal names the chest and why: {done}"
     );
     // (Last: it leaves the base looked through.) A kit chest short of the wood: refused, nothing is taken, and nothing is said to
