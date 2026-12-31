@@ -400,7 +400,7 @@ function M.designate(rec, entity, role, opts)
     end
   end
   if not c then
-    if #m.chests >= MAX.chests then util.fail("You already have " .. #m.chests .. " chests: forget one first") end
+    if M.room(rec, entity.surface) <= 0 then M.no_room(rec, entity.surface) end
     c = {id = new_id(m), entity = entity, unit = entity.unit_number, x = entity.position.x, y = entity.position.y}
     script.register_on_object_destroyed(entity)
     m.chests[#m.chests + 1] = c
@@ -654,7 +654,7 @@ end
 function M.replaced(rec, order, entity)
   local old = order.pending
   order.pending = nil
-  local v = M.set_vehicle(rec, entity, old.label)
+  local v = M.set_vehicle(rec, entity, old.label, nil, true)
   order.vehicle = v.id
   changed(rec)
   gui.log(rec.id, rec.name or "Engineer", "I built a new " .. entity.name .. " in place of the one destroyed: it's " .. v.label .. ".")

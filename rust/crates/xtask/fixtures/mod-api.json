@@ -1201,9 +1201,11 @@
     "may": "function",
     "mine": "number",
     "outrun": "function",
+    "reach": "function",
     "replace": "number",
     "rest": "function",
     "rested": "function",
+    "round": "function",
     "seen": "function",
     "shelter": "number",
     "short_of": "function",
@@ -1221,10 +1223,12 @@
   },
   "calm_round": {
     "about": "function",
+    "abreast": "function",
     "of": "function",
     "way_round": "function"
   },
   "calm_walk": {
+    "MARGIN": "number",
     "carries": "function",
     "estimate": "function",
     "reached": "function"
@@ -1356,6 +1360,7 @@
     "detour_via": "function",
     "gap_for": "function",
     "keeps": "function",
+    "path_threat": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1397,22 +1402,31 @@
     "detour_via": "function",
     "gap_for": "function",
     "keeps": "function",
+    "path_threat": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
   },
+  "clear_late": {
+    "fell": "function",
+    "last_look": "function",
+    "take": "function",
+    "unlisted": "function"
+  },
   "clear_scan": {
+    "ASSAULT_CAP": "number",
     "BASE_RADIUS": "number",
     "CALM": "number",
     "CHEST_ROUNDS": "number",
     "GROUP_TICKS": "number",
+    "KIT_TURRETS": "number",
     "LINK": "number",
     "MARGIN": "number",
     "NO_PROGRESS": "number",
     "POINT_RADIUS": "number",
     "SCAN": "number",
     "SIGHT": "number",
-    "TURRET_CAP": "number",
+    "SUPPORT_MOST": "number",
     "alive": "function",
     "counts": "function",
     "craftable": "function",
@@ -1436,6 +1450,7 @@
     "detour_via": "function",
     "gap_for": "function",
     "keeps": "function",
+    "path_threat": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1445,12 +1460,15 @@
     "detour_via": "function",
     "gap_for": "function",
     "keeps": "function",
+    "path_threat": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
   },
   "clear_siege_spot": {
+    "OFF_FIRE": "number",
     "gap": "function",
+    "off_fire": "function",
     "positions": "function",
     "safe_names": "function",
     "support_spot": "function"
@@ -1461,6 +1479,7 @@
     "hurt": "function",
     "judge": "function",
     "load_up": "function",
+    "nearest_left": "function",
     "shoot": "function"
   },
   "clear_support": {
@@ -1608,6 +1627,8 @@
     "sally_hurt": "function",
     "sally_stopped": "function",
     "same_gear": "function",
+    "settled_again": "function",
+    "settled_left": "function",
     "siege_cant_hurt": "function",
     "siege_left": "function",
     "siege_no_ground": "function",
@@ -1617,7 +1638,6 @@
     "siege_outranged": "function",
     "siege_ran_short": "function",
     "siege_summary": "function",
-    "siege_waves": "function",
     "siege_with_short": "function",
     "spacing_apart": "function",
     "spacing_close": "function",
@@ -1805,7 +1825,8 @@
     "assess_route": "function",
     "describe": "function",
     "reach": "function",
-    "record_death": "function"
+    "record_death": "function",
+    "worry": "function"
   },
   "deaths": {
     "GEAR_BONUS": "number",
@@ -2031,7 +2052,9 @@
     "hostile_near": "function",
     "loaded_turret": "function",
     "stance": "function",
-    "step_toward": "function"
+    "step_off": "function",
+    "step_toward": "function",
+    "way_out": "function"
   },
   "defense_result": {
     "<module>": "boolean"
@@ -2298,12 +2321,14 @@
     "walk_counts": "function"
   },
   "engineer": {
+    "SCAN_EVERY": "number",
     "SCHEMA": "number",
     "aim": "function",
     "allocate": "function",
     "arm": "function",
     "armor_help": "table",
     "care": "function",
+    "choose": "function",
     "create": "function",
     "decorate": "function",
     "defend": "function",
@@ -2312,6 +2337,7 @@
     "forget_gone": "function",
     "get": "function",
     "give_kit": "function",
+    "guarded": "function",
     "halt": "function",
     "id_of": "function",
     "ids": "function",
@@ -2325,7 +2351,6 @@
     "offers_cheats": "function",
     "owned": "function",
     "owner_of": "function",
-    "pick": "function",
     "rec": "function",
     "require": "function",
     "reserved": "function",
@@ -2513,6 +2538,11 @@
     "stuck": "function",
     "taking": "function",
     "tiles": "function"
+  },
+  "fight_turret": {
+    "fits": "function",
+    "put": "function",
+    "take_up": "function"
   },
   "fluid_line": {
     "LOW_SAMPLES": "number",
@@ -2810,6 +2840,7 @@
     "column_power": "function",
     "come_back": "function",
     "counted_chests": "function",
+    "counts_for": "function",
     "describe": "function",
     "drop_job": "function",
     "drop_plans": "function",
@@ -2842,7 +2873,6 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
-    "ground_blocks": "function",
     "ground_free": "function",
     "ground_taken": "function",
     "ground_words": "function",
@@ -2960,6 +2990,7 @@
     "takes_supply": "function",
     "too_many_stages": "function",
     "touch": "function",
+    "unstop_columns": "function",
     "verified_text": "function",
     "watch_wild": "function",
     "with_given": "function",
@@ -3048,6 +3079,7 @@
     "init": "function"
   },
   "gone": {
+    "drop_buildings": "function",
     "drop_keys": "function",
     "drop_naming": "function",
     "is": "function",
@@ -3412,11 +3444,15 @@
     "uses": "function"
   },
   "job_words": {
+    "as_now": "function",
+    "at_own_corpse": "function",
     "by_hand": "function",
     "cant_place_here": "function",
+    "corpse_trip": "function",
     "death": "function",
     "drawn_down": "function",
     "drill_gone": "function",
+    "driven_off": "function",
     "engineer_dead": "function",
     "engineer_elsewhere": "function",
     "engineer_gone": "function",
@@ -3435,11 +3471,14 @@
     "goals_recipe": "function",
     "growing": "function",
     "in_the_way_of": "function",
+    "judge_again": "function",
     "kept": "function",
     "lacking": "function",
     "lacks_ore": "function",
     "may_not_take": "function",
+    "may_well_kill": "function",
     "mod_took_it": "function",
+    "nest_too_close": "function",
     "no_furnace": "function",
     "no_furnace_room": "function",
     "no_hand_source": "function",
@@ -3451,6 +3490,7 @@
     "not_mine_to_take": "function",
     "not_ours": "function",
     "not_output_now": "function",
+    "not_started": "function",
     "nothing_burns": "function",
     "nothing_placed": "function",
     "only_left": "function",
@@ -3472,6 +3512,7 @@
     "take_fuel": "function",
     "take_gone": "function",
     "take_hands_off": "function",
+    "take_it_first": "function",
     "take_kept": "function",
     "take_kit": "function",
     "take_not_given": "function",
@@ -3480,6 +3521,8 @@
     "take_reserved": "function",
     "take_storage": "function",
     "take_told_no": "function",
+    "too_dangerous": "function",
+    "trip_blocked": "function",
     "vehicle_broke": "function"
   },
   "jobs": {
@@ -3651,6 +3694,7 @@
     "ghost_foot": "function",
     "ghost_refusal": "function",
     "ghost_unobtainable": "function",
+    "makings": "function",
     "unsafe_spot": "function"
   },
   "jobs_group": {},
@@ -3829,6 +3873,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -3892,6 +3937,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -3933,6 +3979,7 @@
     "hoard": "function",
     "hold": "function",
     "hold_off": "function",
+    "keeping_words": "function",
     "kit_chest": "function",
     "left_better": "function",
     "lend": "function",
@@ -3965,6 +4012,8 @@
     "not_gone_death": "function",
     "order_death": "function",
     "trip_died": "function",
+    "trip_risky": "function",
+    "trip_sure_death": "function",
     "trip_units": "function",
     "turned_bare": "function",
     "turned_death": "function",
@@ -4068,7 +4117,6 @@
     "line_wrong_fluid": "function",
     "line_wrong_port": "function",
     "machines_ground": "function",
-    "machines_stay": "function",
     "part_ground": "function"
   },
   "lines": {
@@ -4122,6 +4170,7 @@
   "marks": {
     "CHEST_RADIUS": "number",
     "annotate": "function",
+    "asked_at": "function",
     "chests_at": "function",
     "current": "function",
     "forget_engineer": "function",
@@ -4175,6 +4224,7 @@
     "list": "function",
     "migrate": "function",
     "missing": "function",
+    "no_room": "function",
     "place_chests": "function",
     "prune": "function",
     "refresh_all": "function",
@@ -4183,6 +4233,7 @@
     "replacing": "function",
     "resolve_place": "function",
     "role_of": "function",
+    "room": "function",
     "set_place": "function",
     "set_ship": "function",
     "set_vehicle": "function",
@@ -4205,7 +4256,9 @@
     "init": "function",
     "keep_note": "function",
     "keeping": "function",
-    "place_chests": "function"
+    "no_room": "function",
+    "place_chests": "function",
+    "room": "function"
   },
   "memory_stores": {
     "init": "function"
@@ -4466,11 +4519,13 @@
     "cover_count": "function",
     "facts": "function",
     "fed": "function",
+    "fed_near": "function",
     "field": "function",
     "line": "function",
     "line_count": "function",
     "nearest": "function",
     "network": "function",
+    "network_fed": "function",
     "network_step": "function",
     "powered": "function",
     "source_filter": "function",
@@ -4774,8 +4829,10 @@
     "holds": "function",
     "kept_back": "function",
     "mark": "function",
+    "moved": "function",
     "prune": "function",
-    "units": "function"
+    "units": "function",
+    "worked": "function"
   },
   "put_down": {
     "clear_at_once": "function",
@@ -4857,6 +4914,7 @@
     "over": "function"
   },
   "replace": {
+    "finished": "function",
     "placed": "function",
     "tick": "function",
     "unsafe": "function"
@@ -4952,12 +5010,15 @@
     "where": "function"
   },
   "shot": {
+    "BADLY_HURT": "number",
+    "SCAN_EVERY": "number",
+    "choose": "function",
     "clear_to_fire": "function",
     "engage": "function",
     "forget_gone": "function",
+    "guarded": "function",
     "init": "function",
     "may_shoot": "function",
-    "pick": "function",
     "reaches_from": "function",
     "select": "function",
     "slots": "function",
@@ -5086,7 +5147,8 @@
     "decide": "function",
     "mark_old": "function",
     "spare": "function",
-    "spot": "function"
+    "spot": "function",
+    "unmark_roles": "function"
   },
   "status": {
     "kind": "function"
@@ -5453,7 +5515,6 @@
     "status_name": "function",
     "stir": "function",
     "take": "function",
-    "threat": "function",
     "tile": "function",
     "tower_ok": "function",
     "try": "function",

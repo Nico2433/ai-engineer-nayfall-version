@@ -28,6 +28,7 @@ local containers = require("scripts.core.containers")
 local gunproto = require("scripts.core.gun_proto")
 local remote = require("scripts.combat.vehicle_remote")
 local fleet = require("scripts.combat.clear_fleet")
+local clear_late = require("scripts.combat.clear_late")
 local ROAMER_SEEN = clear_estimate.ROAMER_SEEN
 local choose = clear_estimate.choose
 local describe_units = clear_estimate.describe_units
@@ -42,7 +43,7 @@ local CHEST_ROUNDS = clear_scan.CHEST_ROUNDS
 local GROUP_TICKS = clear_scan.GROUP_TICKS
 local POINT_RADIUS = clear_scan.POINT_RADIUS
 local SCAN = clear_scan.SCAN
-local TURRET_CAP = clear_scan.TURRET_CAP
+local KIT_TURRETS = clear_scan.KIT_TURRETS
 local alive = clear_scan.alive
 local counts = clear_scan.counts
 local fight = clear_scan.fight
@@ -52,6 +53,7 @@ local home = clear_scan.home
 local targets = clear_scan.targets
 local worm_range = clear_scan.worm_range
 local aim = clear_stages.aim
+local nearest_left = clear_stages.nearest_left
 local cease = clear_stages.cease
 local hurt = clear_stages.hurt
 local shoot = clear_stages.shoot
@@ -78,7 +80,8 @@ function stages.drive(rec, job)
   job.home = job.home or util.pos(v.position)
   job.full = job.full or v.health
   if e.vehicle == v then board_load(rec, job) end
-  local _, target, td = aim(e, job, v.position, job.plan.range)
+  aim(rec, job, v.position, job.plan.range) -- (so the fight's first tick has its list and target)
+  local target, td = nearest_left(job, v.position)
   if not target then
     if e.vehicle == v then engineer.leave_vehicle(rec) end
     cease(rec)
@@ -128,7 +131,7 @@ function stages.combat(rec, job)
     job.engaged = engaged
   end
   if engaged then job.center = {x = engaged.position.x, y = engaged.position.y} end
-  local shot = aim(e, job, v.position, plan.range)
+  local shot = aim(rec, job, v.position, plan.range)
   if not engaged then
     -- (Nothing left but biters: seen off from the seat, not stepped out among.)
     job.clearing = job.clearing or game.tick
@@ -193,7 +196,7 @@ function stages.leave(rec, job)
   if not (v.valid and e.vehicle == v) then return finish(rec, job, job.leave_why and words.say(job.leave_why) or "the vehicle is gone") end
   if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, nil) end
   local center = job.center or e.position
-  local shot = aim(e, job, v.position, plan.range)
+  local shot = aim(rec, job, v.position, plan.range)
   local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
   -- (This group is done and another waits, nothing on it: it goes straight on from the seat, driving, not out and in again.)
   if not job.leave_why and #alive(job.group) == 0 and not defense.any_hostile(e, 20) then
@@ -290,7 +293,9 @@ function stages.hunt(rec, job)
   count_dead(job)
   if #units == 0 then
     cease(rec)
-    return finish(rec, job, nil)
+    local more, left = clear_late.last_look(rec, job, choose)
+    if more then next_stage(job, "pick") return end
+    return finish(rec, job, left)
   end
   -- A survivor beside a nest we haven't taken on: evaluate it.
   if game.tick % 60 == 0 and not job.after_hunt then
@@ -310,12 +315,7 @@ function stages.hunt(rec, job)
         local plan, why, lacks = choose(rec, job, group)
         if plan or lacks then
           -- (Short of something for it: `pick` goes for that first, as for any group, and says it if it can't.)
-          group.followed = true
-          job.groups[#job.groups + 1] = group
-          for _, t in ipairs(group) do job.all[#job.all + 1] = t end
-          local spawners = counts(group)
-          job.total, job.spawners = job.total + #group, job.spawners + spawners
-          job.followed = (job.followed or 0) + 1
+          clear_late.take(job, group, true)
           next_stage(job, "pick")
           return
         end
@@ -345,25 +345,27 @@ function stages.hunt(rec, job)
     local d = util.distance(e.position, u.position)
     if not nd or d < nd then nearest, nd = u, d end
   end
+  local roaming -- (only on a look)
   if game.tick % 5 == 0 then
-    -- (What is shot at is the nearest that roams, whether or not it is one of the hunted: the survivors still on their way to the guns
-    -- are not, and biting they were never fired at.)
-    local list, biting, bd = {}, nil, nil
+    -- (What is shot at may be any that roams, not only the hunted: the survivors still on their way to the guns are not, and biting
+    -- they were never fired at.)
+    local list = {}
+    roaming = {}
     for _, u in ipairs(defense.hostile_near(e, math.max(range, 14))) do
       if enemies.is_roaming(u.type) then
-        local d = util.distance(e.position, u.position)
-        if d <= 14 then list[#list + 1] = u end
-        if not bd or d < bd then biting, bd = u, d end
+        roaming[#roaming + 1] = u
+        if util.distance(e.position, u.position) <= 14 then list[#list + 1] = u end
       end
     end
-    job.biting = biting
     rec.defense = rec.defense or {}
     if #list > 0 then job.move = defense.kite(rec, list)
     elseif nd > range - 2 and not job.holding then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
     else job.move = nil end
   end
   motion.step(rec, job.move)
-  shoot(rec, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
+  local shot = engineer.choose(rec, "hunt", {about = roaming, group = units, held = job.biting})
+  job.biting = shot.held
+  shoot(rec, shot.target, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
 -- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it. Shelling from among
@@ -429,6 +431,8 @@ local function run(rec, job)
   if job.turrets then clear_walk.tally(job) clear_walk.retake(rec, job) end
   -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
   if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
+  -- (Burning ground under it: off it before the stage goes on. The siege's fire stage sees to its own.)
+  if job.burnt and job.stage ~= "siege_fire" and H.step_off(rec, job, alive(job.group or {})[1]) then return end
   return stages[job.stage](rec, job)
 end
 jobs.kinds.clear = {
@@ -517,7 +521,7 @@ function M.sizer(rec, list)
     for _, g in ipairs(found) do
       local need = turret_need.need(e, g, foes(e, g), proto, ammo, stats)
       if not need then return nil end
-      n = math.max(n, math.min(need.n, TURRET_CAP))
+      n = math.max(n, need.n)
       magazines = magazines + need.magazines
       damage = damage + need.incoming * need.seconds / 2
     end
@@ -707,11 +711,14 @@ function M.tool(rec, args)
     ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil,
     foot_only = args.on_foot == true or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
+  -- (The ground the order named, for the last look: the same centre, radius and filters as the list above.)
+  job.ground = {x = geometry.pos(center).x, y = geometry.pos(center).y, r = far and 60 or math.min(radius, SCAN),
+    charted = not named or nil, polluted = args.polluted or nil, surface = e.surface.index}
   if remote.is_group(args) then return fleet.start(rec, args, job) end
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   -- (Sized to the job: the nests' health and what they send against gun, turrets, repair packs and capsules - kit.fetch_plan reads `sizer`.)
   -- (`vehicle`: the one the owner named, so arm rides that one to far chests: defense_status.arm_up.)
-  local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP), sizer = M.sizer(rec, list)}, vehicle = args.vehicle}
+  local arm_args = {more = {turrets = KIT_TURRETS, turret_ammo = math.ceil(CHEST_ROUNDS / KIT_TURRETS), sizer = M.sizer(rec, list)}, vehicle = args.vehicle}
   -- Fetched first only for what the fight needs: when the estimate already passes with what the engineer and its vehicle hold, no trip
   -- to the chests is made for top-ups (a trip drags the wave to the base and leaves a named vehicle behind); when it fails, it goes
   -- for what is missing and judges again.

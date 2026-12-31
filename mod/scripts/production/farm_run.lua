@@ -320,7 +320,8 @@ function P.init(M, shared)
   -- about 6 harvests), and then the tower stops harvesting. No filter helps (a filter on the farm's arm only fills the tower's own output
   -- slots, and chests have none), so once the chest is nearly full (at most a quarter of its usable slots empty, two at least) the
   -- engineer carries everything past one stack of each to a storage chest, placing one when none has room. Nothing is thrown away. What is
-  -- wanted stays: the goal's product, what spoils from it, the seed, what another farm of the engineer's grows, the world's fuel.
+  -- wanted stays: the goal's product, what the harvest turns into on the way to it, the seed, what another farm of the engineer's
+  -- grows, what another goal is at work on, the world's fuel. What the product turned into past that goes too: a chest full of it would leave the arm waiting for ever.
   local function unload(rec, w, goal, h, C, chest)
     local F, e = goal.farm, rec.entity
     local inv = chest.get_inventory(defines.inventory.chest)
@@ -332,11 +333,14 @@ function P.init(M, shared)
     if free > math.max(2, math.floor(usable / 4)) then return nil end
     local wanted = {[F.seed] = true, [goal.item] = true}
     if F.product then wanted[F.product] = true end
-    for _, x in ipairs(goals.spoils_chain(goal.item)) do wanted[x] = true end
-    for _, x in ipairs(goals.spoils_chain(F.product or goal.item)) do wanted[x] = true end
+    local turns = goals.spoils_chain(F.product or goal.item)
+    for i, x in ipairs(turns) do
+      if x == goal.item then for j = 1, i do wanted[turns[j]] = true end end
+    end
     for _, other in ipairs(goals.here(rec)) do
       local G = other.farm
       if G and other ~= goal and other.status ~= "CANCELLED" and G.product then wanted[G.product] = true end
+      if other ~= goal and goals.building(other) and other.item then wanted[other.item] = true end
     end
     local fuel = goals.fuel_item(e.surface, e.force)
     local surplus = {}

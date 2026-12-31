@@ -44,12 +44,6 @@ guard.on(defines.events.on_research_finished, function(event)
   end
 end)
 
-guard.on(defines.events.on_research_reversed, function(event)
-  world.stale(event.research.force)
-  autopilot.milestones.research_changed(event.research.force)
-  kept.changed("research")
-end)
-
 -- A deleted or cleared surface: what was kept for it goes (its map is gone or new).
 guard.on({defines.events.on_pre_surface_deleted, defines.events.on_surface_cleared}, function(event)
   local surface = game.get_surface(event.surface_index)
@@ -65,12 +59,16 @@ guard.on(defines.events.on_chunk_generated, function(event)
   index.chunk_made(event.surface, event.position)
 end)
 
--- A force merged into another or reset: what it can make changed.
+-- Research taken back, or a force merged into another or reset: what it can make changed.
 local function other_research(force)
   world.stale(force)
+  util.stir()
   autopilot.milestones.research_changed(force)
+  farm.research_changed(force)
+  goals.research_changed(force)
   kept.changed("research")
 end
+guard.on(defines.events.on_research_reversed, function(event) other_research(event.research.force) end)
 guard.on(defines.events.on_forces_merged, function(event)
   kept.merge_force(event.source_index, event.source_name, event.destination.name)
   other_research(event.destination)

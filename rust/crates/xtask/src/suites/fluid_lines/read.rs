@@ -35,7 +35,7 @@ pub(super) async fn cases(cx: &Cx<'_>) -> R<()> {
     // (A world with nothing to burn: what is held that burns goes in, as the round gives it to a furnace.)
     let bare = ARM.replace("rocket-fuel", "solid-fuel").replace(
         "local a, p = plan()",
-        "local was = storage.fuel_items storage.fuel_items = {[s.name] = {fuel = 'coal', till = game.tick + 600, none = true}} local wood = rec.entity.remove_item{name = 'wood', count = 100000} local a, p = plan() storage.fuel_items = was if wood > 0 then rec.entity.insert{name = 'wood', count = wood} end",
+        "local was = storage.fuel_items storage.fuel_items = {[s.name .. '|' .. rec.entity.force.index] = {fuel = 'coal', till = game.tick + 600, none = true}} local wood = rec.entity.remove_item{name = 'wood', count = 100000} local a, p = plan() storage.fuel_items = was if wood > 0 then rec.entity.insert{name = 'wood', count = wood} end",
     );
     for (case, code) in [
         ("armfuel", ARM),

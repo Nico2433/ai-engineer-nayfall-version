@@ -1,11 +1,11 @@
 # Prototype names written into the mod that stand already (names.rs): <times> <name> <file under mod/scripts>. It may only shrink.
 # Each line says after a `#` why it may stay ("open": not mended yet).
-1 stone auto/autopilot_acquire # the opening, retired after 0.3.0
-1 underground-belt auto/autopilot_belts # the opening, retired after 0.3.0
-1 iron-plate auto/autopilot_build_order # the opening, retired after 0.3.0
-1 coal auto/autopilot_coal # the opening, retired after 0.3.0
-1 wood auto/autopilot_decide # the opening, retired after 0.3.0
-1 coal auto/autopilot_ore_growth # the opening, retired after 0.3.0
+1 stone auto/autopilot_acquire # open: every get_items takes stone from any chest of its own (goes with the chests' rule)
+1 underground-belt auto/autopilot_belts # stays, because it is the opening's, which is retired after 0.3.0
+1 iron-plate auto/autopilot_build_order # stays, because it is the opening's, which is retired after 0.3.0
+1 coal auto/autopilot_coal # stays, because it is the opening's, which is retired after 0.3.0
+1 wood auto/autopilot_decide # stays, because it is the opening's, which is retired after 0.3.0
+1 coal auto/autopilot_ore_growth # stays, because it is the opening's, which is retired after 0.3.0
 1 firearm-magazine crew/engineer_body # a new body's gun and rounds, only where the game has them
 1 pistol crew/engineer_body # a new body's gun and rounds, only where the game has them
 2 scrap production/salvage_sort # Fulgora's scrap sorting, asked only where scrap is

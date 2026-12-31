@@ -82,21 +82,22 @@ local function better(rec, args)
       local craft = "craft recipe=" .. recipe.name .. (next(lent) and " worn=true" or "")
       -- (What `craft` would fetch, asked of who fetches it.)
       local steps, short, scanning = gather.plan(rec, recipe, 1, true, select(2, util.asking(rec)) == "owner", nil, true)
-      if short and not next(scanning) then
+      if short and next(scanning) then return name .. ": " .. craft .. ", which looks the base through for what it lacks" end
+      if short then
+        -- (What it can't fetch: named where it stands; none of it standing anywhere, it isn't to be had.)
         local takes = {}
         for _, item in ipairs(sorted.keys(short)) do
           if base[item] then takes[#takes + 1] = there(item, short[item]) end
         end
-        if #takes > 0 then return name .. ": it takes " .. table.concat(takes, ", ") .. ", then " .. craft end
+        return #takes > 0 and (name .. ": it takes " .. table.concat(takes, ", ") .. ", then " .. craft) or nil
       end
+      if not steps then return name .. ": craft it (" .. craft .. "), you have what it takes" end
       local totals, list = {}, {}
-      for _, s in ipairs(steps or {}) do
+      for _, s in ipairs(steps) do
         if s.action == "take" then totals[s.item] = (totals[s.item] or 0) + s.count end
       end
       for _, item in ipairs(sorted.keys(totals)) do list[#list + 1] = totals[item] .. " " .. item end
-      if #list > 0 then return name .. ": " .. craft .. ", it fetches the rest (" .. table.concat(list, ", ") .. ")" end
-      if next(plan.used) then return name .. ": " .. craft .. ", it fetches the rest" end
-      return name .. ": craft it (" .. craft .. "), you have what it takes"
+      return name .. ": " .. craft .. ", it fetches the rest" .. (#list > 0 and (" (" .. table.concat(list, ", ") .. ")") or "")
     end)
   end
   local out = {}

@@ -72,15 +72,13 @@ function M.fed(sources)
   end
 end
 
--- `force`'s poles that `where` (find_entities_filtered's area, or position and radius) finds on a network with a power source
--- (any force's, anywhere on the surface).
+-- `force`'s poles that `where` (find_entities_filtered's area, or position and radius) finds on a fed network (network_fed).
 function M.powered(surface, force, where)
-  local fed = M.fed(surface.find_entities_filtered{type = M.SOURCES})
   local query = {type = "electric-pole", force = force}
   for k, v in pairs(where) do query[k] = v end
-  local out = {}
+  local known, out = {}, {}
   for _, pole in ipairs(surface.find_entities_filtered(query)) do
-    if fed(pole) then out[#out + 1] = pole end
+    if M.network_fed(pole, known) then out[#out + 1] = pole end
   end
   return out
 end
@@ -236,6 +234,69 @@ local SOURCE_REACH, POLE_REACH = 256, 200
 -- The find filter of `force`'s power sources within 256 tiles of `near`.
 function M.source_filter(force, near) return {position = near, radius = SOURCE_REACH, force = force, type = M.SOURCES} end
 
+-- Whether a pole's network offers power now (an engine with steam, panels by day), by the flow of the last update. What an
+-- accumulator or an energy interface gives is "tertiary" and isn't counted: those are found by looking.
+local function offers(pole)
+  local sub = pole.electric_network
+  if not sub then return false end
+  local flow = sub.parent_network.flow_last_tick
+  return flow.solar_output + flow.primary_output + flow.secondary_output > 0
+end
+
+local LOOK = 600 -- ticks the look over a whole surface for its sources is kept
+
+-- Whether a source anywhere on `surface` is on the network `id`: one search of the surface for every asker, kept LOOK ticks as
+-- one source of each network (a network joined to another is still known by its source).
+local function anywhere(surface, id)
+  storage.sources = storage.sources or {}
+  local kept = storage.sources[surface.index]
+  if not kept or game.tick - kept.at >= LOOK then
+    kept = {at = game.tick, list = {}}
+    storage.sources[surface.index] = kept
+    local seen = {}
+    for _, source in ipairs(surface.find_entities_filtered{type = M.SOURCES}) do
+      local net = source.electric_network_id
+      if net and not seen[net] then
+        seen[net] = true
+        kept.list[#kept.list + 1] = source
+      end
+    end
+  end
+  for _, source in ipairs(kept.list) do
+    if source.valid and source.electric_network_id == id then return true end
+  end
+  return false
+end
+
+-- Whether the network of `pole` is fed, the one answer for every asker: a power source is on it, anyone's, however far off.
+-- `known`: a plain table of the asker's ({} at first) for the poles of one question; with `known.near` set, the sources near
+-- are in it already.
+function M.network_fed(pole, known)
+  local id = pole.electric_network_id
+  if not id then return false end
+  if known[id] == nil then
+    local fed = offers(pole)
+    if not fed and not known.near then
+      known.near = true
+      for _, source in ipairs(pole.surface.find_entities_filtered{type = M.SOURCES, position = pole.position, radius = SOURCE_REACH}) do
+        local net = source.electric_network_id
+        if net then known[net] = true end
+      end
+    end
+    known[id] = fed or known[id] or anywhere(pole.surface, id)
+  end
+  return known[id]
+end
+
+-- Whether a pole of `force` within 200 of `near` is on a fed network.
+function M.fed_near(surface, force, near)
+  local known = {}
+  for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, position = near, radius = POLE_REACH}) do
+    if M.network_fed(pole, known) then return true end
+  end
+  return false
+end
+
 -- The order poles are tried in: nearest first, ties by x, y, unit number. a, b: {d, x, y, un}.
 local function before(a, b)
   if a.d ~= b.d then return a.d < b.d end
@@ -244,23 +305,23 @@ local function before(a, b)
   return a.un < b.un
 end
 
--- The poles on a powered network within 200 of `near`, a slice a call, its state a plain table `holder[field]` (kept by the
--- caller, so a save goes on from it): the sources' networks first (within 256, read in 16 squares), then the poles in 16
--- squares, the `keep` nearest (all when nil). Returns false while it goes on, then {pole, d, x, y, un} nearest first.
+-- The poles on a fed network within 200 of `near`, a slice a call, its state a plain table `holder[field]` (kept by the
+-- caller, so a save goes on from it): the networks of the sources near first (within 256, read in 16 squares), then the poles
+-- in 16 squares, the `keep` nearest (all when nil). Returns false while it goes on, then {pole, d, x, y, un} nearest first.
 -- (No filter finds "poles of a powered network": each pole's network is asked, so the area is read in parts. A circle, as
 -- every other "within 256 tiles" here: the squares are only how it's sliced.)
 function M.network_step(e, holder, field, near, keep)
   local N = holder[field]
   if not N then
-    holder[field] = {nets = {}, si = 0, i = 0, best = {}, seen = {}}
+    holder[field] = {nets = {near = true}, si = 0, i = 0, best = {}, seen = {}}
     return false
   end
   if N.si < 16 then
     local x0, y0 = near.x - SOURCE_REACH + N.si % 4 * 128, near.y - SOURCE_REACH + math.floor(N.si / 4) * 128
     N.si = N.si + 1
-    for _, source in ipairs(e.surface.find_entities_filtered{area = {{x0, y0}, {x0 + 128, y0 + 128}}, force = e.force, type = M.SOURCES}) do
+    for _, source in ipairs(e.surface.find_entities_filtered{area = {{x0, y0}, {x0 + 128, y0 + 128}}, type = M.SOURCES}) do
       local id = source.electric_network_id
-      if id and util.distance(source.position, near) <= SOURCE_REACH then N.nets[id] = true end
+      if id then N.nets[id] = true end
     end
     return false
   end
@@ -269,8 +330,8 @@ function M.network_step(e, holder, field, near, keep)
     N.i = N.i + 1
     N.seen = N.seen or {} -- (a search saved by an earlier version)
     for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, area = {{x0, y0}, {x0 + 100, y0 + 100}}}) do
-      local id, un = pole.electric_network_id, pole.unit_number or 0
-      if id and N.nets[id] and not N.seen[un] then
+      local un = pole.unit_number or 0
+      if not N.seen[un] and M.network_fed(pole, N.nets) then
         local p = pole.position
         local found = {pole = pole, d = util.distance(p, near), x = p.x, y = p.y, un = un}
         if found.d <= POLE_REACH then

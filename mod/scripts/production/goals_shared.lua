@@ -6,6 +6,7 @@ local containers = require("scripts.core.containers")
 local sorted = require("scripts.core.sorted")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local parts = require("scripts.knowledge.parts")
 local base_supply = require("scripts.job.base_supply")
 local news = require("scripts.crew.news")
 local words = require("scripts.words.init")
@@ -34,25 +35,42 @@ function P.init(M)
     return nil, why
   end
 
-  -- A goal that stood and whose part has something on its spot goes on with its other parts, like every other kind, unless its kind has a
-  -- row here: then it is stopped, and offers this. (The owner's to decide for a column.)
-  local STOOD_BLOCKS = {column = {code = "machines_stay"}}
-
-  -- Whether `goal`, of `kind`, is stopped for `why` by its row (then nothing goes on; one stopped already keeps its own reason).
-  function M.ground_blocks(rec, goal, kind, why)
-    local offer = STOOD_BLOCKS[kind]
-    if offer and goal.status ~= "BLOCKED" then
-      goal.was_complete, goal.ground_taken = true, game.tick
-      M.block(rec, goal, "NO_PLACEMENT", words.wrap(why, {code = offer.code}))
-    end
-    return offer ~= nil
-  end
-
   -- Whether what stood on a part's spot, which the goal was blocked for, is gone: its own plan fits again.
   function M.ground_free(rec, goal)
     return goal.ground_taken ~= nil and M.blocked_by(goal, "NO_PLACEMENT") and M.plan_fits(rec, goal)
   end
 
+
+  -- A column an earlier build stopped for something on a lost part's spot goes on with its other parts (on_configuration_changed).
+  function M.unstop_columns()
+    for _, id in ipairs(sorted.keys(storage.engineers)) do
+      for _, goal in ipairs(ledger.book(id).list) do
+        if goal.was_complete then
+          if goal.status == "BLOCKED" then
+            goal.status, goal.reason, goal.blockers, goal.wake, goal.ground_taken, goal.parts_checked = "COMPLETE", nil, nil, nil, nil, nil
+            M.touch(goal, id)
+          elseif goal.paused_from == "BLOCKED" then goal.paused_from = "COMPLETE" end
+          goal.was_complete = nil
+        end
+      end
+    end
+  end
+
+  -- What goal `g` can be counted on for, a minute: its rate; of a column that lost a machine, what those that stand give (the recipe
+  -- with the fewest of its own standing limits it).
+  function M.counts_for(rec, g)
+    local b = g.block
+    if not (g.lost and b and b.machines and not g.line) then return g.rate end
+    local all, there = {}, {}
+    for i, name in ipairs(b.machines) do
+      local r = b.recipes[i]
+      all[r] = (all[r] or 0) + 1
+      if parts.stands_at(rec.entity.surface, rec.entity.force, name, M.machine_pos(b, i)) then there[r] = (there[r] or 0) + 1 end
+    end
+    local share = 1
+    for _, r in ipairs(sorted.keys(all)) do share = math.min(share, (there[r] or 0) / all[r]) end
+    return g.rate * share
+  end
 
   local function makes_it(g, item)
     return g.item == item and g.kind == "automate" and not goal_kinds.of(g).keeps_output
@@ -82,7 +100,7 @@ function P.init(M)
       if part and part ~= item and not entry.fluid and not more[part] and prototypes.item[part] then
         for _, g in ipairs(M.here(rec)) do
           if makes_it(g, part) then
-            local spare = g.rate - claimed(rec, g.id, part)
+            local spare = M.counts_for(rec, g) - claimed(rec, g.id, part)
             if spare >= entry.rate * 0.999 then
               makers[part], more[part] = g.id, true
               break

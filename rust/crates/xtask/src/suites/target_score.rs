@@ -44,8 +44,8 @@ async fn cases(server: &Server) -> R<()> {
                 for i = 0, 199 do local a = i * 0.31 local r = 5 + (i % 12) biter(kinds[i % 5 + 1], math.cos(a) * r, math.sin(a) * r) end \
                 local E, S = mod('engineer'), mod('clear_stages') local job = {{group = {{}}}} \
                 local p = helpers.create_profiler() for _ = 1, 100 do E.defend(rec) end p.stop() p.divide(100) \
-                local q = helpers.create_profiler() for _ = 1, 100 do S.aim(e, job, e.position, 18) end q.stop() q.divide(100) \
-                local r = helpers.create_profiler() for _ = 1, 100 do job.foe = nil S.aim(e, job, e.position, 18) end r.stop() r.divide(100) \
+                local q = helpers.create_profiler() for _ = 1, 100 do S.aim(rec, job, e.position, 18) end q.stop() q.divide(100) \
+                local r = helpers.create_profiler() for _ = 1, 100 do job.foe = nil S.aim(rec, job, e.position, 18) end r.stop() r.divide(100) \
                 rcon.print({{'', 'defend ', p, ' | aim, same tick ', q, ' | aim, chosen anew ', r}})")).await?;
             println!("BENCH {label}, 200 biters: {out}");
         }
@@ -67,7 +67,7 @@ async fn cases(server: &Server) -> R<()> {
         "from the seat the big biter comes first: {in_car}"
     );
     let clearing = modl(server, &format!("{STAGE} car() local small = biter('small-biter', 6, 0) biter('big-biter', 0, 14) \
-        local shot = mod('clear_stages').aim(e, {{group = {{}}}}, e.position, 18) rcon.print(shot.name)")).await?;
+        local shot = mod('clear_stages').aim(rec, {{group = {{}}}}, e.position, 18) rcon.print(shot.name)")).await?;
     println!("clearing aims at {clearing}");
     check!(
         "target-score",

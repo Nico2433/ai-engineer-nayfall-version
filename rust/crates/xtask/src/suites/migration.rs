@@ -93,6 +93,7 @@ pub async fn run() -> R<()> {
                 "robotsleft",
                 "stopmarks",
                 "arming",
+                "putmarks",
             ],
         )?;
         if !only.names("again")
@@ -101,6 +102,7 @@ pub async fn run() -> R<()> {
             && !only.names("robotsleft")
             && !only.names("stopmarks")
             && !only.names("arming")
+            && !only.names("putmarks")
         {
             gone::run(s).await?;
         }
@@ -112,6 +114,7 @@ pub async fn run() -> R<()> {
             && !only.names("robotsleft")
             && !only.names("stopmarks")
             && !only.names("arming")
+            && !only.names("putmarks")
         {
             again::run(s).await?;
         }

@@ -68,7 +68,7 @@ M.KEYS = {
   events = {"core/event_queue", "#engineer=engineer", always = true},
   find_index = {"knowledge/index", "surface|force", mods = true},
   fuel_for = {"knowledge/reach", "surface|force|*", mods = true, research = true},
-  fuel_items = {"knowledge/fuel", "surface_name", mods = true},
+  fuel_items = {"knowledge/fuel", "surface_name|force", mods = true},
   goal_plans = {"production/goals_planning", "engineer", mods = true, research = true}, -- a goal's plan being looked for
   goals = {"knowledge/goals_ledger", "engineer"},
   grants = {"crew/roster", "engineer", "player"},
@@ -96,6 +96,7 @@ M.KEYS = {
   memory_turn = {"crew/memory"},
   milestones = {"knowledge/milestones", "engineer"},
   put_away_marked = {"events/events_boot"}, -- (the one marking of an older save's chests is done)
+  put_away_unmarked = {"events/events_boot"}, -- (the one dropping of the marks on chests with a role is done)
   ["milestones.*.records"] = {"knowledge/milestones", "surface_name"},
   mined = {"production/goals_supply", mods = true}, -- (nothing reads it any more)
   models = {"net/bridge_models", always = true}, -- by app: {catalog, active, pending, request}
@@ -142,6 +143,7 @@ M.KEYS = {
   session = {"events/events_boot"},
   ship_claims = {"crew/ship"}, -- by platform index: {station, holders, ...}
   slot_roles = {"combat/kit_roles", mods = true}, -- (0.2.80's: nothing reads it any more)
+  sources = {"knowledge/poles", "surface", mods = true}, -- one power source of each network, kept a while (poles.network_fed)
   sources_counts = {"knowledge/sources", "surface_name|*"},
   sources_open = {"knowledge/sources", mods = true}, -- (old answers to ask again; a surface gone by then is passed over)
   sources_order = {"knowledge/sources", mods = true}, -- (the keys of sources_open, in the order to ask them)
@@ -284,7 +286,7 @@ end
 function M.forget_body(unit) return all({body = unit}) end
 
 -- A record's fields that hold the name of a surface or a team, wherever they stand in the save.
-local FIELDS = {surface_name = {"surface", "auto_at", "died_on", "at", "from"}, force_name = {"force"}}
+local FIELDS = {surface_name = {"surface", "auto_at", "died_on", "at", "from"}, force_name = {"force", "died_force"}}
 
 local function rename_fields(kind, old, new)
   local seen, fields = {}, FIELDS[kind]

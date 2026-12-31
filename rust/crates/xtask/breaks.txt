@@ -9,5 +9,5 @@ mod/scripts/core/spider_aim.lua clear # whether its aim is the engineer's to swi
 mod/scripts/core/spider_aim.lua drive # whether its aim is the engineer's to switch now: asked here alone; no cut
 mod/scripts/crew/engineer_care.lua evade # how early it eats, not who may cut it
 mod/scripts/crew/ship.lua travel # its own trip, wherever it waits (job_chain): the ship's stop is still wanted
-mod/scripts/crew/shot.lua evade # what it may shoot while getting away, not who may cut it
+mod/scripts/crew/engineer_reflex.lua evade # which row of the shot it asks while getting away, not who may cut it
 mod/scripts/events/events_combat.lua clear # the job that died with the body, not a running one

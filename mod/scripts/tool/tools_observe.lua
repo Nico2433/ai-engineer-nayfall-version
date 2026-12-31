@@ -11,6 +11,7 @@ local built = require("scripts.core.built")
 local arms = require("scripts.knowledge.arms")
 local turret_posts = require("scripts.knowledge.turret_posts")
 local hostility = require("scripts.core.enemies")
+local danger = require("scripts.knowledge.danger")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local places = require("scripts.knowledge.guard_places")
@@ -31,6 +32,7 @@ local index_view = require("scripts.production.index_view")
 local defense = require("scripts.combat.defense")
 require("scripts.combat.vehicle")
 local kit = require("scripts.combat.kit")
+local put_away = require("scripts.core.put_away")
 local memory = require("scripts.crew.memory")
 local ship = require("scripts.crew.ship")
 local deaths = require("scripts.crew.deaths")
@@ -116,10 +118,11 @@ local function machine_details(entity)
   return d
 end
 
--- Enemy-force entities that are a threat. Others on that force aren't: fire (the crash site's flames)
--- and projectiles are enemy-force too.
+-- Hostile entities that are a threat, a rival's turrets and characters among them. Others on those forces aren't: fire (the
+-- crash site's flames) and projectiles are enemy-force too.
 local ENEMY_KINDS = {["unit"] = "biters", ["spider-unit"] = "biters", ["segmented-unit"] = "biters",
-  ["unit-spawner"] = "nests", ["turret"] = "worms"}
+  ["unit-spawner"] = "nests", ["turret"] = "worms", ["ammo-turret"] = "turrets", ["electric-turret"] = "turrets",
+  ["fluid-turret"] = "turrets", ["artillery-turret"] = "turrets", ["character"] = "characters"}
 
 -- Observe's ghosts of the engineer's force (planned buildings and tiles), compact: how many, by name with the
 -- nearest of each (8 names at most), for how many the held items are enough (items_ready_for) and the items short
@@ -310,7 +313,8 @@ tools.observe = function(rec, args)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
   local resources, nature, machines, structures, enemies, neutral, ghosts, left = {}, {}, {}, {}, {}, {}, {}, {}
-  local marked = 0
+  local marked, worst = 0, 0
+  local worry = danger.worry(e.surface, e.force)
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
     local t = entity.type
     if t ~= "resource" and t ~= "character" and entity.to_be_deconstructed() then marked = marked + 1 end
@@ -379,6 +383,8 @@ tools.observe = function(rec, args)
       enemies[kind] = (enemies[kind] or 0) + 1
       local d = util.distance(e.position, entity.position)
       if not enemies.distance or d < enemies.distance then enemies.nearest, enemies.distance = util.pos(entity.position), d end
+      local rank, words = worry(entity, d)
+      if rank > worst then worst, enemies.threat = rank, words end
     end
   end
   local function list(map)
@@ -445,7 +451,6 @@ tools.observe = function(rec, args)
   -- The nearest enemy's distance from the engineer, so the AI doesn't have to work it out.
   if enemies.distance then
     enemies.distance = math.floor(enemies.distance)
-    enemies.threat = util.threat(enemies.distance)
     result.enemies = enemies
   end
   -- Water-like tiles by what they hold (lava isn't water): fluids.water.nearest, fluids.lava.nearest, ...
@@ -514,13 +519,14 @@ local function natural(rec, args)
   local found = {}
   -- (Once per call: the farming path for an item living things give, from reach's tables.)
   local note = plant_note(rec, args.name)
+  local worry = danger.worry(e.surface, e.force)
   -- (Plants in a tower's field are its crop, never offered: the boxes jobs.nearest skips, as mine does.)
   local towers = site.tower_areas(e.surface, e.position, 512)
   -- (An ore is listed a patch at a time: the other tiles of one aren't more places to go.)
   for _, name in ipairs(kinds.resource or {}) do
     for _, p in ipairs(jobs.patches(e.surface, name, e.position, args.limit or 3, 512)) do
       found[#found + 1] = {name = name, position = util.pos(p.entity.position), distance = math.floor(p.distance),
-        threat = hostility.hostile(e.force, p.entity) and util.threat(p.distance) or nil}
+        threat = hostility.hostile(e.force, p.entity) and select(2, worry(p.entity, p.distance)) or nil}
     end
   end
   kinds.resource = nil
@@ -539,7 +545,7 @@ local function natural(rec, args)
       skip[entity.position.x .. "," .. entity.position.y] = true
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
-        threat = hostility.hostile(rec.entity.force, entity) and util.threat(d) or nil,
+        threat = hostility.hostile(rec.entity.force, entity) and select(2, worry(entity, d)) or nil,
         harvestable = entity.type == "plant" or nil,
         -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
         kind = (entity.type == "plant" or entity.type == "tree")
@@ -686,7 +692,7 @@ tools.memory = function(rec, args)
     local at = spot()
     if not at then util.fail("chest needs x, y: the chest that was pointed at") end
     -- (Every chest the point covers, as the ping's "N of your chests" counts them: a ping is never exactly on one.)
-    local done = memory.designate_at(rec, at, args.role, {name = args.name, instead = args.instead == true, by = by})
+    local done, left = memory.designate_at(rec, at, args.role, {name = args.name, instead = args.instead == true, by = by})
     local chest, c = done[1].entity, done[1].entry
     local what = #done > 1 and (#done .. " chests round " .. geometry.short_text(at)) or ("the " .. chest.name .. " at " .. geometry.short_text(chest.position))
     memory.told(rec, by, "gave me " .. what .. " as my " .. c.role .. " chest" .. (#done > 1 and "s" or ""))
@@ -695,7 +701,19 @@ tools.memory = function(rec, args)
       chests = #done > 1 and #done or nil, named = #done > 1 and c.name and "the name is the nearest chest's" or nil,
       contents = util.contents(chest.get_inventory(defines.inventory.chest)),
       same_role = same > 1 and (same .. " " .. c.role .. " chests now: all are used") or nil}
-    if c.role == "storage" then
+    if #left > 0 then
+      local where = {}
+      for i, x in ipairs(left) do where[i] = geometry.short_text(x.position) end
+      out.left_out = #left .. " of the " .. (#done + #left) .. " chests there are NOT remembered, no room (at most " .. memory.MAX_CHESTS ..
+        " a planet): " .. table.concat(where, ", ") .. ". For those, have others forgotten (memory action=forget id=N), then call this again."
+    end
+    local worked = 0
+    for _, x in ipairs(done) do if put_away.worked(x.entity) then worked = worked + 1 end end
+    if worked > 0 then
+      out.note = (worked == #done and "A loader or arm works on it" or ("A loader or arm works on " .. worked .. " of them")) ..
+        ": I take from there but won't put things in."
+    end
+    if c.role == "storage" and worked == 0 then
       local spare = {}
       for _, it in ipairs(stash.spare(rec)) do spare[#spare + 1] = {item = it[1], count = it[2]} end
       if #spare > 0 then

@@ -30,6 +30,13 @@ local tech = copy("technology", "logistics", "gone-tech")
 tech.prerequisites, tech.effects = {}, {{type = "unlock-recipe", recipe = "gone-gizmo"}}
 tech.unit, tech.research_trigger = nil, {type = "craft-item", item = "gone-widget", count = 100}
 local planet = copy("planet", "nauvis", "gone-planet")
+local function building(kind, from, name)
+  local made, item = copy(kind, from, name), copy("item", from, name)
+  made.minable.result, item.place_result = name, name
+  data:extend({made, item})
+end
+building("lab", "lab", "gone-lab")
+building("inserter", "inserter", "gone-inserter")
 data:extend({ore, copy("item", "iron-ore", "gone-ore"), bar, widget, copy("item", "iron-gear-wheel", "gone-gizmo"), tech, planet,
   {type = "recipe", name = "gone-bar", categories = {"smelting"}, enabled = true, energy_required = 3.2,
     ingredients = {{type = "item", name = "gone-ore", amount = 1}}, results = {{type = "item", name = "gone-bar", amount = 1}}},
@@ -57,7 +64,7 @@ const WORLD: &str = concat!(
 
 /// What each case puts in the save, in the mod's own shapes: through its tools and functions where one can be had in a moment.
 /// Engineers 0 (memory, crafts, goals, kit), 3 (the flight), 5 (jobs), 7 (facts, an outpost) and 9 (kit) are the test owner's.
-pub(in crate::suites) const CASES: [(&str, &str); 10] = [
+pub(in crate::suites) const CASES: [(&str, &str); 12] = [
     (
         "place",
         "mod('memory').set_place(rec(0), 'gold field', {x = 21, y = -35}, 'nauvis')",
@@ -110,6 +117,24 @@ pub(in crate::suites) const CASES: [(&str, &str); 10] = [
     (
         "job",
         "mod('tasks').add(5, 'mine', {name = 'gone-ore', count = 10}, 'gold', 'ai') mod('tasks').add(5, 'walk_to', {x = 30, y = 30}, 'after', 'ai')",
+    ),
+    (
+        // (A mod's electric lab built for research, on a surface keep-busy never ran on: no works are kept yet.)
+        "lab",
+        concat!(
+            "local r = rec(0) local st = mod('autopilot_core').state(r) st.works = nil ",
+            "st.lab_spot = {poles = {}, lab = {x = 60.5, y = 60.5}, name = 'gone-lab'} st.burner_lab = {x = 70, y = 60, name = 'gone-lab'}",
+        ),
+    ),
+    (
+        // (Parts a player upgraded to a mod's: of keep-busy's works, of a goal, of the ore plan and of a guarded place's.)
+        "parts",
+        concat!(
+            "local r = rec(5) local function part(x) return {name = 'gone-inserter', type = 'inserter', x = x, y = 60.5, dir = 0, quality = 'normal'} end ",
+            "local st = mod('autopilot_core').state(r) st.works = {surface = 'nauvis', parts = {['60,60'] = part(60.5)}} ",
+            "st.ore_plan = {done = true, surface = 'nauvis', fields = {}, parts = {['62,60'] = 'gone-inserter'}} ",
+            "local g = mod('goals').add(r, 'iron-gear-wheel', 5, 'PLAYER') g.parts = {['64,60'] = part(64.5)}",
+        ),
     ),
     (
         "facts",

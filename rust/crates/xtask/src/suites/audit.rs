@@ -19,11 +19,14 @@ mod measure;
 pub(super) mod names;
 mod nest_force;
 mod nests;
+mod outer;
+mod outside_auto;
 mod own_steps;
 mod owners;
 mod parts;
 mod place;
 mod poles;
+mod refuel;
 mod remnants;
 mod robot_rebuild;
 mod second;
@@ -67,11 +70,13 @@ pub async fn run() -> R<()> {
         };
         with_server("audit", options, async |server: &Server| {
             ready(server).await?;
-            smelting::modded(server).await
+            smelting::modded(server).await?;
+            outside_auto::modded(server).await
         })
         .await?;
     }
     remnants::own_world(space_age).await?;
+    outer::own_world(space_age).await?;
     // (Every one asked, so that each counts as run.)
     if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
         return Ok(());
@@ -381,7 +386,7 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
     // The same with the column half built (the owner's: a line laid while parts were fetched): what the engineer put up of it
-    // comes down and the whole column moves. A finished one is left where it is until resume names a site.
+    // comes down and the whole column moves. A finished one is left where it is and says what is on the spot.
     case(
         server,
         "half",
@@ -454,18 +459,28 @@ async fn body(server: &Server) -> R<()> {
         assert(moved, "never built elsewhere")
         for _, m in ipairs(mine) do if m.valid then error("left behind: " .. m.name) end end
         for _, b in ipairs(belts) do assert(b.valid, "the owner's belt was touched") end
-        -- (Finished: a belt on a missing part blocks it where it stands.)
+        -- (Finished: a belt on a missing part stops nothing and moves nothing, like every other kind; it is shown until the belt is gone.)
         goal.status, goal.parts_checked = "COMPLETE", nil
         local at = G.machine_pos(goal.block, 1)
         local lone = put(planned, G.machine_pos(goal.block, 2).x, G.machine_pos(goal.block, 2).y)
         rec.built[lone.unit_number] = lone
         put("transport-belt", at.x, at.y)
-        cells.decide(rec, {}, goal, h)
-        assert(goal.status == "BLOCKED" and goal.reason:find("^NO_PLACEMENT: transport%-belt at") and lone.valid,
-          goal.status .. " " .. tostring(goal.reason))
-        mod('tools').run(0, "goal", {action = "resume", id = goal.id, x = 30, y = 30})
-        local a = job()
-        assert(a.args.steps[1].action == "pick_up", "resume with x, y moves what stands: " .. serpent.line(a.args.steps[1]))
+        -- (The column's other missing parts go up first.)
+        for _ = 1, 12 do
+          local a = cells.decide(rec, {}, goal, h)
+          if not a then break end
+          for _, st in ipairs(a.args.steps or {}) do
+            if st.action == "place" then
+              assert(math.abs(st.x - at.x) > 0.9 or math.abs(st.y - at.y) > 0.9, "a part on the belt")
+              local proto = prototypes.item[st.item].place_result
+              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe}
+              if m then rec.built[m.unit_number] = m end
+            end
+          end
+        end
+        local shows = tostring(G.describe(goal, true).problem)
+        assert(goal.status == "COMPLETE" and lone.valid and shows:find("transport-belt at", 1, true),
+          goal.status .. " " .. tostring(goal.reason) .. " " .. shows)
         storage.goals = {}"#,
     )
     .await?;
@@ -598,7 +613,7 @@ async fn body(server: &Server) -> R<()> {
     owners::emptied(server).await?;
     stale(server).await?;
     built_farm(server).await?;
-    refuel(server, &game).await?;
+    refuel::cases(server, &game).await?;
     ladder::ladder(server).await?;
     poles::relinked(server).await?;
     answers::cases(server).await?;
@@ -606,7 +621,10 @@ async fn body(server: &Server) -> R<()> {
     leftovers::cases(server).await?;
     mall::cases(server).await?;
     walks::walks(server).await?;
-    words_said::cases(server).await
+    outside_auto::run(server).await?;
+    words_said::cases(server).await?;
+    // Last: their far ground adds hundreds of chunks to the surface, and they leave teams and trees behind.
+    outer::cases(server).await
 }
 
 // A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that
@@ -697,93 +715,5 @@ async fn built_farm(server: &Server) -> R<()> {
     )
     .await?;
     println!("ok built_farm ({done})");
-    Ok(())
-}
-
-/// An order whose walk is longer than a refueling trip's wait, with furnaces that run low again every time it goes on: it
-/// arrives, set aside a few times at most (it was set aside every 300 ticks for ever).
-async fn refuel(server: &Server, game: &crate::game::Game) -> R<()> {
-    if !wanted("refuel") {
-        return Ok(());
-    }
-    modl(
-        server,
-        &format!(
-            "{HEAD}storage.keep_busy, rec.built = {{}}, {{}} storage.t_low = {{}} \
-             for i = 1, 2 do local m = put('stone-furnace', -55, i * 3 + 6) rec.built[m.unit_number] = m storage.t_low[i] = m end \
-             put('wooden-chest', 55, 0) e.teleport({{-55, 0}}) e.clear_items_inside() e.insert{{name = 'coal', count = 200}} \
-             e.insert{{name = 'iron-ore', count = 5}} storage.t_asides = 0 \
-             for x = -52, -49 do for y = -6, -3 do put('iron-ore', x, y).amount = 500 end end storage.sources_seen = nil rcon.print(1)"
-        ),
-    )
-    .await?;
-    let sent = game
-        .tool(
-            "insert",
-            serde_json::json!({"x": 55, "y": 0, "item": "iron-plate", "count": 5}),
-        )
-        .await?;
-    check!("audit", sent.ok, "refuel: {}", sent.error);
-    // (The furnaces run low again whenever the order itself is the job.)
-    let asides = server
-        .until_every("the far order done", 150.0, std::time::Duration::from_millis(500), async || {
-            let out = modl(
-                server,
-                &format!(
-                    "{HEAD}local j = rec.held_order or rec.job \
-                     if j and not j.auto then storage.t_asides = math.max(storage.t_asides, j.set_aside or 0) end \
-                     if rec.job and not rec.job.auto and not rec.held_order then for _, m in ipairs(storage.t_low) do \
-                     local fi = m.get_fuel_inventory() fi.clear() fi.insert{{name = 'coal', count = 1}} end end \
-                     rcon.print(s.find_entities_filtered{{name = 'wooden-chest', position = {{55.5, 0.5}}}}[1].get_item_count('iron-plate') == 5 and storage.t_asides or -1)"
-                ),
-            )
-            .await?;
-            let n = out.trim().parse::<i64>().unwrap_or(-1);
-            Ok((n >= 0).then_some(n))
-        })
-        .await?;
-    check!(
-        "audit",
-        (1..=4).contains(&asides),
-        "refuel: set aside {asides} times"
-    );
-    println!("ok refuel (set aside {asides} times)");
-
-    // `insert all` waits on nothing: with the same hungry furnaces and fuel in a chest near, no trip fetches anything.
-    modl(
-        server,
-        &format!(
-            "{HEAD}e.teleport({{-55, 0}}) e.clear_items_inside() e.insert{{name = 'coal', count = 40}} e.insert{{name = 'wood', count = 40}} \
-             storage.t_fuel = put('wooden-chest', -55, -10) storage.t_fuel.insert{{name = 'coal', count = 100}} \
-             for _, m in ipairs(storage.t_low) do local fi = m.get_fuel_inventory() fi.clear() fi.insert{{name = 'coal', count = 1}} end \
-             storage.t_set_aside = false rcon.print(1)"
-        ),
-    )
-    .await?;
-    let sent = game
-        .tool("insert", serde_json::json!({"x": 55, "y": 0, "all": true}))
-        .await?;
-    check!("audit", sent.ok, "refuel all: {}", sent.result);
-    let left = server
-        .until_every("everything put away", 150.0, std::time::Duration::from_millis(500), async || {
-            let out = modl(
-                server,
-                &format!(
-                    "{HEAD}storage.t_set_aside = storage.t_set_aside or rec.held_order ~= nil \
-                     if rec.job or rec.held_order then rcon.print('') else rcon.print(e.get_main_inventory().get_item_count() .. ' ' \
-                     .. storage.t_fuel.get_item_count('coal') .. ' ' .. tostring(storage.t_set_aside)) end"
-                ),
-            )
-            .await?;
-            let out = out.trim().to_string();
-            Ok((!out.is_empty()).then_some(out))
-        })
-        .await?;
-    check!(
-        "audit",
-        left == "0 100 false",
-        "refuel all: pack, fuel chest, set aside: {left}"
-    );
-    println!("ok refuel insert all");
     Ok(())
 }

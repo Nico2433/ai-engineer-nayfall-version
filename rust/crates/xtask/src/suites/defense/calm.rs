@@ -81,6 +81,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("wayinsert") {
         session.server(options(), walker::insert).await?;
     }
+    if wanted("waycut") {
+        session.server(options(), walker::cut).await?;
+    }
     if wanted("waylake") {
         session.server(options(), walker::lake).await?;
     }
@@ -101,6 +104,12 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("waybeside") {
         session.server(options(), walker::beside).await?;
+    }
+    if wanted("wayleg") {
+        session.server(options(), walker::leg).await?;
+    }
+    if wanted("wayone") {
+        session.server(options(), walker::one).await?;
     }
     if wanted("wayblock") {
         session.server(options(), way::block_waits).await?;

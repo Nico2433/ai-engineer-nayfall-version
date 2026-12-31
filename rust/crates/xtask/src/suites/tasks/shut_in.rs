@@ -297,7 +297,7 @@ pub(super) async fn shut_in(server: &Server, feed: &mut Feed) -> R<()> {
 }
 
 /// A chest the game lets no automation take from, for the ring below.
-pub(super) fn hold_mod() -> (String, Vec<(String, String)>) {
+pub(crate) fn hold_mod() -> (String, Vec<(String, String)>) {
     let info = json!({"name": "aie-test-hold", "version": "1.0.0", "title": "aie-test-hold", "author": "test", "factorio_version": "2.1",
         "dependencies": ["base"]});
     let data = "local c = table.deepcopy(data.raw.container['wooden-chest']) c.name = 'aie-test-hold' c.minable = {mining_time = 0.1, result = 'aie-test-hold'} \

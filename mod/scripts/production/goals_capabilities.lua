@@ -28,10 +28,11 @@ function P.init(M, shared)
 
   M.power_sources = power_sources
 
+  -- A source of the force's within 256 (wired or not), or a fed pole of its within 200, whatever feeds it.
   function M.has_power(surface, force, near)
     local filter = poles.source_filter(force, near)
     filter.limit = 1
-    return surface.count_entities_filtered(filter) > 0
+    return surface.count_entities_filtered(filter) > 0 or poles.fed_near(surface, force, near)
   end
 
   local executor = shared.executor

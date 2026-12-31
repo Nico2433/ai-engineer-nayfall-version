@@ -69,6 +69,12 @@ local function tally(counts)
   return #names .. " kinds, " .. total .. " items: " .. table.concat(top, ", ") .. (#names > 4 and ", ..." or "")
 end
 
+-- What an order had it put into a chest is left there by its own work (get_items). Never what it put there by itself (arming, gear
+-- given back, a block's round): that would shut its own chests to it.
+local function mark(rec, target, name)
+  if containers.is_chest(target.type) and not jobs_policy.by_itself(rec) then put_away.mark(rec, target, name) end
+end
+
 -- Everything in the main inventory goes in (worn armor, guns and ammo stay on); nothing is fetched or made.
 local function store_tick(rec, job)
   local e = rec.entity
@@ -94,6 +100,7 @@ local function store_tick(rec, job)
   if not next(put) then
     util.fail(next(left) and ("Nothing went in: the " .. job.target.name .. " is full or takes none of it") or "Nothing in your inventory to put in")
   end
+  for name in pairs(put) do mark(rec, job.target, name) end -- (into a set: the order is no decision)
   return {into = job.target.name, inserted = tally(put), did_not_fit = tally(left)}
 end
 
@@ -205,7 +212,9 @@ local function start(rec, args)
   -- (What it never takes isn't fetched first.)
   local never = rec.entity.get_item_count(args.item) < (count or 1) and M.never_takes(rec, target, args.item)
   if never then util.fail(target.name .. " won't accept " .. args.item .. never) end
-  job.plan_args = {x = args.x, y = args.y, item = args.item, count = count, drills_ready = args.drills_ready}
+  -- (`external` and `hold`: an order that waits for drills starts again, and a named hold has to be still named then.)
+  job.plan_args = {x = args.x, y = args.y, item = args.item, count = count, drills_ready = args.drills_ready, external = args.external,
+    hold = args.hold}
   fetch(rec, job, job.plan_args)
   return job
 end
@@ -289,7 +298,8 @@ function M.insert_plan(rec, job, args)
         job.making.label = "Making " .. args.count .. " " .. args.item .. " for the " .. target.name
         job.describe = "making " .. args.item .. " for the " .. target.name
       elseif ores then
-        M.wait_for_drills(rec, why, ores, {kind = "insert", args = {x = args.x, y = args.y, item = args.item, count = args.count}})
+        M.wait_for_drills(rec, why, ores, {kind = "insert", args = {x = args.x, y = args.y, item = args.item, count = args.count,
+          external = args.external, hold = args.hold}})
       elseif have > 0 then
         job.ran_out = why
       else
@@ -365,10 +375,7 @@ function M.insert_tick(rec, job)
       inserted = put.inserted or 0
     end
     if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
-    -- (What an order had it put into a chest is left there by its own work: get_items.)
-    if inserted > 0 and not rec.job.auto and containers.is_chest(job.target.type) then
-      put_away.mark(rec, job.target, job.item)
-    end
+    if inserted > 0 then mark(rec, job.target, job.item) end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end

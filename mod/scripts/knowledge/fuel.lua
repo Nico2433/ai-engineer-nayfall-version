@@ -51,9 +51,13 @@ end
 -- found, and `fuel` only stands in. A plain string is what older versions kept: asked again.)
 local KEEP_TICKS, DEAR_TICKS = 1800, 18000
 
+-- By surface and team: the spawn it is looked for from and the recipes it burns in are the team's.
+local function key_of(surface, force) return surface.name .. "|" .. force.index end
+
 function M.fuel_item(surface, force)
   storage.fuel_items = storage.fuel_items or {}
-  local cached = storage.fuel_items[surface.name]
+  local key = key_of(surface, force)
+  local cached = storage.fuel_items[key]
   if type(cached) == "table" and game.tick < cached.till then return cached.fuel end
   local home = force.get_spawn_position(surface)
   local fuel, keep = nil, KEEP_TICKS
@@ -68,7 +72,7 @@ function M.fuel_item(surface, force)
   end
   local none = not fuel or nil
   fuel = fuel or stand_in()
-  storage.fuel_items[surface.name] = {fuel = fuel, till = game.tick + keep, none = none}
+  storage.fuel_items[key] = {fuel = fuel, till = game.tick + keep, none = none}
   return fuel
 end
 
@@ -76,7 +80,7 @@ end
 -- whatever it holds). Nil: the world has a fuel, or it holds nothing that burns.
 function M.instead(e, n)
   M.fuel_item(e.surface, e.force)
-  if not storage.fuel_items[e.surface.name].none then return nil end
+  if not storage.fuel_items[key_of(e.surface, e.force)].none then return nil end
   local proto = prototypes.entity["stone-furnace"]
   local burner = proto and reach.burner(proto)
   if not (burner and burner.fuel_categories) then return nil end

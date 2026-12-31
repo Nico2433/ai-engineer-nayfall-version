@@ -34,7 +34,7 @@ end
 tools.defense = function(rec, args) return defense.run(rec, args) end
 -- (A small model took the chest its owner pointed at for the things as the place to hold: told once per request, then done as called.)
 tools.fortify = function(rec, args)
-  local asked = (storage.msg_tick or {})[rec.id]
+  local asked = marks.asked_at(rec)
   local other = type(args.x) == "number" and type(args.y) == "number" and rec.place_told ~= asked and marks.other_point(rec, args)
   if other then
     rec.place_told = asked

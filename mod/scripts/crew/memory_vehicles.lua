@@ -20,13 +20,22 @@ local function new_vehicle(m, entity)
   return v
 end
 
+-- Forgets the vehicle it only drove (at most one, it has no name): the next one takes its place.
+local function drop_driven(m)
+  for i = #m.vehicles, 1, -1 do
+    if not m.vehicles[i].label then table.remove(m.vehicles, i) end
+  end
+end
+
 -- A vehicle the owner gave the engineer, under the name they call it.
-function P.set_vehicle(rec, entity, label, by)
+-- (`over`: it takes the place of one destroyed, so it is remembered however many there are.)
+function P.set_vehicle(rec, entity, label, by, over)
   M.prune(rec)
   local m = shared.store(rec)
   local v = vehicle_entry(m, entity)
   if not v then
-    if #m.vehicles >= shared.max then util.fail("You already remember " .. #m.vehicles .. " vehicles: forget one first") end
+    if #m.vehicles >= shared.max then drop_driven(m) end
+    if #m.vehicles >= shared.max and not over then util.fail("You already remember " .. #m.vehicles .. " vehicles: forget one first") end
     v = new_vehicle(m, entity)
   end
   v.label = shared.clip(label and label ~= "" and label or route.name(entity), shared.max_name)
@@ -51,9 +60,7 @@ function P.drove(rec, entity)
   local m = shared.store(rec)
   local v = vehicle_entry(m, entity)
   if not v then
-    for i = #m.vehicles, 1, -1 do
-      if not m.vehicles[i].label then table.remove(m.vehicles, i) end
-    end
+    drop_driven(m)
     if #m.vehicles >= shared.max then return end
     v = new_vehicle(m, entity)
   end

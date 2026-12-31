@@ -31,7 +31,7 @@
 1 G combat/defense_result: the turrets just placed
 1 G combat/defense_volley: whether a shell of its own guns is flying at its flare
 5 G combat/defense_walls: what stands where its wall goes
-2 G combat/kit_stock: the chest the gear came from; the chests at hand when none is named (may_name says which)
+1 G combat/kit_stock: the chest the gear came from
 1 G combat/sally: what of ours is at stake at this bite
 4 G combat/storm: lightning cover, spots for its rods
 1 G combat/vehicle_remote: its own question: spidertrons sent together
@@ -43,7 +43,7 @@
 1 G crew/engineer_care: its own question: a fish within reach
 2 G crew/marks: what stands at a pinged point
 4 G crew/memory: whether what was at a saved place still is
-1 G crew/memory_chests: the chests in a saved place
+2 G crew/memory_chests: the chests in a saved place; the one chest exactly at a spot
 1 G crew/memory_vehicles: the vehicle at a saved spot
 1 G crew/roster: a free spot for a rescue chest
 6 G crew/ship: its own questions: silos on a surface, thrusters, landing spots

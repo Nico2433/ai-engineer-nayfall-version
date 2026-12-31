@@ -449,8 +449,9 @@ function M.makeable(ctx, item) return settle(ctx, item, item, answer_item) end
 -- Hand-crafts are planned many times a second and a look at the map costs milliseconds, so an answer is kept for its square until
 -- research changes it (mods: events_boot), one wide search is made a tick for all of them (the rest by M.had_tick), and the
 -- square's old answer is served meanwhile. Nil: not known yet. In storage, so every peer has the same answers:
--- had_here[force|surface|square] = {tick (last asked), surface, items = {[item] = {rev, had}}}.
-local ASKED_TICKS = 600
+-- had_here[force|surface|square] = {tick (last asked), surface, items = {[item] = {rev, had, till}}}. An answer is also asked
+-- again after HAD_TICKS (as the fuel is, knowledge/fuel): ore is mined out or charted with no research.
+local ASKED_TICKS, HAD_TICKS = 600, 1800
 local KEEP_PLACE = 36000 -- (a square nobody asked about for ten minutes is dropped, when another comes)
 
 local function place_of(key, surface)
@@ -487,7 +488,7 @@ local function look(q)
     util.unexpected("whether " .. q.item .. " can be had", had)
     had = false
   end
-  place_of(q.place, q.surface).items[q.item] = {rev = q.rev, had = had}
+  place_of(q.place, q.surface).items[q.item] = {rev = q.rev, had = had, till = game.tick + HAD_TICKS}
   storage.had_open[q.place .. "|" .. q.item] = nil
   return had
 end
@@ -514,7 +515,7 @@ function handcraft.had_here(e)
     local rev = (storage.research_rev or {})[e.force.index] or 0
     storage.had_here, storage.had_open = storage.had_here or {}, storage.had_open or {}
     local hit = place_of(key, e.surface.index).items[item]
-    if hit and hit.rev == rev then return hit.had end
+    if hit and hit.rev == rev and game.tick < (hit.till or 0) then return hit.had end
     local had = look({place = key, rev = rev, force = e.force.index, surface = e.surface.index, at = at, item = item})
     if had ~= nil then return had end
     return hit and hit.had

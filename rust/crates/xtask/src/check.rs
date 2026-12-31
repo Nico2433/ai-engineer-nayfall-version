@@ -647,30 +647,44 @@ pub fn mod_rules() -> R<()> {
     Ok(())
 }
 
+/// Every rule that reads the mod, the lists and the docs, without building or testing the app. All of them run: one with a problem
+/// doesn't hide the next one's.
+pub fn rules() -> R<()> {
+    let groups: &[fn() -> R<()>] = &[
+        mod_rules,
+        crate::size::check,
+        crate::kept::check,
+        job_fields::check,
+        crate::hands::check,
+        crate::names::check,
+        || crate::standing::RULE.check(),
+        || crate::goal_status::RULE.check(),
+        engines::check,
+        changes::check,
+        reasons::check,
+        one_engine::check,
+        one_matter::check,
+        beside::check,
+        app_engines::check,
+        crate::defined::check,
+        crate::copies::check,
+        crate::twice::check,
+        alike::check,
+        crate::layers::check,
+        crate::knot::check,
+        crate::docs::check,
+    ];
+    let bad: Vec<String> = groups.iter().filter_map(|group| group().err()).collect();
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(bad.join("\n"))
+    }
+}
+
 pub fn all() -> R<()> {
     version()?;
-    mod_rules()?;
-    crate::size::check()?;
-    crate::kept::check()?;
-    job_fields::check()?;
-    crate::hands::check()?;
-    crate::names::check()?;
-    crate::standing::RULE.check()?;
-    crate::goal_status::RULE.check()?;
-    engines::check()?;
-    changes::check()?;
-    reasons::check()?;
-    one_engine::check()?;
-    one_matter::check()?;
-    beside::check()?;
-    app_engines::check()?;
-    crate::defined::check()?;
-    crate::copies::check()?;
-    crate::twice::check()?;
-    alike::check()?;
-    crate::layers::check()?;
-    crate::knot::check()?;
-    crate::docs::check()?;
+    rules()?;
     run_step(
         "cargo fmt --all -- --check",
         cargo(&["fmt", "--all", "--", "--check"]),

@@ -29,7 +29,7 @@ return {
       " damage): artillery, a tank or a spidertron, or much better armor" .. (r.electric and say(r.electric, to) or "")
   end,
   turret_too_many = function(r)
-    return "too strong for " .. r.turret .. " with " .. r.ammo .. " (it would take " .. r.n .. " at once, over " .. r.most .. "): better ammo, or artillery"
+    return "too strong for " .. r.turret .. " with " .. r.ammo .. " (it would take " .. r.n .. " at once and an assault puts down " .. r.most .. " at most): better ammo, or artillery"
   end,
   way_turrets = function(r) return r.turret .. " turrets" end,
   way_siege = function(r) return "the " .. r.gun .. " in a siege" end,
@@ -72,7 +72,6 @@ return {
       r.longest .. ")" .. (r.kept_out and ("; this map's mods don't let me build within " .. r.kept_out .. " tiles of a nest") or "")
   end,
   siege_cant_hurt = function(r) return "siege: " .. r.gun .. " can't hurt a " .. r.what end,
-  siege_waves = function(r) return "siege: the waves would take " .. r.n .. " " .. r.turret .. " (over " .. r.most .. ")" end,
   siege_no_turret = function() return "siege: no turret to hold the waves can be made yet" end,
   siege_no_ground = function(r) return "siege: no turret can stand on the ground at " .. r.depth .. " tiles from the nest, whichever side" end,
   siege_with_short = function(r, to, say) return "siege with " .. r.gun .. ": " .. say(r.because, to) end,
@@ -175,6 +174,8 @@ return {
     none = table.concat(none, ", ")
     return "I can't make it either: " .. (r.because and ("I'm short of " .. none .. ". " .. say(r.because, to)) or "no source I may use has " .. none)
   end,
+  settled_left = function(r, to, say) return "at " .. serpent.line(r.at) .. " stands what went up after the order and I can't take on: " .. say(r.because, to) end,
+  settled_again = function(r) return "nests or worms still go up at " .. serpent.line(r.at) .. " after " .. r.rounds .. " rounds of taking the new ones: I stop here" end,
   survivor_fled = function(r, to, say) return "a survivor ran to the nest at " .. serpent.line(r.at) .. " that I can't take on: " .. say(r.because, to) end,
   artillery_left = function(r, to, say) return "the artillery left " .. r.n .. " standing: " .. say(r.because, to) end,
   hurt_retreat = function(r)
