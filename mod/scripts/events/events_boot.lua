@@ -19,6 +19,7 @@ local block_build = require("scripts.production.block_build")
 local obtain = require("scripts.job.obtain")
 local look = require("scripts.job.look")
 local arm = require("scripts.combat.arm")
+local gone = require("scripts.core.gone")
 local jobs = require("scripts.job.jobs")
 local stopped = require("scripts.crew.stopped")
 
@@ -70,7 +71,7 @@ guard.on_init(function()
   init_storage()
   storage.jobs_from = game.tick + milestones.WARM_TICKS
   storage.schema = engineer.SCHEMA -- (a new game needs no migration)
-  storage.put_away_marked = true
+  storage.put_away_marked, storage.put_away_unmarked = true, true
   storage.ghosts_marked = true
   index.list_ground()
 end)
@@ -93,6 +94,7 @@ guard.on_configuration_changed(function(data)
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
   world.reset()
   index.list_ground()
+  gone.drop_buildings(storage) -- (buildings kept by `name`, whoever keeps them: ahead of the owners, who ask the game about them)
   for _, owner in ipairs(KEEP_NAMES) do owner.forget_missing() end
   goals.migrate_pauses()
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style. (Armed only in a save
@@ -113,5 +115,9 @@ guard.on_configuration_changed(function(data)
   if not storage.put_away_marked then
     for _, id in ipairs(util.engineer_order()) do stash.mark_old(storage.engineers[id]) end
     storage.put_away_marked = true
+  end
+  if not storage.put_away_unmarked then
+    for _, id in ipairs(util.engineer_order()) do stash.unmark_roles(storage.engineers[id]) end
+    storage.put_away_unmarked = true
   end
 end)

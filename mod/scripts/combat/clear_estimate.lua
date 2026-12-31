@@ -22,7 +22,7 @@ local match = require("scripts.combat.match")
 local past = match.past
 local LINK = clear_scan.LINK
 local MARGIN = clear_scan.MARGIN
-local TURRET_CAP = clear_scan.TURRET_CAP
+local ASSAULT_CAP = clear_scan.ASSAULT_CAP
 local alive = clear_scan.alive
 local craftable = clear_scan.craftable
 local dash = clear_scan.dash
@@ -132,8 +132,8 @@ local function turret_plan(rec, group, without)
       cost = math.floor(cost), electric = electric_note(rec, r)}
   end
   local turrets, rounds = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
-  if n > TURRET_CAP then
-    return nil, {code = "turret_too_many", turret = turret, ammo = ammo, n = n, most = TURRET_CAP}
+  if n > ASSAULT_CAP then
+    return nil, {code = "turret_too_many", turret = turret, ammo = ammo, n = n, most = ASSAULT_CAP}
   end
   if turrets < n or rounds < magazines then
     local short, parts = {}, {}
@@ -485,7 +485,6 @@ local function siege_plan(rec, group, ban_said, by, fetch)
       -- (The nests keep sending for the whole siege: a turret's rounds cover what arrives in it. Units it can't hurt: three, as a wall.)
       local need = turret_need.need(e, group, units, proto, ammo, stats, seconds)
       local n, magazines = need and need.n or turret_need.SIEGE_FRONT, need and need.magazines or turret_need.SIEGE_FRONT * 10
-      if n > TURRET_CAP then return nil, {code = "siege_waves", n = n, turret = turret, most = TURRET_CAP} end
       local have_t, have_a = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
       lacking(e, short, parts, turret, n, have_t)
       lacking(e, short, parts, ammo, magazines, have_a, true)

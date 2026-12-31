@@ -68,12 +68,13 @@ function M.digs(m)
   return out
 end
 
--- What a machine makes: its recipe's main product, else what its output holds; nil for an idle empty one.
+-- What a machine makes: what its recipe is for (core/proto.product; a fluid's recipe: its first), else what its output holds; nil
+-- for an idle empty one.
 function M.product(m)
   local recipe = M.recipe_of(m)
   if recipe then
-    local main = recipe.prototype.main_product or recipe.products[1]
-    return main and main.name
+    local first = recipe.products[1]
+    return core_proto.product(recipe.prototype) or first and first.name
   end
   local output = MACHINES[m.type] and m.get_output_inventory()
   local first = output and output.get_contents()[1]

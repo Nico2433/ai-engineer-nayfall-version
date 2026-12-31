@@ -27,6 +27,8 @@ hold_gun flag crew/engineer_reflex
 fires flag crew/engineer_reflex
 # Stepping out of burning ground: a hit, whatever job it is at, ends that one (engineer_hit).
 out flag combat/defense_reaction
+# The ground burns under it in a fight of its own (a clear), which steps off by itself: noted at a hit, gone once it is off.
+burnt table combat/clear_siege combat/defense_reaction
 siege table combat/clear_siege
 # The one trip for rounds after a Stop: a new Stop on its way, and the queue, ask.
 rounds_trip flag combat/own_trips

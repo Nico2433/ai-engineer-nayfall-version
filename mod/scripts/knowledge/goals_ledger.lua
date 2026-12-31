@@ -20,6 +20,9 @@ end
 function M.peek(id) return (storage.goals or {})[id] end
 
 -- The engineers who have a book, in order.
+-- Whether goal `g` was added to supply another.
+function M.is_supply(g) return g.add_tag ~= nil and g.add_tag:find("^supply") ~= nil end
+
 function M.owners() return sorted.keys(storage.goals or {}) end
 
 -- Every engineer's goals, in owner and ledger order, each with its owner: `for goal, owner in ledger.each(surface) do`. On `surface` (a name) only,

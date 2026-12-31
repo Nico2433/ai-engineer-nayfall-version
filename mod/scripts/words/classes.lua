@@ -11,7 +11,7 @@ local CLASSES = {
     lab_spot_search = true, electric_spot_search = true, radar_spot_search = true, base_unread = true,
     drill_spot_search = true}, phrases = {"looking for a clear spot", "looking through the base for "}},
   -- Nothing here will give it however long it is waited for.
-  permanent = {codes = {only_burns_itself = true}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
+  permanent = {codes = {only_burns_itself = true, needs_none_near = true}, phrases = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}},
   -- What it needs is made of itself.
   cycle = {codes = {only_burns_itself = true}, phrases = {"%(cycle%)"}},
   -- No room where a column of machines was looked for: fewer of them may fit.
@@ -53,6 +53,13 @@ end
 
 -- Whether `why` names `text` (an item, say), in a fact or in a sentence.
 function M.mentions(why, text)
+  if type(text) == "table" then
+    if M.same(why, text) then return true end
+    for _, v in pairs(type(why) == "table" and why or {}) do
+      if M.mentions(v, text) then return true end
+    end
+    return false
+  end
   if type(why) == "string" then return why:find(text, 1, true) ~= nil end
   if type(why) == "table" then
     for _, v in pairs(why) do

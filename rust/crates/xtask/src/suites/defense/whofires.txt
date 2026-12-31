@@ -126,3 +126,24 @@ the car it sat in was shot by a rival	submachine-gun > character at 8,0
 the car it sat in was shot by a rival from theirs	submachine-gun > character at 8,0
 its empty car was shot by a rival	submachine-gun > small-biter at 12,0
 the rival who struck it is dead	0 marks
+cutting in, the other gun kills it in time	submachine-gun, fires at 3,0
+cutting in, the other gun would not kill it in time	pistol, fires at 0,30
+cutting in, the other gun blasts	pistol, fires at 0,30
+cutting in with a shotgun, its way clear	combat-shotgun, fires at 4,0
+cutting in with a shotgun, ours in its way	pistol, fires at 0,30
+from a tank, nothing of ours by the target	fires at 14,0
+from a tank, ours in its blast at the target	holds
+siege: a worm and a nearer nest	combat-shotgun, fires at 0,14
+siege: a tree before the nearest nest	combat-shotgun, fires at 1,15
+siege: a nest before the worm	combat-shotgun, fires at 8,1
+siege with nothing in reach: two biters on it	combat-shotgun, fires at -11,0
+clear on foot: a unit farther than the nest	submachine-gun, fires at 14,0
+clear on foot: a bigger one comes between two looks	submachine-gun, fires at 12,0
+clear on foot with rockets: a unit at the blast + 5	submachine-gun, fires at 0,9
+clear on foot with rockets: a unit at the blast + 7	rocket-launcher, fires at 0,11
+clear from a tank with a blast of 8: the nest at 9	holds
+clear from a tank with a blast of 8: the nest at 13	fires at 14,1
+hunt: one biting that is not hunted	fires at -9,0
+hunt: nothing biting	fires at 16,3
+atomic waiting, no other gun	rocket-launcher, the gun held
+atomic waiting, another gun that blasts and one that does not	submachine-gun, the gun let go

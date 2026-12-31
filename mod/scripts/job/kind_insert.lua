@@ -69,6 +69,12 @@ local function tally(counts)
   return #names .. " kinds, " .. total .. " items: " .. table.concat(top, ", ") .. (#names > 4 and ", ..." or "")
 end
 
+-- What an order had it put into a chest is left there by its own work (get_items). Never what it put there by itself (arming, gear
+-- given back, a block's round): that would shut its own chests to it.
+local function mark(rec, target, name)
+  if containers.is_chest(target.type) and not jobs_policy.by_itself(rec) then put_away.mark(rec, target, name) end
+end
+
 -- Everything in the main inventory goes in (worn armor, guns and ammo stay on); nothing is fetched or made.
 local function store_tick(rec, job)
   local e = rec.entity
@@ -94,6 +100,7 @@ local function store_tick(rec, job)
   if not next(put) then
     util.fail(next(left) and ("Nothing went in: the " .. job.target.name .. " is full or takes none of it") or "Nothing in your inventory to put in")
   end
+  for name in pairs(put) do mark(rec, job.target, name) end -- (into a set: the order is no decision)
   return {into = job.target.name, inserted = tally(put), did_not_fit = tally(left)}
 end
 
@@ -365,10 +372,7 @@ function M.insert_tick(rec, job)
       inserted = put.inserted or 0
     end
     if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
-    -- (What an order had it put into a chest is left there by its own work: get_items.)
-    if inserted > 0 and not rec.job.auto and containers.is_chest(job.target.type) then
-      put_away.mark(rec, job.target, job.item)
-    end
+    if inserted > 0 then mark(rec, job.target, job.item) end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end

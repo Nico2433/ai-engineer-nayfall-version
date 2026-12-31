@@ -44,7 +44,7 @@
 1 seat crew/ship: the engineer as a cargo pod's passenger
 1 seat job/travel_ride: leaves the pod on arrival
 1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
-2 first-product core/group: names a standing group by one product; who makes what is knowledge/index's, by handcraft.gives
+1 first-product core/group: stays, because what a recipe is for is core/proto.product's: the first product only names a fluid's recipe, which has no item
 2 first-product core/smelter: only a tie-break, the recipe named as its main product first
 1 first-product job/kind_mine: what an entity drops when mined, not a recipe's
 2 first-product knowledge/plan: only a score bonus on top of the named recipe's
@@ -77,9 +77,8 @@
 1 powered core/smelter: by id on purpose: a network with nothing producing still counts
 1 powered knowledge/power: the power engine's own side
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
-2 put-down combat/clear_siege: walls and turrets put up in a fight, at once and within reach: no walk, no clearing
-1 put-down combat/clear_walk: a turret put up in a fight, at once and within reach
-1 put-down combat/defense_reaction: a turret put up in a fight, at once and within reach
+1 put-down combat/clear_siege: walls put up in a fight, at once and within reach: no walk, no clearing
+1 put-down combat/fight_turret: a turret put up in a fight, at once and within reach
 1 put-down combat/storm: a rod put up in a storm, at once and within reach
 3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all
 1 research production/cells_feed: reads the queue to stock packs
@@ -102,7 +101,7 @@
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
 1 where-from auto/autopilot: stays, because it asks supply's own before_drills and does what that says
-11 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+5 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
 1 where-from auto/autopilot_from_base: the getting's turn at the base, moved out of autopilot_acquire: goes with its lines
 2 where-from auto/autopilot_actions: stays, because it asks supply, row far, before it digs: digging or walking for it is another question
 1 where-from auto/autopilot_hand: stays, because a recipe's hand machine and its first fuel may lie only in the map's own chests, which are nobody's and no source of supply's
@@ -123,7 +122,6 @@
 3 where-from production/cells_build: stays, because these are named chests, not a search: the starter chests for a line's fuel, its suppliers' output chests for input
 5 where-from production/farm_run: stays, because starter chests are the map's own, which the supply row lists none of: a farm's seed, fuel and parts from them
 2 where-from production/cells_feed: stays, because it lists its own chests and takes its labs' packs by supply, row feed; how much a chest gives is supply's (chest_has)
-1 where-from production/goals_capabilities: whether there is coal to plan with: goes in step 9
 2 where-from production/goals_farms: stays, because it is starter_takes itself: the starter chests are the map's own, which the supply row lists none of
 4 where-from production/outside: stays, because it reads the landing pads for what comes in and what is locked, and asks supply.left only for its words
 2 gear-choice auto/autopilot_defend: theirs: a turret's rounds, stays
@@ -177,7 +175,6 @@
 4 raw-count job/kind_ghosts: the ghost job waits for the look before its first part
 1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
 1 raw-count production/cells_feed: a trip's size, to_hand's count
-1 raw-count production/goals_capabilities: the coal count its caller gives (upkeep's, index added)
 1 raw-count tool/tools_action: stays, because it hands to_hand to the job engine and counts nothing
 2 look-clock combat/clear_stages: a clear's own wait for its makes, longer than one look: not yet moved
 1 look-clock combat/door: asks whether it was all read, to say so
