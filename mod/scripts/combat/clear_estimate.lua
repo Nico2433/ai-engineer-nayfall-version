@@ -527,7 +527,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   local cover = gunproto.attack(prototypes.entity[front.proto]).range
   local spot, result, stands, rounds, mags, why, waiting
   for _ = 1, 2 do
-    spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, leap = true, hold = hold,
+    spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, rate = gun.rate, leap = true, hold = hold,
       rounds_spare = e.get_item_count(gun.ammo) * size - own_shots})
     if not (spot and spot.reached) then
       return nil, {code = "siege_no_ground", depth = math.floor(pos.depth)}

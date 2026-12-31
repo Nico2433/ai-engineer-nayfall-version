@@ -187,7 +187,6 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 - **A guard's pair on its way** isn't counted as spent, so a second place can be paid meanwhile (read in the code; no case).
 - **Empty guard turrets nobody loads** hold their place: once they are abandoned (10 minutes) and there are rounds for a new pair, put one up beside them without counting the empty ones (it spends two turrets; `combat/guards.lua` `M.decide`).
 - **A way refused as dangerous ends a clear** without trying its other sides (`combat/clear_siege.lua`; read, not replayed).
-- **The siege's side on equal rounds.** One tile of the side asked for sends it to the far side, and the comment says otherwise (`combat/clear_siege_spot.lua`).
 - **A fight's word told twice:** as it turns, and in the report after.
 - **Fortify makes what it lacks.** Of the base's stock `fortify` takes turrets, rounds and walls that lie ready; walls it would have to make of the base's bricks are left out and named as missing (owner's save, 2026-12-28: 6,000 bricks in chests, no walls). Have it gather and craft them first, as a clear does (`plan_gather`).
 - **Cease-fire.** Check shelter when our guns won't fire, `fortify` and its advice, and a cease-fire set during a clear. Check hostile tanks and spidertrons with drivers or remotes as well as fixed guns.

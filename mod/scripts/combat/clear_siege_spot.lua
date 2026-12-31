@@ -5,6 +5,7 @@ local geometry = require("scripts.core.geometry")
 local gunproto = require("scripts.core.gun_proto")
 local threat = require("scripts.knowledge.threat")
 local util = require("scripts.core.util")
+local motion = require("scripts.crew.motion")
 local arms_line = require("scripts.knowledge.arms_line")
 local arms = require("scripts.knowledge.arms")
 local calm = require("scripts.knowledge.calm")
@@ -17,6 +18,7 @@ local reach_of = clear_scan.reach_of
 local SIEGE_MARGIN = 5       -- tiles outside the farthest reach, for the engineer
 local SIEGE_FRONT = 2        -- the turrets stand this much nearer the nest than the engineer (still outside every reach)
 local TURNS = {0, 45, -45, 90, -90, 135, -135, 180}
+local BETWEEN = {22.5, -22.5, 67.5, -67.5, 112.5, -112.5, 157.5, -157.5}
 local CLEAR_OF_KEEP = 4
 local SUPPORT_BACK = 3 -- a support turret stands this far behind the engineer when it reaches from there, its mates this far apart
 local WALK_SHORT = 3 -- a walk ends up to 2 tiles short of the stand, and a target is one from a tile inside the gun's reach
@@ -326,6 +328,10 @@ function M.positions(e, group, opts)
   local ux, uy = from.x - f.x, from.y - f.y
   local ways, far = {}, 0
   local all = opts.leap and opts.range and all_about(e, f, opts.range * 2) or {}
+  -- (By leaps or as ever: of the gun against what of the group reaches farthest, one answer for every way round.)
+  local worst = 0
+  for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
+  local leaps = opts.leap and opts.range and opts.range - worst - SIEGE_MARGIN >= LEAP
   local function reaches(p)
     for _, t in ipairs(group) do if util.distance(p, t.position) <= opts.range - 1 then return true end end
     return false
@@ -336,7 +342,6 @@ function M.positions(e, group, opts)
     local dx, dy = out.x - f.x, out.y - f.y
     local must = depth_along(group, f, dx, dy, keep, types)
     local dist, short = must, 0
-    local leaps = opts.leap and opts.range - must >= LEAP
     if opts.range and not again then
       local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - WALK_SHORT))
       if leaps then
@@ -359,10 +364,17 @@ function M.positions(e, group, opts)
     ways[#ways + 1] = {leaps = leaps, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
   end
   if opts.again then add(true, opts.again.x, opts.again.y, true) end
-  for _, turn in ipairs(TURNS) do
-    local c, n = math.cos(math.rad(turn)), math.sin(math.rad(turn))
-    add(turn, ux * c - uy * n, ux * n + uy * c)
+  local function round(turns)
+    local least_short = math.huge
+    for _, turn in ipairs(turns) do
+      local c, n = math.cos(math.rad(turn)), math.sin(math.rad(turn))
+      add(turn, ux * c - uy * n, ux * n + uy * c)
+      least_short = math.min(least_short, ways[#ways].short)
+    end
+    return least_short
   end
+  -- (By leaps, with another nest near every one of them: the ways in between too.)
+  if round(TURNS) >= SHORT_STEP and leaps then round(BETWEEN) end
   local info = opts.ammo and threat.ammo(opts.ammo)
   local scenery, mult
   if info and info.stopped then
@@ -382,6 +394,12 @@ function M.positions(e, group, opts)
     if paid ~= other then return paid end
     local step, their = math.floor(pos.short / SHORT_STEP), math.floor(than.short / SHORT_STEP)
     if paid and step ~= their then return step < their end
+    -- (Then the seconds each takes: the shots to clear what is in the way, and the walk there. One tree isn't worth going round
+    -- the nest for.)
+    if paid and opts.rate then
+      if pos.seconds ~= than.seconds then return pos.seconds < than.seconds end
+      return pos.short < than.short
+    end
     return pos.blocked < than.blocked or pos.blocked == than.blocked and pos.short < than.short
   end
   for _, way in ipairs(ways) do
@@ -404,6 +422,7 @@ function M.positions(e, group, opts)
     end
     if ok then
       if scenery then pos.blocked = arms_line.rounds_to_clear(scenery, pos.stand, group, info, mult) end
+      if opts.rate then pos.seconds = pos.blocked / opts.rate + motion.walk_seconds(e, util.distance(from, pos.stand)) end
       -- (Another group's worm may reach the stand on any side, straight on too, and the waiting spot.)
       if opts.proto and not clear_of_guns(e, pos.stand) then
         if better(pos, spare) then spare = pos end
