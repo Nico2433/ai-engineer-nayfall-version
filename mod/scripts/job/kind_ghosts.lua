@@ -209,7 +209,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     need[item] = left > 0 and left or nil
   end
   local function had()
-    local stock = jobs_ghost_rules.makings(rec, by)
+    local stock = jobs_ghost_rules.makings(rec, by, need)
     return function(name, used)
       if not parts[name] then return stock(name, used) end
       if not used then return 0 end
@@ -634,7 +634,7 @@ local kind_ghosts = {
       end
       -- What is left to dig, by the take's own count. Plates aren't fetched while a goal saves them up to build with (cells'
       -- saving_plates) unless given chests cover it: what the force holds is what is saved, so it doesn't count for that.
-      local patch, plates = patch_raw(rec, {[g.item] = want - have}, jobs_ghost_rules.makings(rec, by, g.item)), {}
+      local patch, plates = patch_raw(rec, {[g.item] = want - have}, jobs_ghost_rules.makings(rec, by, {[g.item] = want - have})), {}
       for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stocked(rec, nil, true))) do if o.plate then plates[o.plate] = true end end
       -- (More than is mined by hand, and by now no drill is on its way: what the base has or makes, or what is missing is said.)
       for _, ore in ipairs(not by_itself(rec) and sorted.keys(patch) or {}) do
@@ -660,7 +660,7 @@ local kind_ghosts = {
       end
       job.tries[key] = (job.tries[key] or 0) + 1
       if job.tries[key] > GHOST_TRIES then
-        local raw, short = raw_for(e, g.item, want - have, jobs_ghost_rules.makings(rec, by, g.item)), {}
+        local raw, short = raw_for(e, g.item, want - have, jobs_ghost_rules.makings(rec, by, {[g.item] = want - have})), {}
         for _, name in ipairs(sorted.keys(raw)) do short[#short + 1] = math.ceil(raw[name]) .. " more " .. name end
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil

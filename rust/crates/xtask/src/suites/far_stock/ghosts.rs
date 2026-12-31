@@ -369,6 +369,18 @@ const SCENES: &[Scene] = &[
             "e.get_item_count('stone')<=10",
         ],
     },
+    // (The take won't walk that far for so few, so the drills are decided without them.)
+    Scene {
+        name: "a shown chest too far off for so little stone doesn't keep the drills away",
+        on: false,
+        setup: stone_shown!(
+            "s.request_to_generate_chunks({300,0},1) s.force_generate_chunk_requests() local c=chest(300.5,0.5,'stone',100) ping(300.5,0.5)",
+            2
+        ),
+        act: "local ok,r=pcall(J.start,rec,'ghosts',{x=9,y=6,radius=6}) said=ok and '' or (type(r)=='table' and r.message or tostring(r))",
+        meanwhile: "if rec.starter and rec.starter.ores[1] then T.ore=rec.starter.ores[1].ore end",
+        want: &["T.ore=='stone' or tostring(T.ore)..' '..said"],
+    },
 ];
 
 pub(super) async fn cases(server: &Server) -> R<()> {

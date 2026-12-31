@@ -466,12 +466,13 @@ end
 -- chests and machines by supply's row `build` (`by`: the player whose order it is), the force's production as from_base
 -- reaches it (by the index until looked through: supply.by_index; not its far chests: who asks a bill asks those with the
 -- amount). `material`: it is for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
+-- `need`: the amount asked about, as the take asks it (a given chest too far off for so few isn't had); else all there is.
 -- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
   local look, apart = {}, P.apart(rec, by)
-  return function(item, material)
+  return function(item, material, need)
     local n = 0
-    for _, line in ipairs(supply.where(rec, {item = item, need = math.huge, row = "build", by = by, most = true, look = look, made_of = material}).lines) do
+    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, look = look, made_of = material}).lines) do
       if line.whose ~= "force" then n = n + line.avail end
     end
     local out = apart(item)
