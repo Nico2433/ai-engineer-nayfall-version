@@ -26,7 +26,6 @@ local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local run_speed = clear_estimate.run_speed
 local siege_positions = clear_estimate.siege_positions
-local GROUP_TICKS = clear_scan.GROUP_TICKS
 local alive = clear_scan.alive
 local reach_of = clear_scan.reach_of
 local cease = clear_stages.cease
@@ -333,8 +332,8 @@ end
 function stages.siege_fire(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then siege_end(rec, job) return end
-  if game.tick - job.since > GROUP_TICKS then siege_end(rec, job) return finish(rec, job, "the siege didn't finish the nest in time with " .. plan.gun_name) end
   local left = alive(job.group)
+  if clear_scan.stalled(job, #left, clear_scan.SIEGE_STALL) then siege_end(rec, job) return finish(rec, job, "the siege didn't finish the nest in time with " .. plan.gun_name) end
   if #left == 0 then
     siege_end(rec, job)
     job.stand = job.stand or e.position

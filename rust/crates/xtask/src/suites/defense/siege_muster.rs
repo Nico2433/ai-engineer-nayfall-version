@@ -29,6 +29,8 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), quiet).await?;
     }
     if wanted("siegeworm") {
+        session.server(options(), felling).await?;
+        session.server(options(), felling_nothing).await?;
         session.server(options(), short_of_it).await?;
         session
             .server(options(), async |s| taken_up(s, false, false).await)
@@ -135,6 +137,77 @@ async fn taken_up(server: &Server, stays: bool, apart: bool) -> R<()> {
             "they stay up while the wave is near, and are taken up once it is gone: {early}, {took:?}"
         );
     }
+    Ok(())
+}
+
+/// Five minutes on the nest is no reason to leave one that is still falling: the clock runs from the last one felled.
+async fn felling(server: &Server) -> R<()> {
+    let case = "defense/siegeworm";
+    let (mut feed, done, failed) = set_off(server, 60).await?;
+    server
+        .until("the siege fires", 120.0, async || {
+            let at = modl(server, "local j=storage.engineers[0].job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+                j.since=game.tick-5*60*60-1 rcon.print('old')").await?;
+            Ok((at.trim() == "old").then_some(()))
+        })
+        .await?;
+    server
+        .until("the siege ends", 120.0, async || {
+            feed.poll().await?;
+            Ok((feed.count("job_done") > done || feed.count("job_failed") > failed).then_some(()))
+        })
+        .await?;
+    let end = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    check!(
+        case,
+        end["nests_left"] == 0 && end["worms_left"] == 0,
+        "five minutes in, with nests still falling, it goes on to the end: {end}"
+    );
+    Ok(())
+}
+
+/// Nothing falls: it gives up after two minutes, and says why.
+async fn felling_nothing(server: &Server) -> R<()> {
+    let case = "defense/siegeworm";
+    let (mut feed, done, failed) = set_off(server, 60).await?;
+    server
+        .until("the siege fires", 120.0, async || {
+            let at = modl(server, &format!("local e={E} local j=storage.engineers[0].job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+                for _,t in ipairs(j.all) do if t.valid then t.destructible=false end end e.insert{{name='rocket',count=800}} \
+                storage.fired=game.tick game.speed=8 rcon.print('hard')")).await?;
+            Ok((at.trim() == "hard").then_some(()))
+        })
+        .await?;
+    server
+        .until("the siege ends", 120.0, async || {
+            feed.poll().await?;
+            Ok((feed.count("job_done") > done || feed.count("job_failed") > failed).then_some(()))
+        })
+        .await?;
+    let ticks: u32 = modl(server, "game.speed=1 rcon.print(game.tick-storage.fired)")
+        .await?
+        .trim()
+        .parse()
+        .map_err(|_| "no tick")?;
+    let said = format!(
+        "{:?} {:?}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"]["result"]["stopped"].clone()),
+        feed.of("job_failed")
+            .last()
+            .map(|e| e["data"]["reason"].clone())
+    );
+    println!("{case}: nothing felled, ended after {ticks}: {said}");
+    check!(
+        case,
+        (7000..9500).contains(&ticks) && said.contains("didn't finish the nest in time"),
+        "with nothing felled it gives up after two minutes and says why: {ticks} {said}"
+    );
     Ok(())
 }
 

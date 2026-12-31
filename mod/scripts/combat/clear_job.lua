@@ -140,7 +140,7 @@ function stages.combat(rec, job)
     end
     if left < clear_vehicle.FUEL_RESERVE then return leave("the " .. route.name(v) .. " was running out of fuel") end
   end
-  if game.tick - job.since > GROUP_TICKS then return leave("the " .. route.name(v) .. " didn't finish them") end
+  if clear_scan.stalled(job, #alive(job.group), GROUP_TICKS) then return leave("the " .. route.name(v) .. " didn't finish them") end
   if plan.gun then
     engineer.aim(rec, {slot = plan.gun, vehicle = v})
     local inv = containers.ammo_of(v)

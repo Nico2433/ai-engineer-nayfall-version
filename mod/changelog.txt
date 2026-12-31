@@ -123,6 +123,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A clear no longer gives up after five minutes while nests are still falling: a siege ends after two minutes with nothing destroyed, and the others count their time from the last thing destroyed.
     - With "Take from the force's production" on, it takes from the provider and storage chests on your bus too, not only from plain ones.
     - With it on, what the base's production doesn't bring comes from chests nothing fills or empties, instead of asking you first. It says which chest.
     - It no longer asks your leave for one chest when it may take the same thing from another.
