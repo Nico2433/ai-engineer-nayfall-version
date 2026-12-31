@@ -141,8 +141,8 @@ clear on foot: a unit farther than the nest	submachine-gun, fires at 14,0
 clear on foot: a bigger one comes between two looks	submachine-gun, fires at 12,0
 clear on foot with rockets: a unit at the blast + 5	submachine-gun, fires at 0,9
 clear on foot with rockets: a unit at the blast + 7	rocket-launcher, fires at 0,11
-clear from a tank with a blast of 8: the nest at 9	holds
-clear from a tank with a blast of 8: the nest at 13	fires at 14,1
+clear from a tank with a blast of 4: the nest at 5	holds
+clear from a tank with a blast of 4: the nest at 9	fires at 10,1
 hunt: one biting that is not hunted	fires at -9,0
 hunt: nothing biting	fires at 16,3
 atomic waiting, no other gun	rocket-launcher, the gun held

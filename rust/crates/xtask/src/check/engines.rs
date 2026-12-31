@@ -64,6 +64,7 @@ pub(super) const ROWS: &[Row] = &[
     ("gun-slot", r"\bmove_items\([^\n]*\b(?:character_ammo|character_guns)\b", "util.move_items(m,e.get_inventory(defines.inventory.character_ammo),a)", "combat/wear", "what is loaded in a gun has one hand: a fight tells it what it holds (kit.hold)"),
     // (A "nearest" loop written by hand isn't seen: rows siege_off and hunt are held by defense/whofires.)
     ("target", r"\bthreat\.priority\(|\barms_line\.(?:blocked|first_hit)\(", "threat.priority(list,p)", "crew/shot", "what is fired at is crew/shot's: ask shot.choose"),
+    ("blast", r"\b(?:own_near|blast_hit|unload_unsafe)\(", "arms.own_near(e,at,r)", "crew/shot", "may a blast fire here is one rule: ask shot.clear_to_fire (aim_may_fire for a vehicle's own aim)"),
     ("gear-choice", r"\barms\.(?:pick|supply|craftable|makeable|in_chests|gun_value|crowd_value)[({]", "arms.pick{cats=c}", "combat/gear* knowledge/arms", "which gun and which ammo is GEAR's to say: ask combat/gear"),
     ("feed-table", r"\bfeed_decide\b", "require(x.feed_decide)", "job/feed*", "the working-out is asked through job/feed alone"),
     // Which fuel a burner is given: FEED's. What a plan counts on and a vehicle's own choice are counted.

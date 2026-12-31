@@ -4,6 +4,13 @@
 2 admin net/bridge_app: who pairs without a code and who unpairs another's is the pairing's own rule
 1 admin net/bridge_ops: tells the host alone that an app waits: the pairing's rule
 4 admin net/bridge_test_ops: a test case's fake player
+1 blast combat/capsule: a throw is its own rule (a cloud spares buildings, and the thrower is farther off than a gun)
+1 blast combat/clear_estimate: the atomic rocket's plan, its own margin
+2 blast combat/clear_siege_spot: which support ammo and target suit a spot not yet taken
+3 blast combat/defense_artillery: an artillery target and the spot to fire from, not a gun's shot
+2 blast combat/defense_vehicle: loading near home with no target known: what is by the vehicle stays out of its guns
+1 blast combat/wear: putting on: what is by the engineer stays out of its own guns
+7 blast knowledge/arms: the question's own definition and the loading's uses of it where no target is known, not a shot's
 1 can-place core/walkable: asks whether a character fits, not a building
 1 can-place crew/engineer_body: where a character can stand
 1 can-place job/ground: the game's own yes, asked before what stands there is named
