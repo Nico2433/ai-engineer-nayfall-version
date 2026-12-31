@@ -734,8 +734,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "tech_needs_recycling", tech = "t", want = "gear"}, "I can't do t by myself here (gear needs a recycler step I can't run)"},
           {{code = "recycler_route_gone", want = "gear", blocker = "no power"}, "gear no longer comes out of a recycler I can run here: no power"},
           {{code = "planning_failed"}, "planning it failed"},
+          {{code = "death", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): the way there may well kill me"},
+          {{code = "put_away", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): an order had it put there, so I leave it: take it from there first"},
+          {{code = "kept", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): that chest keeps it for a machine that uses it: take it from there first"},
         }) do
           assert(words.say(row[1]) == row[2], words.say(row[1]))
+          -- (Said through `made` too: its callers reach the same templates, some of which word a part of the reason.)
+          local ok, made = pcall(words.made, row[1])
+          assert(ok and (made == nil or made == row[2]), tostring(made))
         end"#,
         ]
         .concat(),
