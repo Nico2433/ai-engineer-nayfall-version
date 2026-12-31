@@ -1,6 +1,7 @@
 -- Which enemy comes first, and whether one can bite already: threat's (`threat.priority`, `threat.can_bite`, `threat.worn`).
 -- (A part of scripts.knowledge.threat, which names the whole.)
 local gunproto = require("scripts.core.gun_proto")
+local enemies = require("scripts.core.enemies")
 
 return function(M)
 
@@ -30,6 +31,22 @@ local function can_bite(d, k, round) return d <= k.reach + k.speed * 60 * (round
 function M.can_bite(en, at, round)
   local dx, dy = en.position.x - at.x, en.position.y - at.y
   return can_bite(math.sqrt(dx * dx + dy * dy), kind_of(en.prototype), round)
+end
+
+-- The farthest off any kind could be and still answer yes (a round: a second at most), so how wide a search for one goes. A fact
+-- of the prototypes, worked out once; 13: what a kind with neither said has.
+local farthest
+function M.bite_range()
+  if not farthest then
+    farthest = 13
+    for _, t in ipairs(enemies.ROAMING_TYPES) do
+      for _, proto in pairs(prototypes.get_entity_filtered{{filter = "type", type = t}}) do -- (a maximum: the order is no matter)
+        local k = kind_of(proto)
+        farthest = math.max(farthest, k.reach + k.speed * 60)
+      end
+    end
+  end
+  return farthest
 end
 
 -- Which of two that score alike: the one already aimed at (no turning, no shot lost), then the nearer, then the older.

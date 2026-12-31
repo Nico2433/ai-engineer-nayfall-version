@@ -5340,6 +5340,7 @@
     "armor_saves": "function",
     "attack": "function",
     "bite": "function",
+    "bite_range": "function",
     "blast": "function",
     "bomb": "function",
     "can_bite": "function",
