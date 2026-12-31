@@ -409,7 +409,7 @@ function P.init(M, shared)
     local drop = {}
     for side = 1, 2 do
       local rx, ry = rot(vx, vy, side == 1 and 2 or 0)
-      local cy = side == 1 and w / 2 or (w + 1 + w / 2)
+      local cy = layout.row_middle(side, w)
       if math.floor(cy + ry) ~= w then
         return no("NO_ROOM", {code = "drop_off_belt", drill = drill.item})
       end
@@ -453,7 +453,7 @@ function P.init(M, shared)
       local side = s[2]
       sides[side] = sides[side] or {}
       local cx = w * s[1] + w / 2
-      local cy = side == 1 and w / 2 or (w + 1 + w / 2)
+      local cy = layout.row_middle(side, w)
       add(O.drill.entity, at(cx, cy), dir(side == 1 and 2 or 0))
       L.drills[#L.drills + 1] = at(cx, cy)
       local t = math.floor(cx + O.drop[side][1])

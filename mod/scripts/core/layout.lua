@@ -25,6 +25,9 @@ function M.tiles_of(name, p, dir, key, into)
   return into
 end
 
+-- Two rows of buildings `w` wide with a lane one tile wide between them: how far across the middle of row `side` (1, 2) is.
+function M.row_middle(side, w) return side == 1 and w / 2 or (w + 1 + w / 2) end
+
 -- The entity placing `item` (the item's own name when it places none).
 function M.entity_of(item)
   local p = prototypes.item[item]

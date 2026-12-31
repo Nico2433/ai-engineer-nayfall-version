@@ -8,7 +8,6 @@
 10 formula 3b74d994249e30fd: a point part way between two
 4 formula 52c54c1d813535ca: a squared distance to a point
 19 formula 760bfdbb8b5866be: a squared distance beside core/geometry
-3 formula 93bcdfacade26808: where an outpost's second row lies
 2 formula 993ff24d503e52e6: a squared distance of bare numbers
 4 formula 9fc522585e8b46dc: the corner of a footprint
 2 formula b38151d5570477df: rounding to one decimal
