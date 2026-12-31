@@ -180,7 +180,7 @@ async fn siege_supplies(server: &Server) -> R<()> {
         e.clear_items_inside() e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='rocket-launcher'} e.insert{name='firearm-magazine',count=100} \
         local c=s.create_entity{name='steel-chest',position={-10.5,0.5},force=e.force,raise_built=true} c.insert{name='rocket',count=100} mod('memory').designate(r,c,'kit') \
         for _,w in pairs(s.find_entities_filtered{force='enemy',type='turret'}) do w.destroy() end local nests=s.find_entities_filtered{force='enemy',type='unit-spawner'} \
-        local function why(job) local _,w=mod('combat.clear_estimate').choose(r,job,nests) return (tostring(w):match('siege[^;]*') or tostring(w)) end local function n(by) return (mod('supply').have(r,'gear',{by=by})('rocket',10)) end rcon.print(why({})..' | '..why({sally=true})..' | have '..n(r.owner)..' '..n(nil)..' owner '..tostring(r.owner)..' recipe '..tostring(e.force.recipes['rocket'].enabled)..' kit '..tostring(mod('base_supply').kit(r,c)))").await?;
+        local function why(job) local _,w=mod('combat.clear_estimate').choose(r,job,nests) local said=w and mod('util').words(w) or 'taken' return (said:match('siege[^;]*') or said) end local function n(by) return (mod('supply').have(r,'gear',{by=by})('rocket',10)) end rcon.print(why({})..' | '..why({sally=true})..' | have '..n(r.owner)..' '..n(nil)..' owner '..tostring(r.owner)..' recipe '..tostring(e.force.recipes['rocket'].enabled)..' kit '..tostring(mod('base_supply').kit(r,c)))").await?;
     println!(
         "gunsupplies, rockets in the kit chest alone: {}",
         got.trim()
