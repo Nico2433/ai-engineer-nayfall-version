@@ -345,6 +345,9 @@ pub(super) async fn leg(server: &Server) -> R<()> {
             break;
         }
     }
+    // (The job may have ended between the last poll and the look at it.)
+    wait_ticks(server, 30).await?;
+    feed.poll().await?;
     let ended = feed
         .of("job_failed")
         .iter()
