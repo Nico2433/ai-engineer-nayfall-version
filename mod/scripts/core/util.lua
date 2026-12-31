@@ -1,6 +1,7 @@
 -- The one place the rest of the mod reaches the shared helpers. The parts in core/ hold the code; this facade
 -- re-exports each by assignment (same keys, same values) and keeps what is written from outside (`tower_ok`, set by
 -- knowledge/site.lua; `can_build` reads it through this table at call time).
+local barred = require("scripts.core.barred")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local proto = require("scripts.core.proto")
@@ -369,6 +370,7 @@ local function note_way(err)
   end
   return err
 end
+barred.note_way = note_way
 -- `pcall`, for a catch that reports what it caught as a fault.
 function M.try(fn, ...) return xpcall(fn, note_way, ...) end
 
@@ -412,7 +414,7 @@ function M.each_engineer(what, fn, order)
   for _, id in ipairs(order or M.engineer_order()) do
     local rec = storage.engineers[id] -- (the pass itself may remove one)
     if rec then
-      local _, done = M.guarded(what, id, fn, rec, id)
+      local _, done = M.guarded(what, id, barred.during, rec, fn, rec, id)
       if done then return end
     end
   end

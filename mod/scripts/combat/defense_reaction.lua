@@ -1,5 +1,6 @@
 -- Defense reactions of the engineer under attack: hostile_near, stance, kiting, dropping turrets, the evade job.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local chain = require("scripts.core.job_chain")
 local claims = require("scripts.production.claims")
@@ -167,7 +168,7 @@ end
 local function carried_turret(e)
   for _, stack in ipairs(e.get_main_inventory().get_contents()) do
     local placed = prototypes.item[stack.name].place_result
-    if placed and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = util.for_turrets(e), cats = arms.proto_categories(placed)} then return stack.name, placed end
+    if placed and not barred.has(stack.name) and placed.type == "ammo-turret" and (gunproto.attack(placed).min_range or 0) == 0 and arms.pick{holder = util.for_turrets(e), cats = arms.proto_categories(placed)} then return stack.name, placed end
   end
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt, swamped, or under another force's guns), "to turrets" (melee enemies faster than it,
@@ -475,6 +476,7 @@ function M.ride_hit(vehicle, event)
     end
   end
 end
+M.ride_hit = barred.on_body(M.ride_hit)
 local GUNS_PLACE = 30 -- tiles within which another gun is the same place, told of already
 -- Whether it has no rounds at all, with the kit on.
 function M.bare(rec)
@@ -549,6 +551,7 @@ function M.engineer_hit(character, event)
     end
   end
 end
+M.engineer_hit = barred.on_body(M.engineer_hit)
 -- It was hurt by what is no attack (events_combat's damage handler): standing in burning ground - acid a dead worm left, a fire of
 -- its own side - it steps out, and what it was doing goes on. Nothing is told. (Walking, it is left to its walk, which takes it
 -- across: turned aside there, the walk would head back in.)
@@ -564,6 +567,7 @@ function M.burnt(character)
     end
   end
 end
+M.burnt = barred.on_body(M.burnt)
 -- The next step out of burning ground, one way held in `hold`; (dx, dy): the way wanted.
 local function way_out(e, hold, dx, dy)
   local now = game.tick
