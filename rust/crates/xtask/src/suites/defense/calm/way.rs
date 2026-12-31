@@ -395,3 +395,109 @@ pub(super) async fn defence_walks(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// An errand of the kit's or the upkeep's that stayed back from a danger sets out again soon after it is gone.
+pub(super) async fn errand_waits(server: &Server) -> R<()> {
+    let case = "defense/calmerrand";
+    // (What the chest holds, what it is to the engineer, whether a turret stands dry.)
+    let errands = [
+        (
+            "refill",
+            "{{'submachine-gun',1},{'firearm-magazine',200}}",
+            "kit",
+            false,
+        ),
+        ("restock", "{{'gun-turret',20}}", "kit", false),
+        ("fetch", "{{'iron-plate',200}}", "storage", true),
+    ];
+    const LEFT: &str = "rcon.print(game.surfaces[1].find_entities_filtered{name='steel-chest'}[1].get_item_count())";
+    const STATE: &str = "local r=storage.engineers[0] local d=r.defense local m={} for k,v in pairs(d.kit_moved or {}) do m[#m+1]=k..'='..v.n end \
+        local n=0 for _,l in ipairs(storage.job_log or {}) do if l:find(' start ') then n=n+1 end end \
+        rcon.print('trips='..n..' x='..math.floor(r.entity.position.x)..' kit_next=+'..math.max(0,(d.kit_next or 0)-game.tick)..' next_upkeep=+'..math.max(0,(d.next_upkeep or 0)-game.tick)..' skips='..tostring(d.skips)..' moved='..table.concat(m,','))";
+    let _feed = stage(server, "small-biter", 0, 0, 0).await?;
+    let mut bad = Vec::new();
+    for (what, items, role, turret) in errands {
+        // (`pack`: nothing there when it sets out; thirty medium biters across the way once it has left.)
+        for (x, armed, pack) in [
+            (20, false, false),
+            (40, false, false),
+            (60, false, true),
+            (20, true, false),
+        ] {
+            super::super::holds::field(server, "").await?;
+            let rounds = if what == "refill" { 3 } else { 200 };
+            let gun = if armed {
+                format!(
+                    "e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count={rounds}}} "
+                )
+            } else {
+                String::new()
+            };
+            let dry = if turret {
+                "local t=s.create_entity{name='gun-turret',position={-4,0},force=e.force} mod('core.built').add(r,t) "
+            } else {
+                ""
+            };
+            let items = if armed && what == "refill" {
+                "{{'firearm-magazine',200}}"
+            } else {
+                items
+            };
+            let biter = if pack {
+                ""
+            } else {
+                "local b=s.create_entity{name='small-biter',position={c.position.x,3},force='enemy'} b.destructible=false b.commandable.set_command{type=defines.command.attack,target=c,distraction=defines.distraction.none} storage.foes={b} "
+            };
+            modl(server, &format!(
+                "local r=storage.engineers[0] local e=r.entity local s=e.surface storage.job_log=nil r.memory=nil r.rests=nil storage.keep_busy={{}} storage.foes={{}} {gun}{dry}\
+                 local c=s.create_entity{{name='steel-chest',position={{{x}.5,0.5}},force=e.force}} c.destructible=false for _,i in ipairs({items}) do c.insert{{name=i[1],count=i[2]}} end mod('memory').designate(r,c,'{role}',{{}}) \
+                 {biter}game.speed=1 r.defense={{kit_on=true}} rcon.print(1)"
+            ))
+            .await?;
+            let held = num(server, LEFT).await?;
+            if pack {
+                server
+                    .until(&format!("{case}: {what}: on its way"), 40.0, async || {
+                        Ok((num(server, "rcon.print(game.surfaces[1].find_entities_filtered{type='character'}[1].position.x)").await? > 6.0).then_some(()))
+                    })
+                    .await?;
+                foes(server, "medium-biter", 30, 40, 0).await?;
+            }
+            server.lua("game.speed=5 rcon.print(1)").await?;
+            // (A pack is left there a minute: the errand isn't to walk at it over and over meanwhile.)
+            wait_ticks(server, if pack { 3600 } else { 900 }).await?;
+            let went = num(server, LEFT).await? < held;
+            let state = modl(server, STATE).await?;
+            modl(server, "for _,u in pairs(storage.foes) do if u.valid then u.destroy() end end rcon.print(1)").await?;
+            let mut took = 0.0;
+            if !went {
+                let from = num(server, "game.speed=20 rcon.print(game.tick)").await?;
+                let done = server
+                    .until(&format!("{case}: {what} {x}: taken"), 150.0, async || {
+                        Ok((num(server, LEFT).await? < held).then_some(()))
+                    })
+                    .await;
+                took = if done.is_ok() {
+                    num(server, "rcon.print(game.tick)").await? - from
+                } else {
+                    -1.0
+                };
+                server.lua("game.speed=5 rcon.print(1)").await?;
+            }
+            println!(
+                "MEASURE\t{what} {x} armed {armed} pack {pack}: went with it there {went}, else {took} ticks after it was gone | {state}"
+            );
+            if !went && !(0.0..=1800.0).contains(&took) {
+                bad.push(format!(
+                    "{what} {x} armed {armed} pack {pack}: {took} ticks"
+                ));
+            }
+        }
+    }
+    check!(
+        case,
+        bad.is_empty(),
+        "each sets out again within 30 s of the danger going: {bad:?}"
+    );
+    Ok(())
+}

@@ -385,6 +385,7 @@ end
 function M.upkeep_tried(rec, skipped)
   local d = rec.defense or {}
   rec.defense = d
+  if steps_job.unsafe(skipped) then d.skips, d.next_upkeep = nil, game.tick + steps_job.UNSAFE return end -- (no failure: it waits for the danger)
   d.skips = skipped and #skipped > 0 and (d.skips or 0) + 1 or nil
   if d.skips then d.next_upkeep = game.tick + math.min(600 * 2 ^ (d.skips - 1), 3600) end
 end

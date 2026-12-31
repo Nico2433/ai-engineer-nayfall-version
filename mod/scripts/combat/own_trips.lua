@@ -13,6 +13,7 @@ local stopped = require("scripts.crew.stopped")
 local defense = require("scripts.combat.defense")
 local kit = require("scripts.combat.kit")
 local util = require("scripts.core.util")
+local steps_job = require("scripts.core.steps")
 local M = {}
 
 -- Its own and its given chests (the gear chests among them), near by.
@@ -74,18 +75,20 @@ end
 jobs.kinds.kit = {
   start = jobs.kinds.steps.start,
   tick = jobs.kinds.steps.tick,
-  -- (No word to the model; a step that failed waits a while.)
+  -- (No word to the model; a step that failed waits a while, one left as too dangerous only steps_job.UNSAFE.)
   finished = function(rec, job)
     local d, e = rec.defense, rec.entity
     if d and e and e.valid then
-      for _, step in ipairs(job.steps or {}) do
-        if step.item then
+      local passed = {}
+      for _, s in ipairs(job.skipped or {}) do passed[s.step] = true end
+      for i, step in ipairs(job.steps or {}) do
+        if step.item and not passed[i] then -- (a step passed over moved nothing: it isn't held against the next trip)
           d.kit_moved = d.kit_moved or {}
           d.kit_moved[step.item] = {n = e.get_item_count(step.item), tick = game.tick, life = e.unit_number}
         end
       end
     end
-    if job.skipped and #job.skipped > 0 then kit.hold_off(rec) end
+    if job.skipped and #job.skipped > 0 then kit.hold_off(rec, steps_job.unsafe(job.skipped) and steps_job.UNSAFE or nil) end
     return true
   end,
 }
