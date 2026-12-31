@@ -157,4 +157,20 @@ return {
     for i, n in ipairs(r.needs) do said[i] = n:sub(1, 2) == "f:" and n:sub(3) .. " (fluid)" or n end
     return r.tech .. " needs " .. table.concat(said, ", ") .. " from another planet" .. table.concat(r.notes)
   end,
+  -- Getting (autopilot_acquire).
+  no_hand_furnace = function(r) return "no stone furnace in this game to smelt " .. r.plate .. " by hand" end,
+  needs_to_smelt = function(r) return "needs " .. r.needs .. " to smelt " .. r.plate end,
+  waiting_supply_goal = function(r) return "waiting for " .. r.plate .. " from its supply goal" end,
+  waiting_stone_drill = function() return "waiting for stone from the stone drill" end,
+  needs_none_near = function(r) return "needs " .. r.needs .. " to smelt " .. r.plate .. ", and there's none within " .. r.reach .. " tiles" end,
+  waiting_smelted = function(r) return "waiting for " .. r.n .. " more " .. r.item .. " to smelt" end,
+  cant_be_made_yet = function(r) return "needs " .. r.needs .. ", which can't be made yet" end,
+  for_label = function(r, to, say) return r.label .. ": " .. say(r.because, to) end,
+  and_not_taken = function(r, to, say) return say(r.because, to) .. ". Not taken: " .. say(r.also, to) end,
+  seeing_what_is_had = function() return "seeing what can be had here" end,
+  crafting_held = function() return "hand crafting is stopped until you ask me for something again" end,
+  waiting_for_crafting = function() return "waiting for crafting" end,
+  craft_wont_start = function(r)
+    return "crafting " .. r.item .. " doesn't start (crafting is stopped, its parts are set aside, or the game can't chain it)"
+  end,
 }

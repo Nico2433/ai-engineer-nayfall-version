@@ -59,6 +59,39 @@ const STOP_HELD: &str = r#"local T, M = mod('tools'), mod('memory')
     assert(listed.held and listed.held:find('standing orders', 1, true), 'memory: ' .. tostring(listed.held))
     assert(seen.engineer.held and seen.engineer.held:find('standing orders', 1, true), 'observe: ' .. tostring(seen.engineer.held))"#;
 
+/// What a changed recipe hands back and the pack can't take is laid on the ground, never on a belt beside it.
+const SPILL_BELT: &str = r#"mod('jobs').stop(rec) e.teleport({-40, 40})
+    local m = put('assembling-machine-1', -40, 37) m.set_recipe('iron-gear-wheel')
+    m.get_inventory(defines.inventory.crafter_input).insert{name = 'iron-plate', count = 20}
+    local belts = {} for x = -46, -35 do for y = 39, 44 do belts[#belts + 1] = put('transport-belt', x + 0.5, y + 0.5) end end
+    e.clear_items_inside() e.insert{name = 'wood', count = 100000}
+    mod('feed').change_recipe(e, m, 'copper-cable')
+    local on, down = 0, 0
+    for _, b in ipairs(belts) do for i = 1, 2 do on = on + b.get_transport_line(i).get_item_count('iron-plate') end b.destroy() end
+    for _, x in pairs(s.find_entities_filtered{name = 'item-on-ground', position = {-40, 40}, radius = 20}) do down = down + 1 x.destroy() end
+    m.destroy() e.clear_items_inside() e.teleport({0, 0})
+    assert(on == 0 and down > 0, on .. ' plates on the belts, ' .. down .. ' on the ground')"#;
+
+/// On a world with nothing to burn, a machine just built is given the fuel that was brought, as the round would give it: not
+/// whatever else the pack holds that burns better.
+const BROUGHT_FUEL: &str = r#"mod('jobs').stop(rec)
+    local G, feed = mod('goals'), mod('feed')
+    local a = game.planets.aquilo.surface or game.planets.aquilo.create_surface()
+    a.request_to_generate_chunks({0, 0}, 2) a.force_generate_chunk_requests()
+    local tiles = {} for x = -20, 19 do for y = -20, 19 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end a.set_tiles(tiles)
+    for _, x in pairs(a.find_entities_filtered{area = {{-20, -20}, {20, 20}}}) do x.destroy() end
+    e.teleport({0, 0}, a)
+    local pad = a.create_entity{name = 'cargo-landing-pad', position = {10, 10}, force = f} pad.insert{name = 'wood', count = 20}
+    e.clear_items_inside() e.insert{name = 'wood', count = 10} e.insert{name = 'rocket-fuel', count = 5}
+    local ins = a.create_entity{name = 'burner-inserter', position = {3.5, 0.5}, force = f}
+    local ok, err = pcall(function()
+      local brought = G.outside.brought_fuel(rec, ins.prototype)
+      local pick = feed.choose(rec, ins.prototype, ins, feed.asked(rec, G.work_fuel(e, 1), ins.position, G.outside))
+      assert(brought == 'wood' and pick == 'wood', 'brought ' .. tostring(brought) .. ', given ' .. tostring(pick))
+    end)
+    ins.destroy() pad.destroy() e.clear_items_inside() e.teleport({0, 0}, s)
+    assert(ok, err)"#;
+
 /// A resume of a blocked goal that finds nothing changed leaves the pause before its own next look as it was.
 const ASKED_WAIT: &str = r#"local G = mod('goals')
     for _, x in pairs(s.find_entities_filtered{area = {{-60, -60}, {60, 60}}, type = 'resource'}) do x.destroy() end
@@ -98,10 +131,14 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("stop_held", STOP_HELD),
         ("asked_wait", ASKED_WAIT),
         ("everyday_way", EVERYDAY_WAY),
+        ("spill_belt", SPILL_BELT),
     ] {
         if wanted(name) {
             case(server, name, code).await?;
         }
+    }
+    if wanted("brought_fuel") && super::columns::space_age(server, "brought_fuel").await? {
+        case(server, "brought_fuel", BROUGHT_FUEL).await?;
     }
     Ok(())
 }

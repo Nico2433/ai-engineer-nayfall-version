@@ -15,6 +15,7 @@ local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local defense = require("scripts.combat.defense")
 local H = defense.h
+local how_near = require("scripts.knowledge.calm")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local clear_late = require("scripts.combat.clear_late")
@@ -22,7 +23,6 @@ local built = require("scripts.core.built")
 local words = require("scripts.words.init")
 local alive = clear_scan.alive
 local counts = clear_scan.counts
-local reach_of = clear_scan.reach_of
 local targets = clear_scan.targets
 
 -- The magazines it has left for the group it is shooting at itself (on foot or from a car or tank).
@@ -194,88 +194,27 @@ local function finish(rec, job, stopped)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(rec, job, stopped)
 end
--- The path the engineer is about to walk against nests and worms (the group's own left out when `dashing` in at it: that is what
--- the estimate counted): why not to take it, or nil. Walking away from one is never refused.
-local function path_threat(rec, job, path, dashing)
-  local e = rec.entity
+-- The group it dashes at, which a clear's walk may pass (the estimate counted it), as calm's `but`.
+local function own_group(job, dashing)
   local mine = {}
   for _, t in ipairs(dashing and job.group or {}) do if t.valid then mine[t.unit_number] = true end end
-  local points, from, far = {}, e.position, 0
-  for _, waypoint in ipairs(path) do
-    local to = waypoint.position
-    local steps = math.max(math.ceil(util.distance(from, to) / 4), 1)
-    for i = 1, steps do
-      local p = {x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps}
-      points[#points + 1] = p
-      far = math.max(far, util.distance(e.position, p))
-    end
-    from = to
-  end
-  local others = {}
-  -- (Each nest and worm read once, not for every point of the way.)
-  local here = e.position
-  for _, t in ipairs(targets(e, here, far + 50)) do
-    if not mine[t.unit_number] then
-      local at = t.position
-      others[#others + 1] = {entity = t, position = at, reach = reach_of(t) + 2, from_here = util.distance(here, at) - 4}
-    end
-  end
-  for _, p in ipairs(points) do
-    for _, o in ipairs(others) do
-      local d = util.distance(p, o.position)
-      if d < o.reach and d < o.from_here then
-        local t = o.entity
-        return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t
-      end
-    end
-  end
+  return mine
 end
--- A waypoint that takes the way to `to` round the nests' and worms' reaches (each reach + 2 tiles + a margin) instead of through them:
--- the nearest of the points abreast of a blocking one, on either side, whose two legs (here to it, it to `to`) keep clear of every reach
--- the engineer isn't already inside; nil when no such point exists (then the way is refused as before). The pathfinder only avoids
--- terrain, so this is what routes it round a worm's circle.
--- (How far out, in reaches: abreast of the nest at once is no way round - the legs cut the circle - so farther out until both legs clear.)
-local DETOUR_MARGINS = {1.0, 1.3, 1.7, 2.2, 3.0}
-local DETOUR_PAD = 6
+-- Why not to take the path the engineer is about to walk, or nil, and what is in the way (knowledge/calm.may, a clear).
+local function path_threat(rec, job, path, dashing)
+  local points = {rec.entity.position}
+  for _, waypoint in ipairs(path) do points[#points + 1] = waypoint.position end
+  local t = how_near.may(rec.entity, points[#points], "clear", {path = points, but = own_group(job, dashing)}).thing
+  if t then return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t end
+end
+-- A waypoint that takes the way to `to` round the nests and worms in it (knowledge/calm.round, a clear: its own group, `dashing` in at
+-- it, is left out); nil: none (then the way is refused as before). The pathfinder only avoids terrain, so this is what routes it round a
+-- worm's circle.
 local function detour_via(rec, job, to, dashing)
-  local e = rec.entity
-  local mine = {}
-  for _, t in ipairs(dashing and job.group or {}) do if t.valid then mine[t.unit_number] = true end end
-  local from = e.position
-  local circles = {}
-  for _, t in ipairs(targets(e, from, util.distance(from, to) + 60)) do
-    if not mine[t.unit_number] then
-      local c = {x = t.position.x, y = t.position.y, r = reach_of(t) + 2}
-      if util.distance(from, c) > c.r then circles[#circles + 1] = c end
-    end
-  end
-  local function clear_of(a, b)
-    for _, c in ipairs(circles) do if geometry.to_segment(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
-    return true
-  end
-  local dx, dy = to.x - from.x, to.y - from.y
-  local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
-  local px, py = -dy / len, dx / len
-  local best, best_len
-  for _, margin in ipairs(DETOUR_MARGINS) do
-    for _, c in ipairs(circles) do
-      if geometry.to_segment(c, from, to) < c.r then
-        for _, side in ipairs({1, -1}) do
-          local off = c.r * margin + DETOUR_PAD
-          local v = {x = c.x + px * side * off, y = c.y + py * side * off}
-          local inside = false
-          for _, o in ipairs(circles) do if util.distance(v, o) < o.r then inside = true end end
-          if not inside and clear_of(from, v) and clear_of(v, to) then
-            local total = util.distance(from, v) + util.distance(v, to)
-            if not best_len or total < best_len then best, best_len = v, total end
-          end
-        end
-      end
-    end
-    if best then return best end
-  end
+  return how_near.round(rec.entity, to, "clear", {but = own_group(job, dashing)})
 end
 M.detour_via = detour_via
+M.path_threat = path_threat
 local DETOURS = 6
 local walk_raw, flee_spot
 -- Where each of its turrets was put: one put up again there (by robots from the ghost it left, a script, a hand) is its own.
@@ -466,7 +405,7 @@ local function dodge(rec, job)
   local ahead = {x = e.position.x + math.sin(a) * 6, y = e.position.y - math.cos(a) * 6}
   for _, t in ipairs(targets(e, e.position, 60)) do
     local d = util.distance(ahead, t.position)
-    if d < reach_of(t) + 2 and d < util.distance(e.position, t.position) then return nil end
+    if d < how_near.reach(t) and d < util.distance(e.position, t.position) then return nil end
   end
   return direction
 end

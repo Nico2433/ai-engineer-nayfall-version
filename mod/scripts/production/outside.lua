@@ -203,7 +203,8 @@ function M.far_note(rec, item, per_minute, plain, order)
     -- (Of this ask, which is for normal ones: a ghost of a quality is fetched at it.)
     why = "this takes normal quality, not " .. left.quality
   elseif order then
-    why = why or left.death and "the way there may well kill me" or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. "take it from there first"
+    why = why or left.death and words.say({code = "may_well_kill"})
+      or (left.off and (left.off .. " tiles off, farther than I go by myself for this: ") or "") .. words.say({code = "take_it_first"})
   else
     local lasts = ""
     if per_minute and per_minute > 0 then

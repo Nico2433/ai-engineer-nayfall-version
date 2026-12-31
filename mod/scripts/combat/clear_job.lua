@@ -427,6 +427,8 @@ local function run(rec, job)
   if job.turrets then clear_walk.tally(job) clear_walk.retake(rec, job) end
   -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
   if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
+  -- (Burning ground under it: off it before the stage goes on. The siege's fire stage sees to its own.)
+  if job.burnt and job.stage ~= "siege_fire" and H.step_off(rec, job, alive(job.group or {})[1]) then return end
   return stages[job.stage](rec, job)
 end
 jobs.kinds.clear = {

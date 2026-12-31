@@ -36,6 +36,8 @@ pub(super) async fn pad_import(server: &Server) -> R<()> {
         local was = settings.global["ai-engineer-use-force-production"].value
         settings.global["ai-engineer-use-force-production"] = {value = true}
         local pad = put("cargo-landing-pad", 12, 12) pad.insert{name = "iron-plate", count = 100}
+        -- (Built by script, so no event: told as one would, or a list an earlier case left says there is no pad.)
+        mod('base_supply').pads_changed(pad)
         storage.base_index = nil
         local tech = f.technologies["automation-science-pack"] tech.researched = false
         local auto = rec.auto rec.auto = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}}

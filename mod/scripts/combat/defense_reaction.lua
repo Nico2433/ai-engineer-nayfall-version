@@ -491,6 +491,11 @@ function M.bare(rec)
 end
 -- Whether its owner is to be told: bitten with no rounds, and a Stop keeps it from its chests for more (once a Stop).
 function M.stays_bare(rec) return M.bare(rec) and stopped.first_time(rec, "kit") end
+-- In a fight of its own (a clear) the ground burning under it is only noted: the clear sees to it (`step_off`, siege_fire).
+local function note_fire(rec)
+  local e = rec.entity
+  if not rec.job.burnt and burning(hazards(e), e.position, 1.6) > 0 then rec.job.burnt = {} end
+end
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the hostility rule, core/enemies).
 function M.engineer_hit(character, event)
   for _, id in ipairs(util.engineer_order()) do
@@ -508,7 +513,7 @@ function M.engineer_hit(character, event)
         position = source and util.pos(source.position) or nil}
       -- (Driving, it keeps driving: the vehicle is its way out.)
       local breaks_off, why_not_off = jobs.may_break(rec, "hit")
-      if why_not_off == "fighting" then return end
+      if why_not_off == "fighting" then note_fire(rec) return end
       -- (Several bites a tick in a swarm: it looks round only when a hit changes something - breaking off, or telling.)
       if not breaks_off and game.tick - (d.hit_told or -HIT_TOLD) < HIT_TOLD then return end
       local hostile = hostile_near(e, 32)
@@ -556,25 +561,45 @@ function M.burnt(character)
     local rec = storage.engineers[id]
     local e = rec.entity
     if e and e.valid and e == character then
-      if e.walking_state.walking or not jobs.may_break(rec, "hit") or burning(hazards(e), e.position, 1.6) == 0 then return end
+      local breaks_off, why = jobs.may_break(rec, "hit")
+      if why == "fighting" then note_fire(rec) return end
+      if not breaks_off or e.walking_state.walking or burning(hazards(e), e.position, 1.6) == 0 then return end
       evade(rec, {out = true, describe = "getting out of burning ground"})
     end
   end
 end
+-- The next step out of burning ground, one way held in `hold`; (dx, dy): the way wanted.
+local function way_out(e, hold, dx, dy)
+  local now = game.tick
+  -- (Held: asked afresh at every look, a thin spot with thick acid all round had it turning back to it, never out. Again only
+  -- when that way gets it nowhere.)
+  if not hold.asked or now - hold.asked >= 30 then
+    if not (hold.move and util.distance(e.position, hold.was) >= 0.5) then hold.move = step_toward(e, dx, dy, hazards(e)) end
+    hold.asked, hold.was = now, util.pos(e.position)
+  end
+  return hold.move
+end
+-- The ground burns under it in a fight of its own (`job.burnt`, noted above): where the clear's stage stands, it steps off
+-- first, away from `foe` (what is left of its group), so never into its reach. True: it steps, and the stage waits - a "stand
+-- still" written before a "walk" in one tick moves it half as far. A stage that walks is left to its walk.
+local function step_off(rec, job, foe)
+  local e, hold = rec.entity, job.burnt
+  if burning(hazards(e), e.position, 1.6) == 0 then
+    job.burnt = nil
+    if hold.stepped then motion.step(rec, nil) end
+    return false
+  end
+  if e.vehicle or e.walking_state.walking and not hold.stepped then return false end
+  local from = foe and foe.position or {x = e.position.x - 1, y = e.position.y}
+  motion.step(rec, way_out(e, hold, e.position.x - from.x, e.position.y - from.y))
+  hold.stepped = true
+  return true
+end
 -- That step out: true once it is out and nothing sticks to it.
 local function step_out(rec, job)
-  local e, now = rec.entity, game.tick
-  local fires = hazards(e)
-  if burning(fires, e.position, 1.6) == 0 and not (e.stickers and e.stickers[1]) then return true end
-  -- (One way, held: asked afresh at every look, a thin spot with thick acid all round had it turning back to it, never out.
-  -- Again only when that way gets it nowhere.)
-  if not job.asked or now - job.asked >= 30 then
-    if not (job.move and util.distance(e.position, job.was) >= 0.5) then
-      job.move = step_toward(e, 1, 0, fires)
-    end
-    job.asked, job.was = now, util.pos(e.position)
-  end
-  motion.step(rec, job.move)
+  local e = rec.entity
+  if burning(hazards(e), e.position, 1.6) == 0 and not (e.stickers and e.stickers[1]) then return true end
+  motion.step(rec, way_out(e, job, 1, 0))
 end
 -- A walk into them is given up (reload_safety): the escape takes it from there, to a loaded turret or home, whichever is away
 -- from them, and what was being done goes on after. Halting would leave it standing where it turned.
@@ -756,4 +781,4 @@ jobs.kinds.evade = {
   end,
 }
 
-return {armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, any_hostile = any_hostile, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward}
+return {armed = armed, burning = burning, carried_turret = carried_turret, drop_turrets = drop_turrets, hazards = hazards, hazards_at = hazards_at, any_hostile = any_hostile, hostile_near = hostile_near, loaded_turret = loaded_turret, stance = stance, step_toward = step_toward, step_off = step_off, way_out = way_out}
