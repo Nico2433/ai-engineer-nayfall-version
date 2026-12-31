@@ -94,6 +94,7 @@ pub(super) async fn struck(server: &Server) -> R<()> {
         both,
         "the older hit ran out, the newer goes on"
     );
+    wait_ticks(server, 601).await?;
     // Who hit nothing for that long is let go of, his reading with him, where another's new hit is told.
     let got = modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity storage.far.damage(1,'player','physical',e,e) \
         local k='body:'..f.unit_number rcon.print((storage.struck.hits[k] or storage.struck.read[k]) and 'kept' or 'gone')").await?;
