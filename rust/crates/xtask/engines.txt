@@ -177,7 +177,7 @@
 2 raw-count auto/autopilot_acquire: stays, because to_hand is supply.have asked of the take's row (it says while unread); every asker of it is a line here
 1 raw-count auto/autopilot_upkeep: stays, because it only picks the fuel to ask for first, the index added while unread; when no trip brings it the world's own is next
 1 raw-count auto/replace: stays, because it is to_hand's count, with the index added while the base is unread
-7 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
+5 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
 3 raw-count job/jobs_making: stays, because obtain has waited for the look before it counts
 1 raw-count job/kind_ghosts: stays, because it is to_hand's count, asked once the look is over
 1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
