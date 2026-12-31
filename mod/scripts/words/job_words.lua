@@ -96,7 +96,7 @@ return {
   -- `item`, `have`, `at` {name, x, y}: it lies there and isn't fetched.
   death = function(r) return lies(r) .. "the way there may well kill me" end,
   put_away = function(r) return lies(r) .. "an order had it put there, so I leave it: take it from there first" end,
-  kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it from there first" end,
+  kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it out yourself if you want it used here" end,
   -- Somebody's owner who can't be reached (jobs_policy.person): said after who it is.
   person_disconnected = function() return "isn't connected" end,
   person_absent = function() return "isn't here (not in the game, or on another surface)" end,

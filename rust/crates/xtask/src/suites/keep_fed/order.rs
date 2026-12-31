@@ -63,6 +63,12 @@ const KEPT_SET: &str = "storage.m[1] = own('lab', 0.5, 4.5) theirs('lab', 20.5, 
     theirs('steel-chest', 20.5, 1.5).insert{name = P, count = 150} order(8) storage.was = told() \
     rec.own_view, storage.sources_seen, storage.base_supply = nil, nil, nil round() local k = mod('memory').keeping(rec)[1].keep \
     rcon.print(helpers.table_to_json{told = told() - storage.was, missing = tostring(k.missing)})";
+/// Two cold furnaces, no coal to dig and no wood to fell, and the only coal in a requester chest: first asked before the base is read.
+const ASKED_FUEL: &str = "for _, o in ipairs(s.find_entities_filtered{name = 'coal'}) do o.destroy() end \
+    for _, o in ipairs(s.find_entities_filtered{type = {'tree', 'simple-entity'}}) do o.destroy() end \
+    for i, x in ipairs({0, 4}) do storage.m[i] = own('stone-furnace', x, 4) end theirs('requester-chest', -4.5, 1.5).insert{name = 'coal', count = 50} \
+    mod('memory').add(rec, 'order', 'keep the burners fed', nil, nil, nil, {what = 'fuel', x = 0, y = 0, r = 30}) storage.was = told() \
+    rec.own_view, storage.sources_seen, storage.base_supply = nil, nil, nil round() rcon.print(1)";
 const KEPT: &str = "round() local n, last = told() rcon.print(helpers.table_to_json{told = n - storage.was, last = last})";
 
 /// Two cold furnaces and an empty chest, no coal to dig and no wood to fell; looked at once so that the base is read.
@@ -221,6 +227,15 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             && last.contains("150 automation-science-pack in the steel-chest at (20.5,1.5): that chest keeps it for a machine that uses it")
             && !last.contains("left to take"),
         "a chest that has them is named with why, not said to have none left: {v}"
+    );
+    case(server, &format!("{START}{ASKED_FUEL}")).await?;
+    wait_ticks(server, 120).await?;
+    let v = modj(server, &format!("{PRELUDE}{HELP}{KEPT}")).await?;
+    let last = v["last"].as_str().unwrap_or_default();
+    check!(
+        T,
+        int(&v["told"]) == 1 && last.contains("requester") && !last.contains("left to take"),
+        "fuel in a chest it may not take from is named with why, not said to have none left: {v}"
     );
     modl(
         server,
