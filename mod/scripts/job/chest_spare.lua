@@ -92,7 +92,7 @@ local function kept(fed, item, part, feeds)
 end
 
 -- The most to take of `item` from `chest` when beside it for something it needs (job/working_stock.lua): half of what it has to
--- spare, nothing past the need out of one that feeds a machine that uses it, or something that can't be told.
+-- spare, the share of a machine it feeds aside.
 function M.half(rec, chest, item)
   return math.floor(M.counter(rec)(chest, item, true) / 2)
 end
