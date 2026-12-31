@@ -408,6 +408,17 @@ local function reload_row(e, to, o)
   return {go = thing == nil, thing = thing}
 end
 
+-- A waypoint round what reaches the way of `e` to `to`, or nil. By who asks: "clear" (`but`: the group it dashes at, {[unit number] =
+-- true}): each nest and worm by M.reach, both sides tried. (A walk's is calm_round.way_round, asked as its path is judged.)
+function M.round(e, to, who, about_way)
+  assert(who == "clear", "calm: no way round for: " .. tostring(who))
+  local but, circles = about_way.but, {}
+  for _, t in ipairs(enemies.near(e.surface, e.force, e.position, geometry.distance(e.position, to) + 60, enemies.BASE_TYPES)) do
+    if not but[t.unit_number] then circles[#circles + 1] = {x = t.position.x, y = t.position.y, r = M.reach(t)} end
+  end
+  return calm_round.abreast(circles, e.position, to)
+end
+
 -- May the body go to `to`? By `who` asks: "clear" and "reload" (the rows above); "order" (a player's or the model's: unless it is sure death, told when risky; `short`:
 -- as far as isn't), "work" (the mod's own on the way of its job: below MUCH of what it can take, never by a nest nor among a CROWD, but `wins`: weighed up to meet them; `back`), "trip" (one that can wait: its
 -- corpse, its left pack; only a safe way, `asked`: ordered, any way but sure death; `died`: what a trip that ended so was judged

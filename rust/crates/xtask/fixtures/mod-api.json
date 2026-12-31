@@ -1189,6 +1189,7 @@
     "replace": "number",
     "rest": "function",
     "rested": "function",
+    "round": "function",
     "seen": "function",
     "shelter": "number",
     "short_of": "function",
@@ -1206,6 +1207,7 @@
   },
   "calm_round": {
     "about": "function",
+    "abreast": "function",
     "of": "function",
     "way_round": "function"
   },
