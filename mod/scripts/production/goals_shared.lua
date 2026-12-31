@@ -6,6 +6,7 @@ local containers = require("scripts.core.containers")
 local sorted = require("scripts.core.sorted")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
+local parts = require("scripts.knowledge.parts")
 local base_supply = require("scripts.job.base_supply")
 local news = require("scripts.crew.news")
 local words = require("scripts.words.init")
@@ -64,7 +65,7 @@ function P.init(M)
     for i, name in ipairs(b.machines) do
       local r = b.recipes[i]
       all[r] = (all[r] or 0) + 1
-      if util.standing(rec.entity.surface, nil, name, M.machine_pos(b, i)) then there[r] = (there[r] or 0) + 1 end
+      if parts.stands_at(rec.entity.surface, rec.entity.force, name, M.machine_pos(b, i)) then there[r] = (there[r] or 0) + 1 end
     end
     local share = 1
     for _, r in ipairs(sorted.keys(all)) do share = math.min(share, (there[r] or 0) / all[r]) end
