@@ -129,6 +129,16 @@ const LATE_BLOCK: &str = r#"fresh(58) e.teleport({-10, 0}) storage.blocks = nil
   assert(late.valid and over == 0 and b.resited, 'the block was laid over the ghost: ' .. b.phase .. ' ' .. over)
   B.cancel({hung = {block = id}}) fresh(58)"#;
 
+/// A block of one ingredient has both lanes of its belt: what one lane can't feed it is built for, as `block_check` counts
+/// it once it stands.
+const BOTH_LANES: &str = r#"local P, Sh = mod('block_plan'), mod('block_shape') local pole = prototypes.entity['small-electric-pole']
+    local found, why = P.spec{item = 'iron-gear-wheel', bus = {['iron-plate'] = 15}, rate = 6, force = f, surface = s, can = function() return true end,
+      center = {x = 0, y = 0}, belt = 'transport-belt', pole = {name = pole.name, w = 1, h = 1, supply = pole.get_supply_area_distance('normal'), wire = pole.get_max_wire_distance('normal')}}
+    assert(found, serpent.line(why))
+    local search = Sh.start(found) while not Sh.step(search) do end
+    assert(search.block, 'refused: ' .. serpent.line(search.why))
+    assert(search.rate == nil or search.rate >= 5.9, 'rate ' .. tostring(search.rate))"#;
+
 pub(super) async fn cases(server: &Server) -> R<()> {
     if wanted("block_sizes") {
         if std::env::var("TEST_SPACE_AGE").is_ok_and(|v| v == "1") {
@@ -138,6 +148,9 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         }
     }
     super::case(server, "ghost_ground", GHOSTS).await?;
+    if wanted("both_lanes") {
+        super::case(server, "both_lanes", BOTH_LANES).await?;
+    }
     if wanted("late_cell") {
         super::case(server, "late_cell", &[RUN, LATE_CELL].concat()).await?;
     }

@@ -315,7 +315,9 @@ local function draw(spec, arrangement, final, count, parts, apart)
   for _, s in pairs(spec.machines) do w, h = math.max(w, s.w), math.max(h, s.h) end
   local belts = two_belts(spec)
   if belts then return draw_two(spec, final, count, belts, w, h) end
-  local block = {goal = spec.goal, entities = {}, sources = {}, branches = {}}
+  -- (One ingredient, off the bus: it turns onto the belt and has both lanes, as `block_check` counts a standing block.)
+  local ins = spec.plan.steps[spec.goal].ins
+  local block = {goal = spec.goal, entities = {}, sources = {}, branches = {}, both_lanes = #ins == 1 and not spec.plan.steps[ins[1].name] or nil}
   local two = arrangement.third ~= nil or apart[1] ~= nil
   local width = 2 * w + (two and 8 or 7)
   local a, c = 3 + w, 4 + w
