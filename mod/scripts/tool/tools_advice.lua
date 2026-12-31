@@ -16,6 +16,7 @@ local reach = require("scripts.knowledge.reach")
 local ways = require("scripts.knowledge.ways")
 local salvage = require("scripts.production.salvage")
 local labs = require("scripts.core.labs")
+local made_here = require("scripts.knowledge.made_here")
 local M = {}
 local plant_note -- (assigned below, after unlocked_by)
 
@@ -203,8 +204,9 @@ local function automate_hint(tech)
 end
 
 -- The science pack to name next: the first input of the first lab type that fits the surface (vanilla's first), skipping the
--- inputs a goal here gives already (the owner asking for "the next pack" after the first is automated gets the
--- second: Lignumis's steam-science-pack after wood-science-pack), or nil.
+-- inputs a goal here gives already or machines standing here make (knowledge/made_here; the owner asking for "the next pack"
+-- after the first is automated gets the second: Lignumis's steam-science-pack after wood-science-pack), or nil, also while
+-- it isn't known yet what the machines make.
 local function first_pack(rec)
   local surface = rec.entity.surface
   local done = {}
@@ -215,15 +217,18 @@ local function first_pack(rec)
     local proto = prototypes.entity[name]
     if labs.surface_fits(surface, proto) then
       for _, pack in ipairs(proto.lab_inputs or {}) do
-        if not done[pack] then return pack end
+        if not done[pack] then
+          local made = made_here.of(surface, rec.entity.force, pack)
+          if not made then return made == false and pack or nil end
+        end
       end
     end
   end
 end
 
--- What to do to automate `item` when it is a science pack no goal of this engineer makes here: call goal with it (said where
--- models look first: research, plan, goal's refusal of a technology). On a planet whose copper only a recycler gives it
--- says the goal runs the recycler prerequisites itself.
+-- What to do to automate `item` when it is a science pack no goal of this engineer and no machine here makes: call goal with it
+-- (said where models look first: research, plan, goal's refusal of a technology). On a planet whose copper only a recycler
+-- gives it says the goal runs the recycler prerequisites itself.
 local function pack_goal_note(rec, item)
   local proto = prototypes.item[item or ""]
   if not (proto and labs.is_pack(item)) then return nil end
@@ -239,6 +244,7 @@ local function pack_goal_note(rec, item)
     why = why or not_here
   end
   if why then return item .. " can't be made on " .. imports.planet_name(e.surface) .. " (" .. words.say(why) .. "): no goal here makes it." end
+  if made_here.of(e.surface, e.force, item) ~= false then return nil end -- (made already, or not known yet)
   local text = "To automate " .. item .. ", call goal with item " .. item .. ": it researches and builds what it needs itself"
   -- (The sorting cell and what leads to it are red science's alone, and only where scrap and lightning are: goals_create.)
   local rctx = item == "automation-science-pack" and reach.context(e.force, e.surface, locate.home(rec), {fluids = true})

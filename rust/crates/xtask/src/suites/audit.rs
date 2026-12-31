@@ -18,6 +18,7 @@ mod mall;
 mod measure;
 pub(super) mod names;
 mod nests;
+mod outer;
 mod outside_auto;
 mod own_steps;
 mod owners;
@@ -73,6 +74,7 @@ pub async fn run() -> R<()> {
         .await?;
     }
     remnants::own_world(space_age).await?;
+    outer::own_world(space_age).await?;
     // (Every one asked, so that each counts as run.)
     if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
         return Ok(());
@@ -616,7 +618,9 @@ async fn body(server: &Server) -> R<()> {
     mall::cases(server).await?;
     walks::walks(server).await?;
     outside_auto::run(server).await?;
-    words_said::cases(server).await
+    words_said::cases(server).await?;
+    // Last: their far ground adds hundreds of chunks to the surface, and they leave teams and trees behind.
+    outer::cases(server).await
 }
 
 // A farm saved by an earlier build (chest_max, no reach) doesn't count its chest twice, and a fluid line's fresh check that

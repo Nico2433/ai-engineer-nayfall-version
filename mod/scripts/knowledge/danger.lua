@@ -115,6 +115,24 @@ function M.assess(surface, position, force, bases, riding)
   return {level = name, base = base, reasons = #reasons > 0 and reasons or nil, warnings = warnings}
 end
 
+local WORRY = {"far: no threat, ignore unless it comes closer", "nearby: keep an eye on it", "close: in attack range"}
+
+-- How worrying an enemy is to `force` on `surface`, for the words the AI goes by (it misjudges raw tile distances): by what
+-- `assess` goes by, only what would attack and can fire, by its own reach. Returns function(entity, d), `d` its distance:
+-- the rank (1 to 3) and the words.
+function M.worry(surface, force)
+  local attacks = {}
+  for _, name in ipairs(enemies.attackers(surface, force)) do attacks[name] = true end
+  return function(entity, d)
+    local rank = 1
+    if attacks[entity.force.name] and enemies.can_fire(entity) then
+      local r = reach(entity)
+      rank = d <= r and 3 or d <= r * 1.5 and 2 or 1
+    end
+    return rank, WORRY[rank]
+  end
+end
+
 -- The nests, worms, turrets and demolishers within SEARCH of anywhere on the line from `from` to `to`, each once: a few wide searches along it (their
 -- circles cover the band) instead of one of SEARCH tiles at every step of the route.
 local function bases_along(surface, from, to, force)

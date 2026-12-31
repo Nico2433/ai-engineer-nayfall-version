@@ -2,7 +2,6 @@
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
 local geometry = require("scripts.core.geometry")
 local util = require("scripts.core.util")
-local locate = require("scripts.core.where")
 local enemies = require("scripts.core.enemies")
 local gunproto = require("scripts.core.gun_proto")
 local containers = require("scripts.core.containers")
@@ -81,9 +80,11 @@ function M.note_attack(entity, cause, destroyed)
   local attackers
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
-    local e = rec.entity
-    if e and e.valid and e.force == entity.force and e.surface == entity.surface and not clears_own(rec, entity.position)
-      and util.distance(entity.position, locate.home(rec)) < HOME_NEAR then
+    local e = rec.entity and rec.entity.valid and rec.entity
+    -- (While it is dead, the team and the surface it died with: what is bitten meanwhile counts all the same.)
+    if (e and e.force.name or rec.died_force) == entity.force.name and (e and e.surface.name or rec.died_on) == entity.surface.name
+      and not clears_own(rec, entity.position)
+      and util.distance(entity.position, rec.auto and rec.auto.home or e and e.position or entity.force.get_spawn_position(entity.surface)) < HOME_NEAR then
       local d = rec.defense or {}
       rec.defense = d
       M.kit_comes_on(d)
@@ -96,7 +97,7 @@ function M.note_attack(entity, cause, destroyed)
       end
       -- (Walls are there to be bitten through: one lost is counted, and isn't a fight going badly.)
       local lost = destroyed and entity.type ~= "character" and entity.name or nil
-      if deaths.says(rec, "base", lost and entity.type ~= "wall", lost) then
+      if e and deaths.says(rec, "base", lost and entity.type ~= "wall", lost) then
         local turrets = owned(rec, arms.DEFENDER_SET)
         local loaded = 0
         for _, t in ipairs(turrets) do if arms.can_fire(t) then loaded = loaded + 1 end end
