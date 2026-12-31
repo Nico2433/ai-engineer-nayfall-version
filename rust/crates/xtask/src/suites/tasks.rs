@@ -25,7 +25,8 @@ use chests::{big_blocker, empty_take, fed_furnace, inside, long_craft, store_all
 use ending::{line, over_build_order, stopped};
 use line_whose::line_whose;
 use pair::pair;
-use shut_in::{hold_mod, kept_rings, pipe_rings, placed, shore, shut_in};
+pub(super) use shut_in::hold_mod;
+use shut_in::{kept_rings, pipe_rings, placed, shore, shut_in};
 use waiting::{
     by_a_tower, goal_parts, made_for_insert, obstructed, short_orders, spoken_orders,
     waits_on_crafts,

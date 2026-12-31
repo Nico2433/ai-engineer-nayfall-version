@@ -88,6 +88,24 @@ const SCENES: &[Scene] = &[
             "(function() local c=thing(1.5,0.5) return c~=nil and c.unit_number~=T.unit and mod('put_away').holds(rec,c,'transport-belt') end)()",
         ],
     },
+    // (A hold is loaded only when asked, and an order that waits for drills was asked: its start again, played here as the drills'
+    // end does it, with the stone already in the pack.)
+    Scene {
+        name: "stone for a named hold, ordered again once its drills are up",
+        on: false,
+        setup: concat!(
+            "for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end ",
+            "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='stone',position={x+0.5,y+0.5},amount=5000} end end ",
+            "for _,o in ipairs(s.find_entities_filtered{type='simple-entity'}) do o.destroy() end ",
+            "chest(6.5,0.5,nil,nil,'aie-test-hold')"
+        ),
+        act: concat!(
+            "ping(6.5,0.5) tool('insert',{item='stone',count=30,x=6.5,y=0.5}) ",
+            "local st=rec.starter if st then T.waited=true rec.starter=nil e.insert{name='stone',count=30} mod('autopilot').start_order(rec,st) end"
+        ),
+        meanwhile: "",
+        want: &["T.waited==true", "at(6.5,0.5,'stone')==30"],
+    },
 ];
 
 pub(super) async fn cases(server: &Server) -> R<()> {
