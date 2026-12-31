@@ -249,20 +249,30 @@ end
 local function hazards(e, pool_reach)
   return hazards_at(e.surface, e.position, 8, pool_reach)
 end
--- Tiles from a pool's middle a body is taken to be in it, until one of its kind has hurt it from farther: no prototype says how far
--- a pool reaches, and one that later spits came down by is fed by them and hurts where they landed too.
+-- Tiles from a pool's middle a body is taken to be in it, until that pool has hurt it from farther: no prototype says how far a
+-- pool reaches, and one that later spits came down by is fed by them and hurts where they landed too.
 local POOL = 1.6
--- The job's figures by kind of pool (`pool_reach`, or nil) with this hit taken in: half a tile past where `source`, if a pool, hurt.
-local function widened(pool_reach, e, source)
-  if not (source and source.valid and source.type == "fire") then return pool_reach end
+-- How far from `pool`'s middle a body is in it, by what the job has seen of it (`seen`: {pool, far} each, or nil). A fire has no
+-- unit number: a pool is told by its entity.
+local function pool_far(seen, pool)
+  for _, s in ipairs(seen or {}) do
+    if s.pool == pool then return s.far end
+  end
+  return POOL
+end
+-- `seen` with this hit taken in (`source`, if a pool: half a tile past where it hurt) and the pools that are gone dropped.
+local function widened(seen, e, source)
+  if not (source and source.valid and source.type == "fire") then return seen end
   local far = util.distance(source.position, e.position) + 0.5
-  if far <= (pool_reach and pool_reach[source.name] or POOL) then return pool_reach end
-  pool_reach = pool_reach or {}
-  pool_reach[source.name] = far
-  return pool_reach
+  if far <= pool_far(seen, source) then return seen end
+  local out = {{pool = source, far = far}}
+  for _, s in ipairs(seen or {}) do
+    if s.pool.valid and s.pool ~= source then out[#out + 1] = s end
+  end
+  return out
 end
 -- How much of `list` is within `within` of `position`: a fire counts one; a cloud one to three, the deeper in, the more. No `within`:
--- whether a body there is in it, a pool as far as its kind has shown (`list.pool_reach`).
+-- whether a body there is in it, each pool as far as it has shown (`list.pool_reach`).
 local function burning(list, position, within)
   local n = 0
   for _, f in ipairs(list) do
@@ -270,7 +280,7 @@ local function burning(list, position, within)
     -- (A cloud is a plain table with a radius; a fire is an entity, which has no such field to ask for.)
     if type(f) == "table" then
       if d <= math.max(within or POOL, f.radius) then n = n + 1 + 2 * math.max(0, 1 - d / f.radius) end
-    elseif d <= (within or list.pool_reach and list.pool_reach[f.name] or POOL) then
+    elseif d <= (within or pool_far(list.pool_reach, f)) then
       n = n + 1
     end
   end
@@ -502,7 +512,8 @@ function M.engineer_hit(character, event)
       engineer.struck(rec, event.cause)
       -- (Only on its way out of burning ground, below: a hit is a fight of its own.)
       if rec.job and rec.job.out then jobs.abandon(rec) end
-      if rec.job then rec.job.pool_reach = widened(rec.job.pool_reach, e, event.source) end
+      local pool_reach = widened(rec.job and rec.job.pool_reach, e, event.source)
+      if rec.job then rec.job.pool_reach = pool_reach end
       local d = rec.defense or {}
       rec.defense = d
       M.kit_comes_on(d)
@@ -517,7 +528,7 @@ function M.engineer_hit(character, event)
       local hostile = hostile_near(e, 32)
       local now, guns = stance(rec, hostile)
       if breaks_off then
-        evade(rec, {stance = now, pool_reach = widened(nil, e, event.source), describe = "under attack by " .. d.hit.attacker .. ": " .. now})
+        evade(rec, {stance = now, pool_reach = pool_reach, describe = "under attack by " .. d.hit.attacker .. ": " .. now})
       end
       -- (Another force's guns are told once for the place they stand at, not at every return to it.)
       local told

@@ -131,13 +131,13 @@ async fn acid_wide(server: &Server) -> R<()> {
         pool_reach(server, 1.0).await?,
     );
     println!(
-        "{case} MEASURE a medium worm's pool hurts a body up to {lone:.2} tiles from its middle, and up to {fed:.2} once a second spit has come down 1 tile from the first"
+        "{case} MEASURE a lone medium worm pool hurts a body up to {lone:.2} tiles from its middle, so 1.6 is out of it; one fed by a second spit 1 tile off, up to {fed:.2}"
     );
-    // (Idle, nobody of the enemy's on the map: the pool's hit is no attack. A spit, another 1.3 tiles to its side after it, and the
-    // engineer put down 1.75 tiles from the pool's middle on that side.)
-    let spit = |dx: f64| {
+    // (Idle, nobody of the enemy's on the map: the pool's hit is no attack. A spit, another 1.6 tiles to its side after it, and the
+    // engineer put down 2 tiles from the pool's middle on that side. A plain pool of the same kind lies far to the north of them.)
+    let spit = |x: f64, y: f64| {
         format!(
-            "local s=game.surfaces[1] local to={{{dx},40}} s.create_entity{{name='acid-stream-worm-medium',position={{to[1],48}},source_position={{to[1],48}},target_position=to,force='enemy'}} rcon.print(1)"
+            "local s=game.surfaces[1] local to={{{x},{y}}} s.create_entity{{name='acid-stream-worm-medium',position={{to[1],to[2]+8}},source_position={{to[1],to[2]+8}},target_position=to,force='enemy'}} rcon.print(1)"
         )
     };
     modl(server,
@@ -145,14 +145,20 @@ async fn acid_wide(server: &Server) -> R<()> {
          for _,x in pairs(s.find_entities_filtered{}) do if x~=e and x.valid then x.destroy() end end e.teleport({0,0}) rcon.print(1)"
     )
     .await?;
-    for dx in [30.0, 28.7] {
-        modl(server, &spit(dx)).await?;
+    for (x, y) in [(30.0, 40.0), (28.4, 40.0), (30.0, 60.0)] {
+        modl(server, &spit(x, y)).await?;
         wait_ticks(server, 60).await?;
     }
+    // (Asked of the one place that says whether a spot is in the fire, with what the step out holds: 2.2 tiles from the fed pool's
+    // middle, and 2.2 from the plain one's.)
     modl(server,
-        "local r=storage.engineers[0] local e=r.entity local f=e.surface.find_entities_filtered{name='acid-splash-fire-worm-medium'} \
-         e.teleport({f[1].position.x-1.75,f[1].position.y}) e.health=e.max_health \
-         local a={t=0,pools=#f,hits=0,late=0} storage.wide=a local was=e.health script.on_nth_tick(1,function() a.t=a.t+1 \
+        "local r=storage.engineers[0] local e=r.entity local s=e.surface local H=mod('combat.defense').h \
+         local f=s.find_entities_filtered{name='acid-splash-fire-worm-medium',position={30,40},radius=5} local plain=s.find_entities_filtered{name='acid-splash-fire-worm-medium',position={30,60},radius=2}[1] \
+         local fed=f[1] e.teleport({fed.position.x-2,fed.position.y}) e.health=e.max_health \
+         local a={t=0,pools=#f,hits=0,late=0,unit=tostring(fed.unit_number)} storage.wide=a local was=e.health \
+         local function in_it(pool,dx) local p={x=pool.position.x+dx,y=pool.position.y} return H.burning(H.hazards_at(s,p,4,r.job.pool_reach),p) end \
+         script.on_nth_tick(1,function() a.t=a.t+1 \
+           if not a.plain and r.job and r.job.pool_reach then a.fed=in_it(fed,-2.2) a.plain=in_it(plain,2.2) a.same=r.job.pool_reach[1] and r.job.pool_reach[1].pool==fed end \
            if e.health<was then a.hits=a.hits+1 if a.t>90 then a.late=a.late+1 end end was=e.health end) rcon.print(1)"
     )
     .await?;
@@ -162,10 +168,21 @@ async fn acid_wide(server: &Server) -> R<()> {
     println!("{case}: idle on the fed side {}", got.trim());
 
     let n = |v: &Value, k: &str| v[k].as_f64().unwrap_or(-1.0);
+    // (A fire has no unit number: the pool is told by the entity the hit names, the same one a search finds.)
     check!(
         case,
-        lone > 1.0 && fed >= lone + 0.4,
-        "a fed pool reaches farther than a lone one: {lone} and {fed}"
+        idle["same"] == true && idle["unit"] == "nil",
+        "the pool is told by the entity itself: {idle}"
+    );
+    check!(
+        case,
+        n(&idle, "fed") > 0.0 && n(&idle, "plain") == 0.0,
+        "2.2 tiles off: in the fed pool, free of a plain one of its kind: {idle}"
+    );
+    check!(
+        case,
+        lone > 1.0 && lone <= 1.6 && fed >= lone + 0.4,
+        "a lone pool is within 1.6, a fed one reaches farther: {lone} and {fed}"
     );
     check!(
         case,

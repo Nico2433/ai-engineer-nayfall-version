@@ -30,7 +30,7 @@ held_till number crew/engineer_reflex
 out flag combat/defense_reaction
 # The ground burns under it in a fight of its own (a clear), which steps off by itself: noted at a hit, gone once it is off.
 burnt table combat/clear_siege combat/defense_reaction
-# How far each kind of pool of acid or fire has been seen to hurt, for the job it is on (`defense_reaction.widened`).
+# The pools of acid or fire that have hurt from farther than usual, and how far each, for the job (`defense_reaction.widened`).
 pool_reach table combat/defense_reaction
 siege table combat/clear_siege
 # The one trip for rounds after a Stop: a new Stop on its way, and the queue, ask.
