@@ -234,6 +234,7 @@
     "UPKEEP_HOLD": "number",
     "WORKING_TYPES": "table",
     "active": "function",
+    "apart": "function",
     "attacked": "function",
     "autonomous_rate": "function",
     "autonomous_total": "function",
