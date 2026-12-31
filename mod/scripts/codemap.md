@@ -226,6 +226,7 @@ To add a job kind:
 | `knowledge/base_types.lua` | What a base is made of, by the game's types, read from its prototypes: what is watched for bites and losses |
 | `knowledge/guard_places.lua` | The places guarded (`storage.guard`): what was lost, bitten, damaged or has the cloud at it, ordered rings, what was spent |
 | `knowledge/raids.lua` | What there is of a raid: an attacker's group, what the spawners keep out, the nests of a reading that reach a spot |
+| `knowledge/struck.lua` | Who hit which nest or worm and when (told by the damage event, nothing looked for): the nests and worms round what a body or its player hit lately, which says that somebody followed is attacking |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/remnants.lua` | Remnants a character can mine (some mods give the nests' corpses products): which by the prototype, where they lie, what leaves them. No source of anything planned |
