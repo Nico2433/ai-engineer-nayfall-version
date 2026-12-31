@@ -5,6 +5,15 @@ local feeders = require("scripts.core.feeders")
 
 local M = {}
 
+-- Whether a loader or an arm takes from or puts into `chest`: nothing is put there on its own judgement, whatever role it has (what
+-- it left would go out on the belt). An `insert` ordered at a spot stays as told.
+function M.worked(chest)
+  local arms, loaders = feeders.giving(chest, chest.force)
+  if arms[1] or loaders[1] then return true end
+  arms, loaders = feeders.taking(chest, chest.force)
+  return arms[1] ~= nil or loaders[1] ~= nil
+end
+
 function M.filled_by_itself(chest)
   if drills.feeders(chest)[1] then return true end
   local arms, loaders = feeders.giving(chest, chest.force)

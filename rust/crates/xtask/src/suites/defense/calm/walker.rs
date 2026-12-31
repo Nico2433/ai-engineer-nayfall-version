@@ -276,7 +276,7 @@ pub(super) async fn beside(server: &Server) -> R<()> {
          table.insert(ore[at],s.create_entity{{name='iron-ore',position={{x+0.5,y+0.5}},amount=1000}}) end end end \
          local a=mod('auto.autopilot_core').state(r) a.home={{x=0,y=0}} mod('knowledge.calm').rest(r,{{x=60,y=0}},{{{{x=60.5,y=60.5}}}}) \
          local function look() local spot,why,more for i=1,200 do spot,why,more=mod('auto.autopilot_layout').find_spot(r,{{first={{}}}},{{kind='pair',ore='iron-ore',label='pair'}}) if not more then break end end \
-         return spot and tostring(spot.y<-15) or why end \
+         return spot and tostring(spot.y<-15) or mod('words.init').say(why) end \
          local first=look() for _,x in ipairs(ore[-26]) do x.destroy() end rcon.print(tostring(first)..' | '..tostring(look()))"
     ))
     .await?;
@@ -339,6 +339,100 @@ pub(super) async fn cut(server: &Server) -> R<()> {
         case,
         end["busy"] == json!(false) && end["counted"] == json!(false),
         "the round went on to its end and the far furnace isn't counted as refusing: {end}"
+    );
+    Ok(())
+}
+
+/// A way 1 and 3 tiles past a worm's range: a walk, a clear and a reload answer alike.
+pub(super) async fn one(server: &Server) -> R<()> {
+    let _feed = set(server).await?;
+    let said = modl(server, &format!(
+        "{ME}local t=s.create_entity{{name='gun-turret',position={{50,0}},force=e.force}} t.insert{{name='firearm-magazine',count=5}} local out={{}} \
+         for _,past in ipairs({{1,3}}) do \
+         local w=s.create_entity{{name='medium-worm-turret',position={{50,prototypes.entity['medium-worm-turret'].attack_parameters.range+past}},force='enemy'}} \
+         local walk=mod('knowledge.calm').way(e,{{x=100,y=0}})~='safe' \
+         local clear=mod('combat.clear_shared').path_threat(r,{{}},{{{{position={{x=100,y=0}}}}}},false)~=nil \
+         local ok,from=mod('combat.reload_safety').ask(r,e,t,'firearm-magazine',{{t}}) \
+         out[#out+1]=tostring(walk)..' '..tostring(clear)..' '..tostring(not ok or type(from)=='table' and from.x~=nil) w.destroy() end \
+         rcon.print(table.concat(out,' | '))"
+    ))
+    .await?;
+    check_eq!(
+        "defense/wayone",
+        said.trim(),
+        "true true true | false false false",
+        "walk, clear, reload: at 1 past, at 3 past"
+    );
+    Ok(())
+}
+
+/// A measure, not a bar: an order whose only chest lies past three firing behemoth worms. How often it goes in, its health at the end,
+/// or that it died, is printed: where the acid lands differs from play to play (6 plays: dead 4 without way 4's leg rule, 1 with it).
+pub(super) async fn leg(server: &Server) -> R<()> {
+    let mut feed = set(server).await?;
+    modl(server, &format!(
+        "{ME}s.request_to_generate_chunks({{0,0}},6) s.force_generate_chunk_requests() e.force.chart(s,{{{{-180,-180}},{{180,180}}}}) \
+         s.create_entity{{name='iron-chest',position={{4,4}},force=e.force}} local m=s.create_entity{{name='iron-chest',position={{150,0}},force=e.force}} \
+         m.insert{{name='steel-plate',count=200}} mod('core.built').add(r,m) e.destructible=true e.health=250 \
+         for _,p in ipairs({{{{100,14}},{{92,-16}},{{110,-8}}}}) do local w=s.create_entity{{name='behemoth-worm-turret',position=p,force='enemy'}} \
+         mod('core.enemies').settled(s,w.position,w) end rcon.print(1)"
+    ))
+    .await?;
+    let ask = json!({"x": 4.5, "y": 4.5, "item": "steel-plate", "count": 60});
+    feed.game.tool("insert", ask.clone()).await?;
+    feed.game
+        .tool(
+            "memory",
+            json!({"action": "place", "name": "steel-plate", "x": 150.5, "y": 0.5}),
+        )
+        .await?;
+    let order = feed.game.tool("insert", ask).await?;
+    let replied = if order.ok { String::new() } else { order.error };
+    let (mut far, mut flights, mut fled) = (0.0_f64, 0, false);
+    for _ in 0..170 {
+        wait_ticks(server, 30).await?;
+        feed.poll().await?;
+        let here = modl(server, "local e=storage.engineers[0].entity rcon.print(e and e.valid and e.position.x or 'gone')").await?;
+        if here.trim() == "gone" {
+            feed.poll().await?;
+            println!(
+                "wayleg MEASURE DEAD flights {flights} farthest {far:.0} engineer_died events {}",
+                feed.of("engineer_died").len()
+            );
+            return Ok(());
+        }
+        far = far.max(here.trim().parse().unwrap_or(0.0));
+        let kind = modl(
+            server,
+            "local j=storage.engineers[0].job rcon.print(j and j.kind or '-')",
+        )
+        .await?;
+        if kind.trim() == "evade" && !fled {
+            flights += 1;
+        }
+        fled = kind.trim() == "evade";
+        let busy = modl(
+            server,
+            "local r=storage.engineers[0] rcon.print(r and r.entity.valid and r.job and 1 or 0)",
+        )
+        .await?;
+        if busy.trim() == "0" {
+            break;
+        }
+    }
+    // (The job may have ended between the last poll and the look at it.)
+    wait_ticks(server, 30).await?;
+    feed.poll().await?;
+    let ended = feed
+        .of("job_failed")
+        .iter()
+        .chain(feed.of("job_done").iter())
+        .map(|x| x["data"].to_string())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let body = modl(server, "local r=storage.engineers[0] local e=r and r.entity rcon.print(e and e.valid and math.floor(e.health)..' at '..math.floor(e.position.x) or 'dead')").await?;
+    println!(
+        "wayleg MEASURE flights {flights} body {body} farthest {far:.0} reply {replied} ended {ended}"
     );
     Ok(())
 }

@@ -6,6 +6,7 @@ local gui = require("scripts.ui.gui")
 local words = require("scripts.words.init")
 local marks = require("scripts.crew.marks")
 local containers = require("scripts.core.containers")
+local geometry = require("scripts.core.geometry")
 local CHEST_TYPES = containers.CHEST_TYPES
 
 local P = {}
@@ -39,30 +40,69 @@ function P.chests_at(rec, position)
   return #list > 0 and list or {M.chest_at(rec, position)}
 end
 
--- Gives every chest the point covers the role. A name goes to the nearest only (names are unique); `instead` clears the old ones once.
-function P.designate_at(rec, position, role, opts)
-  local out, list = {}, M.chests_at(rec, position)
-  -- (The limit first: all of them registered or none.)
-  M.prune(rec)
-  local have, fresh, replaced = #((rec.memory or {}).chests or {}), 0, 0
-  local covered = {}
-  for _, chest in ipairs(list) do
-    covered[chest.unit_number] = true
-    if not M.role_of(rec, chest) then fresh = fresh + 1 end
+-- How many more chests it can remember on `surface`: MAX a planet, those of others cost none here.
+function P.room(rec, surface)
+  local n = M.MAX_CHESTS
+  for _, c in ipairs(shared.peek(rec) and rec.memory.chests or {}) do
+    if c.entity.valid and c.entity.surface == surface then n = n - 1 end
   end
-  if opts.instead then
-    for _, c in ipairs((rec.memory or {}).chests or {}) do
-      if c.role == role and not (c.entity.valid and covered[c.entity.unit_number]) then replaced = replaced + 1 end
+  return n
+end
+
+-- Refuses a chest for which there is no room on `surface`, naming those in the way and the call that makes room.
+function P.no_room(rec, surface)
+  local here = {}
+  for _, c in ipairs(shared.peek(rec) and rec.memory.chests or {}) do
+    if c.entity.valid and c.entity.surface == surface then
+      local p = util.pos(c)
+      here[#here + 1] = "#" .. c.id .. " " .. c.role .. " (" .. p.x .. ", " .. p.y .. ")" .. (c.name and (" '" .. c.name .. "'") or "")
     end
   end
-  if have - replaced + fresh > M.MAX_CHESTS then
-    util.fail("That's " .. fresh .. " more chests and you already have " .. have .. " (at most " .. M.MAX_CHESTS .. "): forget some first")
+  util.fail("NOT remembered: I hold " .. #here .. " chests on " .. surface.name .. " already (at most " .. M.MAX_CHESTS .. " a planet): " ..
+    table.concat(here, ", ") .. ". Have one forgotten (memory action=forget id=N), then call this again.")
+end
+
+-- The chest at exactly `position`, where no ping of this request is: that one is meant, not its row.
+local function exact(rec, position)
+  local surface = rec.entity.surface
+  for _, p in ipairs(marks.current(rec.id)) do
+    if p.surface == surface.name and util.distance(p, position) < 1 then return nil end
   end
-  for i, chest in ipairs(list) do
+  local under = surface.find_entities_filtered{area = geometry.box_around(position, 0.15), force = rec.entity.force, type = CHEST_TYPES}
+  return #under == 1 and not containers.hands_off(under[1]) and under[1] or nil
+end
+
+-- Gives every chest the point covers the role, or the one it is exactly on. A name goes to the nearest only (names are unique);
+-- `instead` clears the old ones once. More than there is room for (MAX a planet): the nearest go in. Returns them, and those left out.
+function P.designate_at(rec, position, role, opts)
+  local one = exact(rec, position)
+  local out, list, left = {}, one and {one} or M.chests_at(rec, position), {}
+  if not one then table.sort(list, geometry.nearer(position)) end
+  M.prune(rec)
+  local surface, covered = rec.entity.surface, {}
+  for _, chest in ipairs(list) do covered[chest.unit_number] = true end
+  local room = M.room(rec, surface)
+  if opts.instead then
+    for _, c in ipairs((rec.memory or {}).chests or {}) do
+      if c.role == role and c.entity.valid and c.entity.surface == surface and not covered[c.entity.unit_number] then room = room + 1 end
+    end
+  end
+  local taken = {}
+  for _, chest in ipairs(list) do
+    if M.role_of(rec, chest) then
+      taken[#taken + 1] = chest
+    elseif room > 0 then
+      taken[#taken + 1], room = chest, room - 1
+    else
+      left[#left + 1] = chest
+    end
+  end
+  if not taken[1] then M.no_room(rec, surface) end
+  for i, chest in ipairs(taken) do
     local o = {name = i == 1 and opts.name or nil, instead = i == 1 and opts.instead, by = opts.by}
     out[i] = {entity = chest, entry = M.designate(rec, chest, role, o)}
   end
-  return out
+  return out, left
 end
 
 -- The chests inside a saved place (its radius; places saved before it had one use the default), nearest first.

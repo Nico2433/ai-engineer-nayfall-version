@@ -94,9 +94,27 @@ return {
   nothing_burns = function(r, to, say) return "nothing here burns in a " .. r.machine .. (r.because and (": it " .. say(r.because, to)) or "") end,
   no_hand_source = function(r) return "it needs " .. table.concat(r.missing, ", ") .. ", which can't be mined, smelted or hand-crafted here" end,
   -- `item`, `have`, `at` {name, x, y}: it lies there and isn't fetched.
-  death = function(r) return lies(r) .. "the way there may well kill me" end,
-  put_away = function(r) return lies(r) .. "an order had it put there, so I leave it: take it from there first" end,
-  kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it from there first" end,
+  may_well_kill = function() return "the way there may well kill me" end,
+  take_it_first = function() return "take it from there first" end,
+  death = function(r, to, say) return lies(r) .. say("may_well_kill", to) end,
+  put_away = function(r, to, say) return lies(r) .. "an order had it put there, so I leave it: " .. say("take_it_first", to) end,
+  kept = function(r, to, say) return lies(r) .. "that chest keeps it for a machine that uses it: " .. say("take_it_first", to) end,
+  -- The walker's refusals (job/jobs_walking.lua). `n` times driven off; `spot`, `because`: what calm saw.
+  driven_off = function(r) return "Left for now: I was driven off on the way there " .. r.n .. " times" end,
+  too_dangerous = function(r, to, say) return r.spot .. " is too dangerous for the engineer (" .. say(r.because, to) .. ")" end,
+  at_own_corpse = function(r, to, say) return say(r.because, to) .. ". That's where your corpse is: recover_corpse goes in and out for it" end,
+  nest_too_close = function(r)
+    return "an enemy " .. r.name .. " at " .. r.x .. "," .. r.y .. " is too close to build at " .. r.spot .. ": destroy it (the clear tool there, or turrets)"
+  end,
+  -- A trip to a corpse that isn't begun (job/kind_recover.lua): `because`, `help`: calm's; `left`: seconds the corpse lasts.
+  trip_blocked = function(r, to, say)
+    return say(r.because, to) .. ". What would make it possible: " .. say(r.help, to) ..
+      (r.left and (". The corpse lasts " .. math.ceil(r.left / 60) .. " more minutes") or "")
+  end,
+  corpse_trip = function(r, to, say) return "the trip to the corpse at " .. r.spot .. " is " .. say(r.because, to) end,
+  not_started = function(r, to, say) return "Not started: " .. say(r.because, to) end,
+  as_now = function(r, to, say) return "As I am now: " .. say(r.because, to) end,
+  judge_again = function(r, to, say) return "I judge the trip again once I'm armed, and may refuse it then. " .. say(r.because, to) end,
   -- Somebody's owner who can't be reached (jobs_policy.person): said after who it is.
   person_disconnected = function() return "isn't connected" end,
   person_absent = function() return "isn't here (not in the game, or on another surface)" end,
