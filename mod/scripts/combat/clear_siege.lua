@@ -160,7 +160,7 @@ local function fortify_siege(rec, job)
       -- (Turret and rounds together or neither: a trip cut short may have brought only the one.)
       if e.get_item_count(sup.item) == 0 or util.turret_spare(e, sup.ammo) == 0 then break end
       -- (Asked again here: the position moves up as the nests fall.)
-      local spot = support_spot(e, sup, job.group, first, job.stand, i)
+      local spot = support_spot(e, sup, job.group, first, job.stand, i, job.siege.leaps)
       if spot then
         local t = fight_turret.put(rec, {item = sup.item, name = sup.proto, at = spot,
           direction = util.facing(prototypes.entity[sup.proto], ux, uy), ammo = sup.ammo, each = sup.each, told = job})

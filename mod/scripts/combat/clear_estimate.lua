@@ -495,7 +495,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   end
   if not front then return nil, {code = "siege_no_turret"} end
   -- (Asked from where it will be laid: what is in the gun's way there is broken with rounds and seconds of its own.)
-  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range})
+  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, leap = true})
   if not (spot and spot.reached) then
     return nil, {code = "siege_no_ground", depth = math.floor(pos.depth)}
   end
@@ -514,9 +514,16 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = spot.depth}
   result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
   -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
-  result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds,
+  local stands
+  if spot.leaps then
+    stands = siege_spot.stands_of(group, spot, gun.range, gunproto.attack(prototypes.entity[front.proto]).range)
+    result.stands, result.last = #stands, util.distance(spot.first.position, stands[#stands])
+  end
+  result.support, result.support_note, result.support_left, result.support_unread = clear_support.support(rec, {group = group, front = front.proto, spot = spot, seconds = seconds, stands = stands,
     gun = {ammo = gun.ammo, rate = gun.rate, mult = gun.mult}, short = result.may_end_short ~= nil, fetch = fetch, waits = waits, by = by})
   if result.support then result.seconds = seconds - result.support.saves end
+  -- (A second stand's worth, so that none behind it is taken up on the way: what the pack lacks of it, from its own chests.)
+  if fetch and (result.stands or 1) > 1 then result.second = clear_support.second(rec, {front = result, spot = spot, by = by}) end
   return result
 end
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
@@ -649,7 +656,8 @@ local function choose(rec, job, group)
       dash = (plan.cost or 0) > 0 and math.floor(plan.cost) or nil} or {code = "assault_not_possible", because = no}
     local sieging = {code = "siege_summary", gun = siege.gun_name, reach = math.floor(siege.range), depth = math.floor(siege.depth),
       seconds = math.floor(siege.seconds), shots = math.floor(siege.rounds), n = siege.n, turret = siege.turret,
-      support = siege.support and {n = siege.support.n, item = siege.support.item} or nil}
+      support = siege.support and {n = siege.support.n, item = siege.support.item} or nil,
+      stands = siege.stands and siege.stands > 1 and siege.stands or nil, last = siege.stands and math.floor(siege.last)}
     local pick_siege = not plan or blocked or (plan.cost or 0) > 0 or plan.n > 6
     local chose = pick_siege and (not plan and {code = "assault_cant"} or blocked and {code = "assault_way_unsafe"} or
       (plan.cost or 0) > 0 and {code = "assault_dashes"} or {code = "assault_crowd", n = plan.n}) or {code = "assault_quicker"}

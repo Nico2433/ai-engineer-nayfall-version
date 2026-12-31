@@ -179,8 +179,12 @@ function stages.pick(rec, job)
       job.support_told = true
       util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = note})
     end
-    if plan.support and plan.support.fetch then
-      job.support_fetched, job.fetching = true, plan.support.fetch
+    local trips = {}
+    for _, list in ipairs({plan.support and plan.support.fetch or {}, plan.second or {}}) do
+      for _, want in ipairs(list) do trips[#trips + 1] = want end
+    end
+    if trips[1] then
+      job.support_fetched, job.fetching = true, trips
       job.judged_from = {x = rec.entity.position.x, y = rec.entity.position.y} -- (the side it was judged from)
       next_stage(job, "siege_fetch")
     else next_stage(job, "siege_prepare") end

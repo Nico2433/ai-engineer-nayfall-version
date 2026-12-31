@@ -112,6 +112,19 @@ function M.step_out(e, comers, first, n)
     if best then return best end
   end
 end
+-- How far a leap goes at most, with front turrets that reach `cover`.
+local function stride(cover) return math.min(LEAP, cover - LEAP_COVER) end
+-- The stands a siege by leaps from `spot` (positions') may take on `group`, the first one first: on toward its nearest until the
+-- deepest is in reach of a gun of `range`, never nearer than out of every reach; `cover`: the front turrets' reach.
+function M.stands_of(group, spot, range, cover)
+  local deep = 0
+  for _, t in ipairs(group) do deep = math.max(deep, util.distance(spot.stand, t.position)) end
+  local out = {}
+  for k = 1, 1 + math.ceil(math.max(deep - (range - 1), 0) / stride(cover)) do
+    out[k] = geometry.toward(spot.first.position, spot.stand, math.max(spot.depth - (k - 1) * stride(cover), spot.must))
+  end
+  return out
+end
 -- The next stand of a siege by leaps, on from `from` (where its turrets are): straight at the nearest of `group`, else 45 degrees
 -- to a side; as far as the turrets there still cover (`cover`: their reach) and LEAP at most, less when that reaches all of
 -- `group`; never within a reach, on ground that takes `proto`, and with one of them in `range` of it. Nil: there is none.
@@ -128,7 +141,7 @@ function M.leap_spot(e, group, from, proto, range, cover, n)
   local heading = math.atan2(f.y - from.y, f.x - from.x)
   for _, turn in ipairs({0, 45, -45}) do
     local a, p = heading + math.rad(turn), nil
-    local most = math.min(LEAP, cover - LEAP_COVER)
+    local most = stride(cover)
     for d = 1, most do
       local q = {x = from.x + d * math.cos(a), y = from.y + d * math.sin(a)}
       local out = util.distance(f, q)
@@ -201,8 +214,8 @@ function M.safe_names(e, ammo, at, range, names)
 end
 -- Ground for a support turret `sup` ({proto, ammo}) from which it reaches `first` (a position, a member of `group`), no worm of `group`
 -- reaches it and no mod takes it away: behind the engineer at `stand` when it reaches from there, else nearer the nest, as near as it
--- must. `i`: which of its mates. Nil: there is none.
-function M.support_spot(e, sup, group, first, stand, i)
+-- must - with `behind`, never ahead of the front turrets (a siege by leaps). `i`: which of its mates. Nil: there is none.
+function M.support_spot(e, sup, group, first, stand, i, behind)
   local ap = gunproto.attack(prototypes.entity[sup.proto])
   local range, least = arms.range_with(ap, sup.ammo), ap.min_range or 0
   local keep, types = compat.keep_out()
@@ -216,6 +229,7 @@ function M.support_spot(e, sup, group, first, stand, i)
   local function good(p)
     local reach = gap(p, first, target)
     if reach > range or reach < least then return false end
+    if behind and util.distance(p, first) < util.distance(stand, first) - 1 then return false end
     for _, t in ipairs(group) do
       if t.valid then
         local d = util.distance(p, t.position)

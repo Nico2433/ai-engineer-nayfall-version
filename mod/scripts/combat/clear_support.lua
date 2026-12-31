@@ -93,6 +93,20 @@ local function count(e, held, stock, spare, more, targets, seconds, cost)
   return n > 0 and n or nil
 end
 
+-- A second stand's worth of front turrets and their rounds (`ask.front`: the siege's plan) for a siege by leaps: the trips for
+-- what the pack lacks of them and the base gives ({item, count, x, y, chest}), or nil: nothing lacks, is had, or can be gone for.
+function M.second(rec, ask)
+  local e, front, want = rec.entity, ask.front, {}
+  local function add(item, short)
+    if short <= 0 then return end
+    local n, place = base_holds(rec, item, short, ask.by)
+    if n > 0 then want[#want + 1] = {item = item, count = math.min(n, short), x = place.x, y = place.y, chest = place.chest} end
+  end
+  add(front.turret, 2 * front.n - e.get_item_count(front.turret))
+  if want[1] then add(front.tammo, 2 * front.n * front.each - util.turret_spare(e, front.tammo)) end
+  return want[1] and trip(e, want, ask.spot.stand) and want or nil
+end
+
 -- `ask`: group, front (the front turrets' entity), spot (the siege's: stand, first), gun {ammo, rate, mult}, seconds (without
 -- support), short (the gun's rounds may end short), fetch (it may go for them), by (whose order). Returns the support to lay ({item, proto, ammo, range,
 -- n, each, saves, fetch = {{item, count, place}...} or nil}) or nil; what is to be said once about one that stays away;
@@ -127,10 +141,24 @@ function M.support(rec, ask)
       return spare + (rounds[name] and rounds[name].n or 0)
     end}, cats = arms.categories(ap), least = LEAST}
     if held > 0 and not ammo and unseen then dry = dry or item end
-    local at = ammo and (held + stock > 0) and siege_spot.support_spot(e, {proto = proto.name, ammo = ammo}, group, spot.first.position, spot.stand, 1)
+    -- (Over every stand the siege will have (`ask.stands`, of one by leaps): laid where it first reaches from behind the
+    -- front, carried until then, and counted on for the best it does from any of them.)
+    local at, from, targets, any
+    if ammo and held + stock > 0 then
+      for _, stand in ipairs(ask.stands or {spot.stand}) do
+        local here = siege_spot.support_spot(e, {proto = proto.name, ammo = ammo}, group, spot.first.position, stand, 1, ask.stands ~= nil)
+        if here then
+          local found, reaches = targets_of(e, group, proto.name, ap, ammo, here, ask.gun)
+          if not at then at, from, targets, any = here, stand, found, reaches
+          else
+            for k, t in ipairs(found) do targets[k].turret = math.max(targets[k].turret, t.turret) end
+            any = any or reaches
+          end
+        end
+      end
+    end
     if at then
-      local targets, any = targets_of(e, group, proto.name, ap, ammo, at, ask.gun)
-      local cost = motion.walk_seconds(e, 2 * geometry.distance(spot.stand, at)) + LAY
+      local cost = motion.walk_seconds(e, 2 * geometry.distance(from, at)) + LAY
       local spare, got = util.turret_spare(e, ammo), rounds[ammo] or {n = 0}
       local own = any and count(e, held, 0, spare, 0, targets, ask.seconds, cost)
       local n = own

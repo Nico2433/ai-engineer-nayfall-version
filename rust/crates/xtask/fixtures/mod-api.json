@@ -1495,6 +1495,7 @@
     "off_fire": "function",
     "positions": "function",
     "safe_names": "function",
+    "stands_of": "function",
     "step_out": "function",
     "support_spot": "function"
   },
@@ -1508,6 +1509,7 @@
     "shoot": "function"
   },
   "clear_support": {
+    "second": "function",
     "support": "function"
   },
   "clear_vehicle": {

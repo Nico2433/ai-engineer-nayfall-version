@@ -130,7 +130,9 @@ async fn leaps(server: &Server) -> R<()> {
         for _,v in pairs(s.find_entities_filtered{area={{-20,-90},{340,90}}}) do if v~=e then v.destroy() end end \
         local tiles={} for x=-20,340 do for y=-90,90 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
         e.get_inventory(defines.inventory.character_guns)[1].clear() \
-        e.insert{name='gun-turret',count=30} e.insert{name='piercing-rounds-magazine',count=600} \
+        e.insert{name='gun-turret',count=3} e.insert{name='piercing-rounds-magazine',count=600} \
+        local c=s.create_entity{name='steel-chest',position={-3,3},force='player'} c.insert{name='gun-turret',count=10} \
+        mod('memory').designate(storage.engineers[0],c,'storage') storage.chest=c storage.seen=nil \
         for _,n in ipairs({{250,5},{250,-5},{264,0}}) do s.create_entity{name='biter-spawner',position=n,force='enemy'} end \
         s.create_entity{name='big-worm-turret',position={246,0},force='enemy'} rcon.print(1)").await?;
     feed.poll().await?;
@@ -142,6 +144,8 @@ async fn leaps(server: &Server) -> R<()> {
         local s=game.surfaces[1] local nests=s.find_entities_filtered{{type='unit-spawner',force='enemy',area={{{{200,-40}},{{340,40}}}}}} \
         local loaded,up=0,0 for _,t in ipairs(s.find_entities_filtered{{type='ammo-turret',force='player'}}) do up=up+1 \
           if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then loaded=loaded+1 end end \
+        if j and j.stage=='siege_fetch' then o.fetched=true end \
+        if j and j.estimate then o.words=j.estimate.siege end \
         if j and j.stand and (j.stage=='siege_fire' or j.stage=='siege_approach' or j.stage=='siege_back') then \
           if #nests>0 and o.most>0 and loaded==0 then o.bare=true end o.most=math.max(o.most,up) end \
         if j and j.stage=='siege_fire' and j.stand then local new=true \
@@ -149,7 +153,7 @@ async fn leaps(server: &Server) -> R<()> {
           if new then o.stands[#o.stands+1]=j.stand \
             if not o.first then local near=1e9 for _,n in ipairs(nests) do near=math.min(near,mod('util').distance(n.position,j.stand)) end o.first=near end end \
           if not j.siege.closing then o.off=math.max(o.off,mod('util').distance(e.position,j.stand)) end end \
-        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,nests=#nests,up=up,health=e.health}})"
+        rcon.print(helpers.table_to_json{{stands=#o.stands,first=o.first,off=o.off,most=o.most,bare=o.bare,nests=#nests,up=up,health=e.health,fetched=o.fetched or false,words=o.words,chest=storage.chest.get_item_count('gun-turret')}})"
     );
     let begin = std::time::Instant::now();
     let mut got = json!(null);
@@ -185,6 +189,14 @@ async fn leaps(server: &Server) -> R<()> {
         "never far ahead of its turrets: {got}"
     );
     check!(case, got["up"] == 0, "it takes them all back: {got}");
+    check!(
+        case,
+        got["chest"].as_i64() < Some(10)
+            && got["words"]
+                .as_str()
+                .is_some_and(|w| w.contains(" stands, the last about ")),
+        "the estimate says its stands, and a second stand's turrets come from the chest: {got}"
+    );
     Ok(())
 }
 

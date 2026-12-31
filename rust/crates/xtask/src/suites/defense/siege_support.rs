@@ -23,10 +23,11 @@ async fn play(
          local c=mod('compat.loader') KEPT_KEEP_OUT=KEPT_KEEP_OUT or c.keep_out if {guard}>0 then c.keep_out=function() return {guard},{{'turret','unit-spawner'}} end else c.keep_out=KEPT_KEEP_OUT end \
          game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
-         for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}},{{'mortar-turret',1}},{{'mortar-bomb',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+         for _,i in ipairs({{{{(storage.long or {guard}>0) and 'sniper-rifle' or 'carbine-rifle',1}},{{'sniper-magazine-1',storage.long and 600 or 150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',storage.long and 800 or 200}},{{'stone-wall',20}},{{'mortar-turret',1}},{{'mortar-bomb',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
          for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='{worm}',position=p,force='enemy'}} end \
          for _,p in ipairs({{{{112,-4}},{{116,6}},{{118,-14}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end \
-         if {wall} then s.create_entity{{name='biter-spawner',position={{101,-14}},force='enemy'}} storage.wall=s.create_entity{{name='stone-wall',position={{101,-18}},force='player'}} end \
+         if {wall} then storage.wall=s.create_entity{{name='stone-wall',position={{116,-4}},force='player'}} end \
+         if storage.long then for _,p in ipairs({{{{130,0}},{{144,-6}},{{156,4}},{{160,-12}},{{160,14}},{{164,-2}},{{168,8}},{{170,-10}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}} end end \
          storage.sup={{planned='none',dealt=0,nearest=1000,empty=0,named={{}}}} rcon.print(1)"
     );
     modl(server, &set).await?;
@@ -36,6 +37,7 @@ async fn play(
     server.lua("game.speed=2 rcon.print(1)").await?;
     let look = "local r=storage.engineers[0] local j=r.job local o=storage.sup \
         if j and j.plan and j.plan.support then o.planned=j.plan.support.item end \
+        if j and j.stage=='siege_fire' and o.at_first==nil then o.at_first=#(j.siege.support or {}) end \
         for _,t in ipairs(j and j.siege and j.siege.support or {}) do if t.valid then o.dealt=math.max(o.dealt,t.damage_dealt) \
           if j.stage=='siege_fire' and t.get_item_count('mortar-bomb')==0 then o.empty=o.empty+1 end \
           if not storage.wall or (storage.wall.valid and #t.surface.find_entities_filtered{name='biter-spawner',position=storage.wall.position,radius=8}>0) then \
@@ -89,7 +91,7 @@ async fn fetch(
          for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
          game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
-         for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+         for _,i in ipairs({{{{'carbine-rifle',1}},{{'sniper-magazine-1',150}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
          local c=s.create_entity{{name='steel-chest',position={{{cx},{cy}}},force='player'}} c.insert{{name='mortar-turret',count=1}} if {bombs}>0 then c.insert{{name='mortar-bomb',count={bombs}}} end \
          mod('memory').designate(r,c,'storage') storage.chest=c \
          for _,p in ipairs({{{{100,0}},{{104,10}}}}) do s.create_entity{{name='medium-worm-turret',position=p,force='enemy'}} end \
@@ -183,7 +185,7 @@ async fn rest_and_shot(server: &Server) -> R<(Value, Value, Value)> {
          for _,x in pairs(s.find_entities_filtered{force='player'}) do if x.valid and x.type~='character' then x.destroy() end end \
          game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({0,0}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} \
-         for _,i in ipairs({{'sniper-rifle',1},{'sniper-magazine-1',150},{'gun-turret',8},{'piercing-rounds-magazine',200},{'stone-wall',20}}) do e.insert{name=i[1],count=i[2]} end \
+         for _,i in ipairs({{'carbine-rifle',1},{'sniper-magazine-1',150},{'gun-turret',8},{'piercing-rounds-magazine',200},{'stone-wall',20}}) do e.insert{name=i[1],count=i[2]} end \
          local c=s.create_entity{name='steel-chest',position={20.5,12.5},force='player'} c.insert{name='mortar-turret',count=1} c.insert{name='mortar-bomb',count=20} \
          mod('memory').designate(r,c,'storage') storage.nest={} \
          for _,p in ipairs({{100,0},{104,10}}) do table.insert(storage.nest,s.create_entity{name='medium-worm-turret',position=p,force='enemy'}) end \
@@ -258,6 +260,24 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         false,
     )
     .await?;
+    // A gun that leaps and a nest too deep for one stand: the plain mortar reaches nothing from the first, is carried, and goes
+    // up from a later one.
+    modl(server, "storage.long=true game.forces.player.set_ammo_damage_modifier('rifle-bullet', -0.6) rcon.print(1)").await?;
+    let leaps = play(
+        server,
+        &mut feed,
+        "medium-worm-turret",
+        0,
+        false,
+        false,
+        false,
+    )
+    .await?;
+    modl(
+        server,
+        "storage.long=nil game.forces.player.reset_technology_effects() rcon.print(1)",
+    )
+    .await?;
     // A wall of the player's beside a spawner: no spawner is named for the mortar, and the wall is whole.
     let walled = play(
         server,
@@ -298,7 +318,14 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
             .any(|p| p["x"] == stuck["stuck"]["x"] && p["y"] == stuck["stuck"]["y"])),
         "a mortar left standing is named where it stands: {stuck}"
     );
-    println!("{case}: walled {walled}\n{case}: stopped {stopped}");
+    println!("{case}: walled {walled}\n{case}: stopped {stopped}\n{case}: leaps {leaps}");
+    check!(
+        case,
+        leaps["planned"] == json!("mortar-turret")
+            && leaps["at_first"] == json!(0)
+            && leaps["dealt"].as_f64() > Some(0.0),
+        "by leaps the mortar goes up where it reaches, not before, and fires: {leaps}"
+    );
     println!(
         "{case}: laid {laid}\n{case}: far {far}\n{case}: ahead {ahead}\n{case}: guarded {guarded}"
     );

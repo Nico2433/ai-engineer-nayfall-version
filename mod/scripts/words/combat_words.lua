@@ -117,7 +117,9 @@ return {
   -- `support`: {n, item} or nil.
   siege_summary = function(r)
     return r.gun .. " (" .. r.reach .. " tiles) from " .. r.depth .. " tiles, about " .. r.seconds .. " s and " .. r.shots .. " shots, " .. r.n .. " " .. r.turret ..
-      " for the waves" .. (r.support and (" and " .. r.support.n .. " " .. r.support.item .. " in support") or "") .. ", nothing inside any reach"
+      " for the waves" .. (r.support and (" and " .. r.support.n .. " " .. r.support.item .. " in support") or "") .. ", nothing inside any reach" ..
+      (r.stands and (", " .. r.stands .. " stands, the last about " .. r.last .. " tiles off; " .. r.n .. " " .. r.turret .. " a stand: with " ..
+        2 * r.n .. " none behind is taken up on the way") or "")
   end,
   assault_cant = function() return "the assault can't be done" end,
   assault_way_unsafe = function() return "the way to the assault's spot is not safe" end,
