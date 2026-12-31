@@ -582,6 +582,13 @@ function M.died(entity)
   storage.parts.units[entity.unit_number] = nil
 end
 
+-- A ghost the engineer laid (production/claims takes every other one for somebody's plan). Its own tags stay.
+function M.mark_ghost(ghost)
+  local tags = ghost.tags or {}
+  tags.aie = true
+  ghost.tags = tags
+end
+
 -- The ghost the game left where a block's part died is the block's own (block_parts.ours).
 function M.post_died(event)
   local fell = storage.parts and storage.parts.fell

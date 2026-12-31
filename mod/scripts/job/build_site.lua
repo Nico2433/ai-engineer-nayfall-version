@@ -4,6 +4,7 @@
 -- values go into the entity and the same quality comes out of the inventory, then M.registered (the game credits none of its hooks
 -- for a script's build).
 local util = require("scripts.core.util")
+local parts = require("scripts.knowledge.parts")
 local access = require("scripts.core.access")
 local triggers = require("scripts.crew.triggers")
 local compat = require("scripts.compat.loader")
@@ -82,7 +83,7 @@ end
 function M.ghost(surface, spec)
   spec.inner_name, spec.name = spec.name, "entity-ghost"
   local ghost = surface.create_entity(spec)
-  if ghost then util.mark_ghost(ghost) end
+  if ghost then parts.mark_ghost(ghost) end
   return ghost
 end
 

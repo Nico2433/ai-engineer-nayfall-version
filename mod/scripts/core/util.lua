@@ -451,11 +451,4 @@ function M.tile(surface, x, y)
   if tile.valid then return tile end
 end
 
--- A ghost the engineer laid (production/claims takes every other one for somebody's plan). Its own tags stay.
-function M.mark_ghost(ghost)
-  local tags = ghost.tags or {}
-  tags.aie = true
-  ghost.tags = tags
-end
-
 return M

@@ -4,6 +4,7 @@
 -- player, so `last_user` is nil and `access.ghost_allowed` lets the engineer build them); the job `ghosts` (kind_ghosts.lua) then
 -- builds exactly those (`only`), fetching the materials. Nothing here writes a record or marks anything for deconstruction.
 local util = require("scripts.core.util")
+local parts = require("scripts.knowledge.parts")
 local geometry = require("scripts.core.geometry")
 local jobs = require("scripts.job.jobs")
 local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
@@ -307,7 +308,7 @@ function M.place(rec, entry, info, position, direction)
   for _, g in ipairs(ghosts) do
     if g.valid then
       valid[#valid + 1] = g
-      if g.type == "entity-ghost" then util.mark_ghost(g) end
+      if g.type == "entity-ghost" then parts.mark_ghost(g) end
     end
   end
   -- (The prediction checked against what the game really made: once it is wrong, pastes of that kind of content look at the whole area.)
@@ -393,7 +394,7 @@ function M.ghost(rec, name, position, direction)
   local ghost = e.surface.create_entity{name = "entity-ghost", inner_name = name, force = e.force, position = position, direction = dir,
     raise_built = true}
   if not ghost then return nil, {code = "nothing_placed", at = position} end
-  util.mark_ghost(ghost)
+  parts.mark_ghost(ghost)
   return ghost
 end
 

@@ -273,7 +273,7 @@ end
 function M.mark_saved()
   for _, surface in pairs(game.surfaces) do
     for _, g in ipairs(surface.find_entities_filtered{type = "entity-ghost"}) do
-      if not g.last_user then util.mark_ghost(g) end
+      if not g.last_user then parts.mark_ghost(g) end
     end
   end
 end
