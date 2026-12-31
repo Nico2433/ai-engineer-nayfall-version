@@ -2685,6 +2685,7 @@
   "gear_decide": {
     "ENOUGH": "number",
     "area_radius": "function",
+    "enough_tier": "function",
     "feed": "function",
     "group_score": "function",
     "gun": "function",
