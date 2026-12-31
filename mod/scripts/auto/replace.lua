@@ -109,9 +109,11 @@ local function step(rec)
     action, why = a, w
   end
   if action then
-    memory.missing(rec, order, nil)
     order.pending.retry = game.tick + 600
-    local ok, err = pcall(jobs.start, rec, action.kind, action.args, {fix = "replace_vehicle", label = item})
+    -- (The order's own job, not a step of the build order: it runs with keep-busy off, and autopilot's M.finished has its failure told
+    -- by the order. What was last told stays, so the same reason isn't said at every try.)
+    local whose = {replace = true, origin = "PLAYER", what = action.describe}
+    local ok, err = pcall(jobs.start, rec, action.kind, action.args, whose)
     if not ok then util.unexpected("job " .. action.kind, err) end
     if not ok then
       order.pending.retry = game.tick + 3600
