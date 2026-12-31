@@ -17,6 +17,7 @@ local link = require("scripts.net.bridge_app")
 local ai_turn = link.ai_turn
 local models = require("scripts.net.bridge_models")
 local stopped = require("scripts.crew.stopped")
+local words = require("scripts.words.init")
 local M = {}
 
 local MAX_MESSAGE = 2000
@@ -271,7 +272,12 @@ function M.tasks_view(id)
   local q = tasks.list(id)
   local gs = {}
   for _, goal in ipairs(goals.list(id)) do
-    if goal.status ~= "CANCELLED" then gs[#gs + 1] = goals.describe(goal, nil, rec) end
+    if goal.status ~= "CANCELLED" then
+      local d = goals.describe(goal, nil, rec)
+      -- (The Tasks tab is read by people: a stopped goal's reason as they are to read it.)
+      if goal.status == "BLOCKED" then d.reason = words.say({code = "goal_told", blockers = goal.blockers, said = goal.reason}, "player") end
+      gs[#gs + 1] = d
+    end
   end
   return {now = now and now.doing or (rec and rec.crafting and "crafting") or nil, paused = q.paused, tasks = q.tasks, goals = gs}
 end

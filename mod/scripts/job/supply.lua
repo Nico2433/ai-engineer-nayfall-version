@@ -725,26 +725,20 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   if left and left.kit then left = nil end
   local stands = left and not left.quality and not left.stays and left.all >= n
   if not stands and had + other < enough then return nil end
-  local text = "for " .. (what or "the order") .. " you lack " .. n .. " more " .. item .. " (you hold " .. rec.entity.get_item_count(item) .. "): "
-  local yes, at
-  local function place(p, more)
-    return "memory {\"action\":\"place\",\"name\":\"" .. item .. "\",\"x\":" .. p.x .. ",\"y\":" .. p.y .. more .. "}"
-  end
+  local ask = {code = "supply_ask", what = what, n = n, item = item, held = rec.entity.get_item_count(item)}
+  local at
   if stands then
     at = left
-    text = text .. left.n .. " " .. item .. " in " .. (left.who and (left.who .. "'s ") or "the ") .. left.name .. " at " .. geometry.short_text(left) ..
-      (left.more and (", " .. left.all .. " with the others") or "") .. ": " .. (left.why and (left.no.code == "requested" and left.why or "not yours to take from yet") or left.off and (left.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
-    yes = containers.is_chest(left.entity.type) and "call " .. place(left, "")
-      or "call take {\"x\":" .. left.x .. ",\"y\":" .. left.y .. ",\"item\":\"" .. item .. "\",\"count\":" .. n .. "}"
+    ask.there = {n = left.n, who = left.who, name = left.name, at = geometry.short_text(left), all = left.more and left.all or nil,
+      why = left.why and left.no.code == "requested" and left.why or nil, not_yours = left.why and left.no.code ~= "requested" or nil, off = left.off,
+      chest = containers.is_chest(left.entity.type) or nil, x = left.x, y = left.y}
   else
     at = near and near.position or rec.entity.position
-    text = text .. "the base makes about " .. math.floor((had + other) * 60) .. " a minute of it (" .. (near and (near.name .. " at " .. geometry.short_text(at)) or "round here") ..
-      "), but " .. (near and (base_supply.left_alone(rec, near) or util.distance(near.position, rec.entity.position) > jobs_supply.SUPPLY_RADIUS and
-        "that is farther than you go by yourself for this") or "it goes off on belts, and you take none from those")
-    yes = "a memory place call like the next one, without take, at a chest that gets it, or the map setting turned on"
+    ask.made = {rate = math.floor((had + other) * 60), name = near and near.name, at = near and geometry.short_text(at),
+      far = near and (base_supply.left_alone(rec, near) or util.distance(near.position, rec.entity.position) > jobs_supply.SUPPLY_RADIUS) or nil}
   end
-  return "ask", text .. ". No drills are built for it. If they already said to take it from the base, that is the yes; else ask them now. " ..
-    "Yes: " .. yes .. ", then the same order again. No: call " .. place(at, ",\"take\":false")
+  ask.x, ask.y = at.x, at.y
+  return "ask", words.say(ask)
 end
 
 local M = P -- (`check` follows a part installed on `M`)
