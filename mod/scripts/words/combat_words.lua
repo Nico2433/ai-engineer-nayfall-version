@@ -1,5 +1,82 @@
 -- The sentences of combat/'s and knowledge/threat's reasons (words/init.lua).
+local pos_text = require("scripts.words.pos_text")
+
 return {
+  -- What a vehicle holds (`held`: clear_vehicle.held_report's list, or nil where it has no gun) and why some of it can't go in.
+  veh_held = function(r, to, say)
+    if not r.held then return "nothing" end
+    local parts = {}
+    for _, h in ipairs(r.held) do parts[#parts + 1] = h.name .. " x" .. h.n .. (h.why and (" (not usable: " .. say(h.why, to) .. ")") or "") end
+    return #parts > 0 and table.concat(parts, ", ") or "no ammo for its guns"
+  end,
+  blast_on_yours = function(r) return "its blast (" .. r.blast .. " tiles) reaches your " .. r.name end,
+  blast_wider = function(r) return "its blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
+  ammo_blast_wider = function(r) return r.ammo .. "'s blast (" .. r.blast .. " tiles) is wider than the distance the " .. r.vehicle .. " fights from" end,
+  resisted_by = function(r) return r.by .. " resists it" end,
+  resists_ammo = function(r) return r.by .. " resists " .. r.ammo end,
+  veh_no_weapons = function(r) return "the " .. r.vehicle .. " has no weapons" end,
+  veh_would_die = function(r)
+    local worms = r.worm and (r.worm:gsub("%-turret$", "") .. "s") or "worms"
+    return string.format("%d units and %d %s would destroy the %s: about %d damage, it has %d. What works: artillery with turrets round it",
+      r.units, r.worms, worms, r.vehicle, r.loss, r.health)
+  end,
+  veh_few_rounds = function(r, to, say) return "not enough " .. r.ammo .. " for the " .. r.vehicle .. " (" .. say({code = "veh_held", held = r.held}, to) .. ")" end,
+  veh_no_ammo = function(r) return "the " .. r.vehicle .. " has no ammo" end,
+  veh_no_usable_ammo = function(r, to, say) return "the " .. r.vehicle .. " has no ammo it can use: " .. say({code = "veh_held", held = r.held}, to) end,
+  rockets_on_yours = function(r) return "its rockets would reach your " .. r.name end,
+  -- `dropped`: {vehicle, why} each.
+  fleet_none = function(r, to, say)
+    local why = {}
+    for _, d in ipairs(r.dropped) do why[#why + 1] = d.vehicle .. ": " .. say(d.why, to) end
+    return #why > 0 and table.concat(why, "; ") or "there is no spidertron of yours to send"
+  end,
+  fleet_uncovered = function(r) return string.format("the ammo in their slots covers about %d%% of what it takes", r.percent) end,
+  veh_no_fuel = function(r) return "the " .. r.vehicle .. " has no fuel" end,
+  veh_fuel_short = function(r)
+    return string.format("the %s has fuel for about %d s (burner, trunk and my pack), and getting there and fighting takes about %d s", r.vehicle, r.seconds, r.takes)
+  end,
+  -- `busy`, `items`: lines of combat/vehicle's and of the kit's.
+  veh_none_free = function(r) return #r.busy > 0 and table.concat(r.busy, "; ", 1, math.min(#r.busy, 3)) or "no car, tank or spidertron of yours is near" end,
+  veh_but_items = function(r, to, say) return (r.because and say(r.because, to) or "") .. "; but " .. table.concat(r.items, "; ") end,
+  veh_chosen = function(r)
+    local each = {}
+    for _, o in ipairs(r.others) do each[#each + 1] = o.vehicle .. " " .. string.format("%.1f s, %.1f%% of its health lost", o.seconds, o.loss * 100) end
+    return r.vehicle .. " chosen (" .. table.concat(each, "; ") .. ")"
+  end,
+  gather_unseen = function() return "I couldn't look through the base for what it takes" end,
+  -- `items`: {item, n} that nothing gives; `because`: what the plan of the gathering said of it.
+  gather_short = function(r, to, say)
+    local none = {}
+    for _, x in ipairs(r.items) do none[#none + 1] = x.n .. " " .. x.item end
+    none = table.concat(none, ", ")
+    return "I can't make it either: " .. (r.because and ("I'm short of " .. none .. ". " .. say(r.because, to)) or "no source I may use has " .. none)
+  end,
+  survivor_fled = function(r, to, say) return "a survivor ran to the nest at " .. serpent.line(r.at) .. " that I can't take on: " .. say(r.because, to) end,
+  artillery_left = function(r, to, say) return "the artillery left " .. r.n .. " standing: " .. say(r.because, to) end,
+  hurt_retreat = function(r)
+    local said = "I was getting badly hurt"
+    if r.at then said = said .. ": " .. r.nests .. " nests and " .. r.worms .. " worms left at " .. pos_text.short(r.at) end
+    if r.ammo then said = said .. "; I had " .. r.rounds .. " rounds of " .. r.ammo .. (r.shots and (" for about " .. r.shots .. " shots") or "") end
+    return said .. ". It takes better armor or shields, artillery or a tank"
+  end,
+  out_of_fuel = function() return "out of fuel" end,
+  stuck_on_way_back = function() return "stuck on the way back" end,
+  wrecked_left = function(r) return "wrecked (" .. r.health .. " health left)" end,
+  veh_ran_dry = function(r) return "the " .. r.vehicle .. " ran out of fuel and I got out" end,
+  clear_stalled = function(r)
+    return "nothing has fallen in " .. r.minutes .. " minutes (" .. r.left .. " of " .. r.all .. " nests and worms stand; I was at '" .. tostring(r.stage) .. "'): giving up here"
+  end,
+  same_gear = function(r, to, say) return say(r.because, to) .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end,
+  ran_out = function(r) return "I ran out of " .. r.ammo end,
+  siege_no_shot = function(r, to, say)
+    return "no shot from the siege's position: " .. r.gun .. " reaches " .. r.reach .. " tiles and I couldn't get that near what is left of the nest: " .. say(r.because, to)
+  end,
+  atomic_unfired = function(r)
+    return string.format("the atomic rocket wasn't fired: %.0f tiles from the impact (the launcher's reach %.0f), gun %s in hand (slot %s, wanted %s), %s in its slot, nearest hostile %s",
+      r.off, r.reach, r.gun or "none", tostring(r.selected), tostring(r.wanted), r.slot and (r.slot.name .. " x" .. r.slot.count) or "nothing",
+      r.nearest and string.format("%.0f tiles", r.nearest) or "none")
+  end,
+  atomic_chosen = function(r, to, say) return "no other way beat this group: " .. (r.because and say(r.because, to) or "") end,
   -- `name`: the thing inside the blast; `mine`, else `force`: whose it is.
   would_hit = function(r) return "it would reach " .. (r.mine and ("my " .. r.name) or (r.name .. (r.force and (" of force " .. r.force) or ""))) end,
   would_hit_me = function() return "it would reach me" end,

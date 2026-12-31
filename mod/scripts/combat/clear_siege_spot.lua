@@ -118,7 +118,8 @@ function M.support_spot(e, sup, group, first, stand, i)
       local want = {x = first.x - ux * d - uy * side, y = first.y - uy * d + ux * side}
       if good(want) then
         if not e.surface.is_chunk_generated({math.floor(want.x / 32), math.floor(want.y / 32)}) then return want end
-        local spot = turret_spot(e, sup.proto, want)
+        -- (Turned as fortify_siege turns it: along the way from the stand to the first.)
+        local spot = turret_spot(e, sup.proto, want, function() return util.facing(prototypes.entity[sup.proto], ux, uy) end)
         if spot and good(spot) then return spot end
       end
     end

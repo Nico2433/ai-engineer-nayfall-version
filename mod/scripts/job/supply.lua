@@ -164,16 +164,26 @@ local function given_after(rec, item, exclude, have, need)
   return decide.given(list, have, need, {here = rec.entity.position, stack = prototypes.item[item].stack_size, raw = working_stock.raw(item)})
 end
 
--- How many of `name` arming may take out of the gear chest `c`, by the gear's row: its own store (a kit chest) whole, another as
--- any place that row takes from, less what it keeps for what it feeds and nothing of what an order had put there.
-function P.gear_has(rec)
-  local row, spare = decide.row("gear"), chest_spare.counter(rec)
+-- How many of `name` the row `row_name` may take out of its own or given chest `c`, for who has its chests already: less what the chest
+-- keeps for what it feeds and nothing of what an order had put there, as the row has it. Never out of a kit chest.
+function P.chest_has(rec, row_name)
+  local row, spare = decide.row(row_name), chest_spare.counter(rec)
   return function(c, name)
     local n = c.get_item_count({name = name, quality = "normal"})
-    if n <= 0 then return n end
-    if base_supply.kit(rec, c) then return math.max(0, n - left_pack.others(rec, c, name)) end
+    if n <= 0 or base_supply.kit(rec, c) then return 0 end
     if row.put_away == "left" and put_away.holds(rec, c, name) then return 0 end
     return row.keeps == "left" and math.max(math.min(n, spare(c, name, true, true, "normal")), 0) or n
+  end
+end
+
+-- How many of `name` arming may take out of the gear chest `c`, by the gear's row: its own store (a kit chest) whole, another as
+-- any place that row takes from.
+function P.gear_has(rec)
+  local has = P.chest_has(rec, "gear")
+  return function(c, name)
+    local n = c.get_item_count({name = name, quality = "normal"})
+    if n > 0 and base_supply.kit(rec, c) then return math.max(0, n - left_pack.others(rec, c, name)) end
+    return has(c, name)
   end
 end
 

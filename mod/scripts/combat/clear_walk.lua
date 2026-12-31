@@ -350,29 +350,15 @@ local away = geometry.toward
 function flee_spot(rec)
   return ground(rec.entity, flight.back(rec.entity, nil, locate.home_or_spawn(rec)))
 end
--- A turret of even size asked for at a tile's middle `p` is put half a tile off it, where the search for `p` never looked: a body
--- there would be left inside it, unable to walk or to get a path. `p` where it covers none, else the first of the other places
--- half a tile round `p` that covers none and takes it. nil: none does.
-local function off_bodies(e, name, p)
-  local proto = prototypes.entity[name]
-  local w, h = proto.tile_width, proto.tile_height
-  local x, y = geometry.snap(p.x, w), geometry.snap(p.y, h)
-  for i, o in ipairs({{0, 0}, {-1, 0}, {0, -1}, {-1, -1}}) do
-    local at = {x = x + (w % 2 == 0 and o[1] or 0), y = y + (h % 2 == 0 and o[2] or 0)}
-    if e.surface.count_entities_filtered{area = geometry.footprint(proto, at, 0, 0), type = "character", limit = 1} == 0 then
-      if i == 1 then return p end
-      if util.can_build(e.surface, e.force, name, at, 0) and H.burning(H.hazards_at(e.surface, at, 6), at, 2) == 0 then return at end
-    end
-  end
-end
 -- Where a turret put down in a fight goes, near `ideal`: free, buildable (not a farm's ground, not frozen), not burning and on no
 -- body. Where the spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight),
--- the nearest ground outside it: a few tiles to each side. nil: none.
-local function turret_spot(e, name, ideal)
+-- the nearest ground outside it: a few tiles to each side. nil: none. `facing`: as util.off_bodies'.
+local function turret_spot(e, name, ideal, facing)
+  local function calm(p) return H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 end
   for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
     local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-    if p and util.can_build(e.surface, e.force, name, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then
-      local at = off_bodies(e, name, p)
+    if p and util.can_build(e.surface, e.force, name, p, 0) and calm(p) then
+      local at = util.off_bodies(e.surface, e.force, name, p, facing, calm)
       if at then return at end
     end
   end
@@ -393,12 +379,12 @@ local function place(rec, job, plan)
     local gap = plan.gap or 2.2
     local side, row = (i % per_row - (per_row - 1) / 2) * gap, math.floor(i / per_row) * -gap
     local ideal = {x = at.x - uy * side + ux * row, y = at.y + ux * side + uy * row}
-    local spot = turret_spot(e, plan.proto, ideal)
+    local function facing(p) return util.facing(prototypes.entity[plan.proto], toward.x - p.x, toward.y - p.y) end
+    local spot = turret_spot(e, plan.proto, ideal, facing)
     if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
-      local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force,
-        direction = util.facing(prototypes.entity[plan.proto], toward.x - spot.x, toward.y - spot.y)}, {item = plan.turret})
+      local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force, direction = facing(spot)}, {item = plan.turret})
       -- (The game had room for it and it isn't there: another mod took it. No other spot is tried for that.)
       if not t and util.can_build(e.surface, e.force, plan.proto, spot, 0) then job.taken = true break end
       if t then

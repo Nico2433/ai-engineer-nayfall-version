@@ -8,10 +8,6 @@
 1 said auto/autopilot_from_base: moved out of autopilot_acquire with its line: a code in words/ with obtain's sentences
 1 said auto/autopilot_core: stays: what a set-aside job says, only told
 34 said combat/clear_estimate: held by another lane
-5 said combat/clear_job: held by another lane
-4 said combat/clear_siege: held by another lane
-7 said combat/clear_stages: held by another lane
-18 said combat/clear_vehicle: held by another lane
 2 said combat/clear_walk: held by another lane
 1 said job/blueprint_place: stays: reply field (a short row of the answer), read by nobody
 1 said job/jobs_policy: stays: a label (who it is), beside the code

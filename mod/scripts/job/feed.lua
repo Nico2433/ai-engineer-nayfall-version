@@ -22,6 +22,7 @@ local M = {}
 M.OTHER_FILL = D.OTHER_FILL
 M.levels = D.levels
 M.amount = D.amount
+M.RESERVE = D.RESERVE
 
 -- The fuel `name` that `runs` of `recipe` take in a machine `proto` (feed_decide.batch).
 function M.batch(proto, recipe, runs, name)

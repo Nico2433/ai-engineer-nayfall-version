@@ -1,5 +1,6 @@
 -- Clear job stages of the siege (support turrets, target filters) and the atomic plan.
 -- (A part of scripts.combat.clear: same module table, see clear.lua.)
+local words = require("scripts.words.init")
 local util = require("scripts.core.util")
 local arms_line = require("scripts.knowledge.arms_line")
 local enemies = require("scripts.core.enemies")
@@ -137,7 +138,7 @@ local function fortify_siege(rec, job)
       if util.held(e, "stone-wall") == 0 then break end
       local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
       if not claimed(prototypes.entity["stone-wall"], p) and util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
-        if build_site.place(rec, {name = "stone-wall", position = p, force = e.force}) then walls = walls + 1 end
+        if util.off_bodies(e.surface, e.force, "stone-wall", p) and build_site.place(rec, {name = "stone-wall", position = p, force = e.force}) then walls = walls + 1 end
       end
     end
   end
@@ -239,9 +240,9 @@ function stages.siege_fire(rec, job)
   if not defense.kit.hold(rec, job, plan.gun, plan.ammo) then
     siege_end(rec, job)
     job.siege.short = e.get_item_count(plan.ammo) == 0 and clear_estimate.siege_short(e, plan, left) or nil
-    if not job.siege.short then return finish(rec, job, "I ran out of " .. plan.ammo) end
+    if not job.siege.short then return finish(rec, job, words.say({code = "ran_out", ammo = plan.ammo})) end
     -- (Its turrets are taken back first; what it says is put together as it ends.)
-    job.siege.why = "I ran out of " .. plan.ammo
+    job.siege.why = {code = "ran_out", ammo = plan.ammo}
     next_stage(job, "recover")
     job.after_recover = "siege_over"
     return
@@ -302,8 +303,7 @@ function stages.siege_fire(rec, job)
     -- A position taken on the same nest or worm as one before is the same position: never set up twice.
     if (job.siege.anchors or {})[pos.first.unit_number] then -- (none yet: a siege saved by a version before)
       siege_end(rec, job)
-      job.siege.why = "no shot from the siege's position: " .. plan.gun_name .. " reaches " .. math.floor(plan.range) ..
-        " tiles and I couldn't get that near what is left of the nest: " .. clear_estimate.siege_left(left)
+      job.siege.why = {code = "siege_no_shot", gun = plan.gun_name, reach = math.floor(plan.range), because = clear_estimate.siege_left(left)}
       next_stage(job, "recover")
       job.after_recover = "siege_over"
       return
@@ -327,7 +327,7 @@ function stages.siege_fire(rec, job)
   engineer.aim(rec, {slot = plan.gun, at = target.position, may_cut = job.cut or ON_IT})
 end
 
-function stages.siege_over(rec, job) return finish(rec, job, job.siege.why) end
+function stages.siege_over(rec, job) return finish(rec, job, job.siege.why and words.say(job.siege.why)) end
 
 ---------------------------------------------------------------------------
 -- The rocket put in the plan's gun slot, whatever else was there back in the pack; the slot.
@@ -385,11 +385,11 @@ function stages.atomic_fire(rec, job)
     -- (Said as it stood, not "wasn't fired": where, how far from the impact, the gun in hand and what is nearest.)
     local gun = e.get_inventory(defines.inventory.character_guns)[plan.gun]
     local _, nearest = geometry.nearest(defense.hostile_near(e, plan.range + 5), e.position)
-    local why = string.format("the atomic rocket wasn't fired: %.0f tiles from the impact (the launcher's reach %.0f), gun %s in hand (slot %s, wanted %s), %s in its slot, nearest hostile %s",
-      util.distance(e.position, plan.impact), plan.range, gun.valid_for_read and gun.name or "none", tostring(e.selected_gun_index), tostring(plan.gun),
-      slot.valid_for_read and (slot.name .. " x" .. slot.count) or "nothing", nearest and string.format("%.0f tiles", nearest) or "none")
+    local why = {code = "atomic_unfired", off = util.distance(e.position, plan.impact), reach = plan.range,
+      gun = gun.valid_for_read and gun.name or nil, selected = e.selected_gun_index, wanted = plan.gun,
+      slot = slot.valid_for_read and {name = slot.name, count = slot.count} or nil, nearest = nearest}
     job.no_atomic = why
-    return finish(rec, job, why)
+    return finish(rec, job, words.say(why))
   end
   -- (Counted over all it holds: the slot alone also empties when something else moves the rocket. `atomic_count`: a job saved before.)
   local held = e.get_item_count({name = plan.ammo, quality = plan.quality})
@@ -401,7 +401,7 @@ function stages.atomic_fire(rec, job)
     job.fired_tick = game.tick
     job.atomic = {used = true, impact = util.pos(plan.impact), blast_radius = plan.radius, fired_from_tiles = math.floor(util.distance(e.position, plan.impact)),
       flight_seconds = plan.flight_ticks / 60, run_speed = (run_speed(e)) * 60, spawners_in_blast = plan.spawners, worms_in_blast = plan.worms,
-      why = "no other way beat this group: " .. (plan.others or ""),
+      why = words.say({code = "atomic_chosen", because = plan.others}),
       health_before = e.health, fetched = job.atomic_fetched}
     engineer.aim(rec, {hold = true})
     motion.step(rec, H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y))
