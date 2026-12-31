@@ -1,7 +1,8 @@
 //! Cases from the outside audit of knowledge/, core/, tool/ and events/.
-use super::case;
+use super::{case, wanted};
 use crate::R;
 use crate::server::Server;
+use crate::suites::util::wait_ticks;
 
 /// Flat ground of its own far east-west of everything, `y` 1000: a lit small pole at x 0.5 wired by big poles to x 606.
 const LINE: &str = r#"for x = 0, 608, 32 do s.request_to_generate_chunks({x, 1000}, 1) end s.force_generate_chunk_requests()
@@ -72,6 +73,38 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         clear() s.peaceful_mode = true
         assert(table.concat(out, ', ') == 'laser-turret not does not, flamethrower-turret not does not, gun-turret not does not, '
           .. 'laser-turret ready holds, flamethrower-turret ready holds, gun-turret ready holds', table.concat(out, ', '))"#,
+    )
+    .await?;
+    // A science pack that machines standing here make is automated, goal or none: nobody is told to automate it.
+    case(
+        server,
+        "red_made",
+        r#"local A, red = mod('tools_advice'), 'automation-science-pack'
+        storage.goals = {}
+        for _, m in pairs(s.find_entities_filtered{type = {'assembling-machine', 'furnace'}, force = f}) do m.destroy() end
+        for _, x in pairs(s.find_entities_filtered{area = {{-50, -50}, {-30, -30}}}) do if x ~= e then x.destroy() end end
+        storage.find_index = nil
+        local first, note = A.first_pack(rec), A.pack_goal_note(rec, red) or ''
+        assert(first == red and note:find('To automate ' .. red, 1, true), 'nothing makes it: ' .. tostring(first) .. ' / ' .. note)
+        put('electric-energy-interface', -44, -40) put('small-electric-pole', -42.5, -39.5)
+        local m = put('assembling-machine-1', -40, -40)
+        m.set_recipe(red)
+        m.get_output_inventory().insert{name = red, count = 200}"#,
+    )
+    .await?;
+    if wanted("red_made") {
+        wait_ticks(server, 30).await?;
+    }
+    case(
+        server,
+        "red_made",
+        r#"local A, red = mod('tools_advice'), 'automation-science-pack'
+        local m = s.find_entities_filtered{type = 'assembling-machine', force = f}[1]
+        storage.find_index = nil
+        local first, note = A.first_pack(rec), A.pack_goal_note(rec, red)
+        local status = m.status
+        m.destroy()
+        assert(first == 'logistic-science-pack' and not note, 'made here (status ' .. status .. '): ' .. tostring(first) .. ' / ' .. tostring(note))"#,
     )
     .await?;
     Ok(())
