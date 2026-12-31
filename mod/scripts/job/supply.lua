@@ -721,7 +721,7 @@ function base_supply.before_drills(rec, item, n, steps, exclude, what)
   if stands then
     at = left
     ask.there = {n = left.n, who = left.who, name = left.name, at = geometry.short_text(left), all = left.more and left.all or nil,
-      why = left.why and (left.no.code == "requested" and left.why or "not yours to take from yet") or nil, off = left.off,
+      why = left.why and left.no.code == "requested" and left.why or nil, not_yours = left.why and left.no.code ~= "requested" or nil, off = left.off,
       chest = containers.is_chest(left.entity.type) or nil, x = left.x, y = left.y}
   else
     at = near and near.position or rec.entity.position

@@ -21,7 +21,7 @@ return {
     if t then
       text = text .. t.n .. " " .. r.item .. " in " .. (t.who and (t.who .. "'s ") or "the ") .. t.name .. " at " .. t.at ..
         (t.all and (", " .. t.all .. " with the others") or "") .. ": " ..
-        (t.why or t.off and (t.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
+        (t.why or t.not_yours and "not yours to take from yet" or t.off and (t.off .. " tiles off, farther than you go by yourself for this") or "take it from there first")
       yes = t.chest and "call " .. placing(r, t, "")
         or "call take {\"x\":" .. t.x .. ",\"y\":" .. t.y .. ",\"item\":\"" .. r.item .. "\",\"count\":" .. r.n .. "}"
     else
