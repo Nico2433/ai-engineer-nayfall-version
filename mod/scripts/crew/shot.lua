@@ -296,7 +296,7 @@ end
 local function nearest(rec, row, ask)
   local e, c = rec.entity, ask.held
   if not c or game.tick - c.tick >= 5 then
-    c = {tick = game.tick, unit = geometry.nearest(row.who(rec, e.position, ask.range), e.position)}
+    c = {tick = game.tick, unit = geometry.nearest(row.who(rec, e.position, ask.range, ask), e.position)}
   end
   return c.unit and c.unit.valid and c.unit or nil, c
 end
@@ -412,6 +412,7 @@ local ROWS = {
   siege = {who = group, order = line_worm_nearest, gun = given}, -- a siege's nest
   -- (Who is on it is a fact of the siege, kept by it for its steps and counts too: which of them is shot, and with what, is said here.)
   siege_off = {who = about, order = first, gun = given}, -- a siege with nothing of the nest in reach
+  siege_early = {who = about, order = nearest, gun = given}, -- turrets up short of the stand, nothing of the nest in reach
   stand_by = {gun = spare}, -- the atomic rocket waiting to leave
   clear = {who = scanned, order = priority_or_nearest, gun = given}, -- a clear, on foot or from a vehicle
   too_close = {who = walking, gun = alternate}, -- a clear on foot with an area gun

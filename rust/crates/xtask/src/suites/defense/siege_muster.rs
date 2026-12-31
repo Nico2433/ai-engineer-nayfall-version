@@ -1,0 +1,172 @@
+//! On the way to a siege's stand: what has it in sight and can't be met on foot has the turrets go up where it stands, and
+//! its own gun is silent while nothing has. `CASE=siegemet,siegequiet`.
+
+use super::*;
+
+pub(super) async fn cases(session: &Session) -> R<()> {
+    let options = || {
+        let mut o = StartOptions::port(ports::DEFENSE_LOADOUT);
+        o.space_age = true;
+        o
+    };
+    if wanted("siegemet") {
+        // Near the nest (they count as the nest's), far from it (they don't), and with no turret left to put up.
+        session
+            .server(options(), async |s| met(s, "near", 165, true).await)
+            .await?;
+        session
+            .server(options(), async |s| met(s, "far", 60, true).await)
+            .await?;
+        session
+            .server(options(), async |s| met(s, "bare", 60, false).await)
+            .await?;
+        // A worm beside the way: no turret goes up within its reach.
+        session
+            .server(options(), async |s| met(s, "worm", 60, true).await)
+            .await?;
+    }
+    if wanted("siegequiet") {
+        session.server(options(), quiet).await?;
+    }
+    Ok(())
+}
+
+/// A rocket launcher alone, turrets in the pack, a nest 250 tiles east; the clear ordered and walked until `muster` past `x`.
+async fn set_off(server: &Server, x: i32) -> R<(Feed, usize, usize)> {
+    let mut feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 200, 0).await?;
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface \
+        s.request_to_generate_chunks({140,0},8) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{area={{-20,-90},{300,90}}}) do if v~=e then v.destroy() end end \
+        local tiles={} for x=-20,300 do for y=-90,90 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        e.get_inventory(defines.inventory.character_guns)[1].clear() \
+        e.insert{name='gun-turret',count=10} e.insert{name='piercing-rounds-magazine',count=400} \
+        for _,n in ipairs({{'small-worm-turret',250,0},{'biter-spawner',254,6},{'biter-spawner',254,-6}}) do s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end rcon.print(1)").await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    tool(&feed, "clear", json!({"x": 250, "y": 0})).await?;
+    server.lua("game.speed=2 rcon.print(1)").await?;
+    server
+        .until("it musters", 120.0, async || {
+            let at = modl(server, &format!("local e={E} local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.stage=='siege_muster' and e.position.x>{x}))")).await?;
+            Ok((at.trim() == "true").then_some(()))
+        })
+        .await?;
+    Ok((feed, done, failed))
+}
+
+const LOADED: &str = "local n=0 for _,t in ipairs(e.surface.find_entities_filtered{type='ammo-turret',force='player'}) do \
+    if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then n=n+1 end end ";
+
+/// Twenty-five medium biters 40 tiles off, sent at it.
+async fn met(server: &Server, name: &str, x: i32, turrets: bool) -> R<()> {
+    let case = "defense/siegemet";
+    let (mut feed, done, failed) = set_off(server, x).await?;
+    modl(server, "storage.worm=nil rcon.print(1)").await?;
+    let bare = if turrets {
+        ""
+    } else {
+        "e.remove_item{name='gun-turret',count=1000}"
+    };
+    if name == "worm" {
+        modl(server, &format!("local e={E} storage.worm=e.surface.create_entity{{name='medium-worm-turret',position={{e.position.x+10,e.position.y+20}},force='enemy'}} rcon.print(1)")).await?;
+    }
+    let refused = modl(server, &format!("local e={E} local s=e.surface {bare} storage.met={{}} local all={{}} \
+        local function add(i) local u=s.create_entity{{name='medium-biter',position={{e.position.x+40+(i%5),e.position.y-4+2*math.floor(i/5)}},force='enemy'}} \
+          u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} all[#all+1]=u end \
+        for i=0,24 do add(i) end \
+        while mod('match').meets(storage.engineers[0],all,'together') and #all<60 do add(#all) end \
+        rcon.print(tostring(not mod('match').meets(storage.engineers[0],all,'together')))")).await?;
+    check!(
+        case,
+        refused.trim() == "true",
+        "{name}: a group it can't meet on foot: {refused}"
+    );
+    let look = format!(
+        "local e={E} if not e then rcon.print('{{\"dead\":true}}') return end local o=storage.met {LOADED} \
+        if e and e.valid then o.low=math.min(o.low or 1e9,e.health) if e.health<e.max_health and not o.bitten then o.bitten=n end end \
+        o.most=math.max(o.most or 0,n) local w=storage.worm \
+        if w and w.valid then for _,t in ipairs(w.surface.find_entities_filtered{{type='ammo-turret',force='player',position=w.position,radius=w.prototype.attack_parameters.range}}) do o.reached=true end end \
+        rcon.print(helpers.table_to_json{{bitten=o.bitten,most=o.most,low=o.low,reached=o.reached,dead=not (e and e.valid)}})"
+    );
+    let begin = std::time::Instant::now();
+    let mut got = json!(null);
+    while begin.elapsed().as_secs() < 200 {
+        feed.poll().await?;
+        got = serde_json::from_str(modl(server, &look).await?.trim()).map_err(|e| e.to_string())?;
+        if got["dead"] == true || feed.count("job_done") > done || feed.count("job_failed") > failed
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+    let end = feed.of("job_done")[done..]
+        .last()
+        .map_or(json!(null), |e| e["data"]["result"].clone());
+    let notes: Vec<_> = feed
+        .of("goal_note")
+        .iter()
+        .map(|e| e["data"]["result"].clone())
+        .collect();
+    println!(
+        "{case} {name}: {got} {end} {notes:?} {:?}",
+        &feed.of("job_failed")[failed..]
+    );
+    check!(case, got["dead"] == false, "{name}: alive: {got}");
+    if name == "worm" {
+        check!(
+            case,
+            got["reached"] != true,
+            "{name}: no turret stands within the worm's reach: {got}"
+        );
+    } else if turrets {
+        check!(
+            case,
+            got["most"].as_u64() > Some(0) && got["bitten"].as_u64() != Some(0),
+            "{name}: turrets up and loaded before the first bite: {got}"
+        );
+        check!(
+            case,
+            end["nests_left"] == 0 && end["worms_left"] == 0,
+            "{name}: and the siege goes on to the end: {end}"
+        );
+    } else {
+        check!(
+            case,
+            notes.iter().any(|n| n.to_string().contains("falling back")),
+            "{name}: with no turret to put up it gets away: {notes:?}"
+        );
+    }
+    Ok(())
+}
+
+/// One big biter beside the way, within the rocket's reach and past its own notice: it isn't shot at.
+async fn quiet(server: &Server) -> R<()> {
+    let case = "defense/siegequiet";
+    let (mut feed, _, failed) = set_off(server, 60).await?;
+    modl(server, &format!("local e={E} local u=e.surface.create_entity{{name='big-biter',position={{e.position.x+24,e.position.y+34}},force='enemy'}} \
+        u.commandable.set_command{{type=defines.command.stop,distraction=defines.distraction.none}} \
+        storage.lone=u storage.had=e.get_item_count('rocket') rcon.print(1)")).await?;
+    let look = format!(
+        "local e={E} local u=storage.lone {LOADED} \
+        if n==0 then storage.early=storage.had-e.get_item_count('rocket') storage.whole=u.valid and u.health==u.max_health end \
+        rcon.print(helpers.table_to_json{{up=n,fired=storage.early or 0,whole=storage.whole,past=e.position.x}})"
+    );
+    let begin = std::time::Instant::now();
+    let mut got = json!(null);
+    while begin.elapsed().as_secs() < 120 {
+        feed.poll().await?;
+        got = serde_json::from_str(modl(server, &look).await?.trim()).map_err(|e| e.to_string())?;
+        if got["up"].as_u64() > Some(0) || feed.count("job_failed") > failed {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+    println!("{case}: {got} {:?}", &feed.of("job_failed")[failed..]);
+    check!(
+        case,
+        got["up"].as_u64() > Some(0) && got["fired"] == 0 && got["whole"] == true,
+        "no shot before the first turret stands: {got}"
+    );
+    Ok(())
+}

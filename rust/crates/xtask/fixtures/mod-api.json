@@ -1370,6 +1370,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1412,6 +1413,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1460,6 +1462,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1470,6 +1473,7 @@
     "gap_for": "function",
     "keeps": "function",
     "path_threat": "function",
+    "siege_answers": "function",
     "sizer": "function",
     "summary": "function",
     "tool": "function"
@@ -1639,6 +1643,7 @@
     "settled_again": "function",
     "settled_left": "function",
     "siege_cant_hurt": "function",
+    "siege_early": "function",
     "siege_left": "function",
     "siege_no_ground": "function",
     "siege_no_gun": "function",
