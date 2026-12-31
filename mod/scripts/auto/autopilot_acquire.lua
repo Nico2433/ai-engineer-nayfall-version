@@ -471,21 +471,44 @@ end
 -- asked for the rest alone, as the take will be once it has what is near.
 -- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
-  local look, apart = {}, P.apart(rec, by)
+  -- (Kept while the asker holds it, one call: the same question isn't asked twice. A bill asks of each item on every pass.)
+  local look, apart, kept = {}, P.apart(rec, by), {}
+  -- What lies near: the sum with the force's far chests (true) and without (false), the chests counted by their line, and
+  -- the far answers asked past it, by amount.
+  local function near_of(item, material, need)
+    local key = item .. "/" .. tostring(material) .. "/" .. tostring(need)
+    if kept[key] then return kept[key] end
+    local sum, mine, taken = {[false] = 0, [true] = 0}, {}, {} -- (`taken`: the force's chests counted by their line, so the near sum leaves them out)
+    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, ours = not need, look = look, made_of = material}).lines) do
+      if line.whose ~= "force" then
+        sum[false], sum[true], mine[line.unit] = sum[false] + line.avail, sum[true] + line.avail, true
+      elseif line.far then sum[true], taken[line.unit] = sum[true] + line.avail, true end
+    end
+    local function rest(out)
+      out = setmetatable(out, {__index = apart(item)})
+      return M.base.available(rec, item, "normal", out) + supply.by_index(rec, item, "normal", out)
+    end
+    local without = rest({})
+    local with = next(taken) and rest(taken) or without
+    kept[key] = {[false] = sum[false] + without, [true] = sum[true] + with, mine = mine, far = {}}
+    return kept[key]
+  end
   return function(item, material, need, whole)
     whole = type(whole) == "number" and whole or nil -- (`free`'s second argument is no amount)
-    local n, mine, taken = 0, {}, {} -- (`taken`: the force's chests counted by their line, so the near sum leaves them out)
-    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, ours = not need, look = look, made_of = material}).lines) do
-      if line.whose ~= "force" then n, mine[line.unit] = n + line.avail, true
-      elseif line.far and not whole then n, taken[line.unit] = n + line.avail, true end
-    end
-    local out = setmetatable(taken, {__index = apart(item)})
-    n = n + M.base.available(rec, item, "normal", out) + supply.by_index(rec, item, "normal", out)
+    local near = near_of(item, material, need)
+    local n = near[not whole]
     if whole and n < whole then
-      local rest = supply.where(rec, {item = item, need = whole - n, row = "build", by = by, exclude = mine, ours = true, look = look, made_of = material})
-      for _, line in ipairs(rest.state == "done" and rest.lines or {}) do
-        if line.whose == "force" then n = n + line.avail end
+      local amount = whole - n
+      local far = near.far[amount]
+      if not far then
+        far = 0
+        local rest = supply.where(rec, {item = item, need = amount, row = "build", by = by, exclude = near.mine, ours = true, look = look, made_of = material})
+        for _, line in ipairs(rest.state == "done" and rest.lines or {}) do
+          if line.whose == "force" then far = far + line.avail end
+        end
+        near.far[amount] = far
       end
+      n = n + far
     end
     return n
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
@@ -618,10 +641,25 @@ local function get_items(rec, w, list, label, opts)
     local function may(line, name) return not (parts[name] and line.whose == "own") end
     -- (Counted and taken by the same ask: what the whole list takes of the item, past what was to be fetched before the count.)
     local before = {}
+    -- (The counting passes ask the same again, and nothing is moved between them: each ask's lines are kept, as they were.)
+    local kept = {}
+    local function lines_of(name, need)
+      local key = name .. "/" .. need
+      if not kept[key] then
+        local out = {}
+        for i, line in ipairs(places(name, need, parts[name])) do
+          local copy = {}
+          for k, v in pairs(line) do copy[k] = v end
+          out[i] = copy
+        end
+        kept[key] = out
+      end
+      return kept[key]
+    end
     local function stock(name, n, whole)
       if not n then before[name] = taking[name] or 0 end
       local sum = 0
-      for _, line in ipairs(places(name, whole + before[name], parts[name])) do
+      for _, line in ipairs(lines_of(name, whole + before[name])) do
         local k = may(line, name) and free(line, name) or 0
         if n then
           k = math.min(k, n - sum)
