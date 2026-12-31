@@ -228,4 +228,4 @@ local function estimate(e, to, back, list, path, had, stay, after)
   return out
 end
 
-return {estimate = estimate, carries = carries, reached = reached}
+return {estimate = estimate, carries = carries, reached = reached, MARGIN = MARGIN}

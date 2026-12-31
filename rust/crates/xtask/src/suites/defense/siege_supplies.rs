@@ -42,6 +42,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("gunagain") {
         session.server(options(), siege_again).await?;
     }
+    if wanted("gunmany") {
+        session.server(options(), siege_many).await?;
+    }
     if wanted("gunfollow") {
         let mut o = options();
         o.fixture_mods = vec![creep_fixture()];
@@ -177,7 +180,7 @@ async fn siege_supplies(server: &Server) -> R<()> {
         e.clear_items_inside() e.get_inventory(defines.inventory.character_guns)[1].set_stack{name='rocket-launcher'} e.insert{name='firearm-magazine',count=100} \
         local c=s.create_entity{name='steel-chest',position={-10.5,0.5},force=e.force,raise_built=true} c.insert{name='rocket',count=100} mod('memory').designate(r,c,'kit') \
         for _,w in pairs(s.find_entities_filtered{force='enemy',type='turret'}) do w.destroy() end local nests=s.find_entities_filtered{force='enemy',type='unit-spawner'} \
-        local function why(job) local _,w=mod('combat.clear_estimate').choose(r,job,nests) return (tostring(w):match('siege[^;]*') or tostring(w)) end local function n(by) return (mod('supply').have(r,'gear',{by=by})('rocket',10)) end rcon.print(why({})..' | '..why({sally=true})..' | have '..n(r.owner)..' '..n(nil)..' owner '..tostring(r.owner)..' recipe '..tostring(e.force.recipes['rocket'].enabled)..' kit '..tostring(mod('base_supply').kit(r,c)))").await?;
+        local function why(job) local _,w=mod('combat.clear_estimate').choose(r,job,nests) local said=w and mod('util').words(w) or 'taken' return (said:match('siege[^;]*') or said) end local function n(by) return (mod('supply').have(r,'gear',{by=by})('rocket',10)) end rcon.print(why({})..' | '..why({sally=true})..' | have '..n(r.owner)..' '..n(nil)..' owner '..tostring(r.owner)..' recipe '..tostring(e.force.recipes['rocket'].enabled)..' kit '..tostring(mod('base_supply').kit(r,c)))").await?;
     println!(
         "gunsupplies, rockets in the kit chest alone: {}",
         got.trim()
@@ -663,6 +666,76 @@ async fn laid_siege(server: &Server, case: &str, again: bool) -> R<()> {
             && got["back"].as_u64() == got["had"].as_u64().map(|n| n - u64::from(again))
             && end["turrets_lost"] == json!(u64::from(again)),
         "and it is counted and taken back: {got} {end}"
+    );
+    Ok(())
+}
+
+/// Waves that call for more than twelve turrets, half of them in a kit chest: all are fetched and laid, no row wider than
+/// six, and none is seen empty while the siege fires.
+async fn siege_many(server: &Server) -> R<()> {
+    let case = "defense/gunmany";
+    let mut feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 200, 200).await?;
+    modl(server, &format!(
+        "local r=storage.engineers[0] local e={E} local s=e.surface game.forces.enemy.set_evolution_factor(0.9,s) \
+         e.insert{{name='gun-turret',count=10}} e.insert{{name='piercing-rounds-magazine',count=200}} e.insert{{name='rocket',count=200}} \
+         local c=s.create_entity{{name='steel-chest',position={{-6.5,0.5}},force=e.force,raise_built=true}} c.insert{{name='gun-turret',count=30}} c.insert{{name='piercing-rounds-magazine',count=1000}} mod('memory').designate(r,c,'kit') \
+         storage.nest={{s.create_entity{{name='small-worm-turret',position={{80,0}},force='enemy'}}}} \
+         for i=0,8 do storage.nest[#storage.nest+1]=s.create_entity{{name='biter-spawner',position={{86+6*(i%4),-18+7*math.floor(i/4)}},force='enemy'}} end \
+         storage.many={{n=0,dry={{}},wide=0,far=0,why=''}} rcon.print(1)"
+    ))
+    .await?;
+    feed.poll().await?;
+    let plan = modl(server, "local p,why=mod('clear_estimate').choose(storage.engineers[0],{},storage.nest) rcon.print(p and (p.method..' '..tostring(p.n)) or mod('util').words(why))").await?;
+    println!("{case}: asked first: {plan}");
+    let done = feed.count("job_done");
+    let failed = feed.count("job_failed");
+    let started = tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    println!("{case}: {started}");
+    server.lua("game.speed=2 rcon.print(1)").await?;
+    let look = format!(
+        "local r=storage.engineers[0] local e={E} local o=storage.many local j=r.job \
+         if j and j.stage=='siege_fire' and j.first and j.stand then \
+           local dx,dy=j.first.x-j.stand.x,j.first.y-j.stand.y local d=math.sqrt(dx*dx+dy*dy) local n,far=0,0 \
+           for _,t in ipairs(j.turrets) do if t.valid then n=n+1 \
+             o.wide=math.max(o.wide,math.abs((t.position.x-j.stand.x)*dy-(t.position.y-j.stand.y)*dx)/d) \
+             if mod('util').distance(t.position,j.stand)>e.reach_distance then far=far+1 end \
+             if t.get_inventory(defines.inventory.turret_ammo).get_item_count()==0 then o.dry[tostring(t.unit_number)]=true end end end \
+           if n>o.n then o.n,o.far=n,far end end \
+         local dry=0 for _ in pairs(o.dry) do dry=dry+1 end \
+         rcon.print(helpers.table_to_json{{n=o.n,dry=dry,wide=o.wide,far=o.far,stage=j and j.stage or 'none'}})"
+    );
+    let begin = std::time::Instant::now();
+    let mut got = json!(null);
+    while begin.elapsed().as_secs() < 240 {
+        feed.poll().await?;
+        got = serde_json::from_str(modl(server, &look).await?.trim()).map_err(|e| e.to_string())?;
+        if feed.count("job_done") > done || feed.count("job_failed") > failed {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    let end = feed.of("job_done")[done..]
+        .last()
+        .map_or(json!(null), |e| e["data"]["result"].clone());
+    let why = feed.of("job_failed")[failed..]
+        .last()
+        .map_or(json!(null), |e| e["data"]["reason"].clone());
+    println!("{case}: {got} {end} {why}");
+    check!(
+        case,
+        got["n"].as_u64().is_some_and(|n| n > 12),
+        "more than twelve go up when the waves call for them: {got} {why}"
+    );
+    check!(
+        case,
+        got["wide"].as_f64().is_some_and(|w| w < 7.0),
+        "the front is no wider than with twelve: {got}"
+    );
+    check!(
+        case,
+        got["dry"] == json!(0) && end["turrets_recovered"] == end["turrets_placed"],
+        "none runs dry, and all come back: {got} {end}"
     );
     Ok(())
 }

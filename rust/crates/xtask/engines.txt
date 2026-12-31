@@ -77,9 +77,8 @@
 1 powered core/smelter: by id on purpose: a network with nothing producing still counts
 1 powered knowledge/power: the power engine's own side
 3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
-2 put-down combat/clear_siege: walls and turrets put up in a fight, at once and within reach: no walk, no clearing
-1 put-down combat/clear_walk: a turret put up in a fight, at once and within reach
-1 put-down combat/defense_reaction: a turret put up in a fight, at once and within reach
+1 put-down combat/clear_siege: walls put up in a fight, at once and within reach: no walk, no clearing
+1 put-down combat/fight_turret: a turret put up in a fight, at once and within reach
 1 put-down combat/storm: a rod put up in a storm, at once and within reach
 3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all
 1 research production/cells_feed: reads the queue to stock packs
@@ -102,7 +101,7 @@
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
 1 where-from auto/autopilot: stays, because it asks supply's own before_drills and does what that says
-11 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
+5 where-from auto/autopilot_acquire: its own works' trips and what planning counts: go in steps 6, 7 and 9
 1 where-from auto/autopilot_from_base: the getting's turn at the base, moved out of autopilot_acquire: goes with its lines
 2 where-from auto/autopilot_actions: stays, because it asks supply, row far, before it digs: digging or walking for it is another question
 1 where-from auto/autopilot_hand: stays, because a recipe's hand machine and its first fuel may lie only in the map's own chests, which are nobody's and no source of supply's

@@ -72,7 +72,7 @@ Date: 26. 12. 2026
     - With that setting on, it takes from the base's chests, farm harvests and belts before chopping or digging by hand.
     - With that setting on, it also uses chests your belts or machines draw from, without asking, and leaves them half.
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
-    - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
+    - It leaves what you asked it to store in a chest alone, one item or everything, unless a drill, inserter or loader fills that chest. What it puts away by itself stays its to use.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
     - Before building drills for an order it uses what the base has or makes. If that isn't its to take, it asks you.
     - Tell it "no drills, take it from the base" and it keeps to that for the order, saying what is missing and where.
@@ -122,6 +122,8 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A car it put up no longer passes for the new tank you ordered (or the other way about), and nor does one built on another planet than the lost one's.
+    - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.
     - A turret of a fight that is put up again where it fell (by robots, or by you) is loaded again and taken back with the others.
@@ -324,7 +326,7 @@ Date: 26. 12. 2026
     - Riding beside a driver (only another mod can seat it so) and told to go on foot, it gets out itself instead of throwing the driver out.
     - Running to its turrets, a worm on the way no longer turns it back and forth: it goes round it.
     - What it puts down at once (turrets, siege walls, lightning rods, a removed engineer's chest) no longer lands on top of someone, who then couldn't move: a siege could end with "No path to".
-    - Left in a dead worm's acid or in flames with no enemy near, it no longer stands there until it dies: it steps out and goes on with what it was doing.
+    - Left in a dead worm's acid or in flames with no enemy near, it no longer stands there until it dies: it steps out and goes on with what it was doing. In a clear too: in a siege it steps off by its turrets and goes on firing.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

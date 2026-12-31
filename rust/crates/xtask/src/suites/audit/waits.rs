@@ -23,7 +23,7 @@ const DRY: &str = r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -4
 /// What the next call asks with, the furnaces at work by now.
 const ASK: &str = r#"local was, built = storage.t_was, storage.t_built
     local AP = mod('autopilot')
-    local function ask() return AP.get_items(rec, AP.survey(rec), {{"copper-plate", 74}}, "x") end
+    local function ask() local a, why = AP.get_items(rec, AP.survey(rec), {{"copper-plate", 74}}, "x") return a, why and mod('words.init').say(why) end
     local dry = s.find_entities_filtered{name = "stone-furnace", position = {-2, 0}, radius = 0.5}[1]
     "#;
 
@@ -96,7 +96,7 @@ pub(super) async fn other_fuel(server: &Server) -> R<()> {
           local out = {}
           for _, st in ipairs(a and a.args and a.args.steps or {}) do out[#out + 1] = st.action .. " " .. tostring(st.item) end
           local said = table.concat(out, ", ")
-          if said ~= want then bad[#bad + 1] = what .. ": '" .. said .. "' (" .. serpent.line(why) .. "), not '" .. want .. "'" end
+          if said ~= want then bad[#bad + 1] = what .. ": '" .. said .. "' (" .. tostring(why and mod('words.init').say(why)) .. "), not '" .. want .. "'" end
         end
         -- (One wood is 2 MJ: six plates. Twenty take 5.76 MJ; fifty 14.4, which four wood (8 MJ) don't cover.)
         local function pair(n, want) order("a pair's batch of " .. n, want, AP.get_items(rec, AP.survey(rec), {{"iron-plate", n}}, "x")) end
