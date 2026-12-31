@@ -2,6 +2,7 @@
 -- (threat.capsule): what it does where it lands, to whom (each area's `force` and `entity_flags` say whether it can reach buildings
 -- or the engineer: a poison cloud hits what breathes, a slowdown sticker only enemies, a grenade everything), how long it lasts.
 -- A character without a player has no cursor to throw from: the game's own throw is called on the held stack (M.throw).
+local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local faster = require("scripts.knowledge.faster")
@@ -80,7 +81,7 @@ local function carrying(e)
   local out = {}
   local ctx = threat.robot_context(e)
   for _, s in ipairs(e.get_main_inventory().get_contents()) do
-    local cap = threat.capsule(s.name)
+    local cap = not barred.has(s.name) and threat.capsule(s.name)
     if cap then out[#out + 1] = cap end
   end
   -- (The best robots first: among capsules that put robots out, the one whose robots do the most in all is thrown.)

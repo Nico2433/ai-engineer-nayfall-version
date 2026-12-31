@@ -1,6 +1,7 @@
 -- GEAR: which guns the engineer carries, in which role, with which rounds and how many.
 -- This file reads the game and hands the facts to combat/gear_decide.lua, which works them out. Whoever wants the roles, or what
 -- a gun or a turret is fed with, asks here.
+local barred = require("scripts.core.barred")
 local handcraft = require("scripts.core.handcraft")
 local enemies = require("scripts.core.enemies")
 local gunproto = require("scripts.core.gun_proto")
@@ -40,7 +41,7 @@ local function facts_of(e, has, count, foes)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local worn = {}
   for i = 1, #guns do
-    if guns[i].valid_for_read then
+    if guns[i].valid_for_read and not barred.has(guns[i].name) then
       worn[i] = {gun = guns[i].name, hidden = guns[i].prototype.hidden, ammo = ammo[i].valid_for_read and ammo[i].name or nil}
     end
   end
@@ -104,7 +105,7 @@ end
 -- the area ammo kept off for its blast. `ctx.plan`: gives the plan the caller goes by (one for one arming, made before a gun is
 -- moved). (The plan is only worked out when two answers differ: it costs about a millisecond.)
 function M.load(e, gun, ctx)
-  local loaded = ctx.loaded
+  local loaded = not barred.has(ctx.loaded) and ctx.loaded or nil
   local function rounds(name, n)
     if name == loaded then n = n + (ctx.slot_count or 0) end
     return n * (prototypes.item[name].magazine_size or 1)
