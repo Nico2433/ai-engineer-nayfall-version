@@ -16,6 +16,7 @@ local lines = require("scripts.production.lines")
 local ledger = require("scripts.knowledge.goals_ledger")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
 local machine_off = require("scripts.production.machine_off")
+local mined_out = require("scripts.production.mined_out")
 local words = require("scripts.words.init")
 
 local P = {}
@@ -134,12 +135,14 @@ function P.init(M, shared)
   end
 
   -- What a built line gives a minute: as measured, or as planned while unmeasured and while a minute's worth waits in its
-  -- chests (it stands still because nothing takes it, which is no shortage).
+  -- chests (it stands still because nothing takes it, which is no shortage). With drills mined out, no more than the others give.
   local function line_rate(rec, g)
     local last, waiting = g.tasks[#g.tasks], 0
     for _, chest in ipairs(M.output_chests(rec.entity, g)) do waiting = waiting + chest.get_item_count(g.item) end
     local measured = waiting < g.rate and last.kind == "VERIFY" and last.measured
-    return measured or g.rate
+    local left = mined_out.line_left(rec.entity.surface, g)
+    local gives = measured or g.rate
+    return left and math.min(gives, left) or gives
   end
 
   -- How much of each item is made a minute without the engineer's hands: what its machines give (by capacity), and its own
