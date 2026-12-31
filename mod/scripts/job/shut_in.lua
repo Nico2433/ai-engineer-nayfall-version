@@ -5,6 +5,7 @@
 local util = require("scripts.core.util")
 local containers = require("scripts.core.containers")
 local built = require("scripts.core.built")
+local put_away = require("scripts.core.put_away")
 local inventory = require("scripts.core.inventory")
 local geometry = require("scripts.core.geometry")
 local walkable = require("scripts.core.walkable")
@@ -389,6 +390,7 @@ local function put_back(rec, s)
       built.remove(other, s.unit)
       built.add(other, c)
     end
+    put_away.moved(other, s.unit, c) -- (each into their own: the order is no decision)
   end
   return true
 end

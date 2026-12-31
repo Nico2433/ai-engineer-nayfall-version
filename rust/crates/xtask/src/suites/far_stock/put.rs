@@ -72,6 +72,22 @@ const SCENES: &[Scene] = &[
             "s.count_entities_filtered{name='transport-belt'}==0",
         ],
     },
+    // (Ringed by another force's walls and one chest of its own: it takes that one down, gets out and puts it back, a new chest.)
+    Scene {
+        name: "the chest it takes down to get out keeps what an order put there",
+        on: false,
+        setup: concat!(
+            "local o=game.forces.other or game.create_force('other') f.set_friend(o,true) o.set_friend(f,true) e.teleport({0.5,0.5}) ",
+            "for x=-1,1 do for y=-1,1 do if (x~=0 or y~=0) and not (x==1 and y==0) then s.create_entity{name='stone-wall',position={x+0.5,y+0.5},force=o} end end end ",
+            "local c=own(rec,chest(1.5,0.5,'transport-belt',40)) rec.put_away={[c.unit_number]={chest=c,items={['transport-belt']=true}}} T.unit=c.unit_number"
+        ),
+        act: "tool('walk_to',{x=20,y=0})",
+        meanwhile: "",
+        want: &[
+            "said:find('shut in',1,true)~=nil",
+            "(function() local c=thing(1.5,0.5) return c~=nil and c.unit_number~=T.unit and mod('put_away').holds(rec,c,'transport-belt') end)()",
+        ],
+    },
 ];
 
 pub(super) async fn cases(server: &Server) -> R<()> {
