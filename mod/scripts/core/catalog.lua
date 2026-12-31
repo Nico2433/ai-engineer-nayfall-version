@@ -148,7 +148,7 @@ M.list = {
   },
   job {
     name = "mine",
-    description = "Gather a named item by hand, or target an entity by name. Count is items gained. Mines the closest sources first, staying near where it started. At most 10 of a patch resource by hand; for more, call give or insert with the count. For a delivery or machine input use give or insert directly.",
+    description = "Gather a named item by hand, or target an entity by name. Count is items gained. Mines the closest sources first, staying near where it started. At most 10 of a patch resource by hand; for more, call give or insert with the count. Nest remnants (by what they give, e.g. biomass): all there are, wherever they lie, unless count is given. For a delivery or machine input use give or insert directly.",
     input_schema = object({name = item_name(), count = int(1, 1000, "Default 10")}, {"name"}),
   },
   job {

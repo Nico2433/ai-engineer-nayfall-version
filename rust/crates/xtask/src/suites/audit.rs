@@ -23,6 +23,7 @@ mod owners;
 mod parts;
 mod place;
 mod poles;
+mod remnants;
 mod robot_rebuild;
 mod second;
 mod smelting;
@@ -69,6 +70,7 @@ pub async fn run() -> R<()> {
         })
         .await?;
     }
+    remnants::own_world(space_age).await?;
     // (Every one asked, so that each counts as run.)
     if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
         return Ok(());
