@@ -506,7 +506,7 @@ pub(super) async fn better(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         n=n+1 local plate=w[1]=='steel-plate' local m=assert(s.create_entity{name=plate and 'steel-chest' or 'assembling-machine-3',position={-14.5+4*n,8.5},force='player'}) r.built[m.unit_number]=m \
         if not plate then e.force.recipes[w[1]].enabled=true m.set_recipe(w[1]) end \
         assert((plate and m.get_inventory(defines.inventory.chest) or m.get_output_inventory()).insert{name=w[1],count=w[2]}==w[2],w[1]) end e.character_crafting_speed_modifier=100 \
-        local q=assert(s.create_entity{name='requester-chest',position={-14.5,11.5},force='player'}) r.built[q.unit_number]=q q.insert{name='power-armor-mk2'} rcon.print(1)").await?;
+        local q=assert(s.create_entity{name='requester-chest',position={-14.5,11.5},force='player'}) q.insert{name='power-armor-mk2'} rcon.print(1)").await?;
     let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
     idle(server, feed, "armbetter").await?;
     let text = format!("{}{}", answer, ends(feed));
