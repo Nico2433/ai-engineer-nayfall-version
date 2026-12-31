@@ -200,6 +200,17 @@ local function blocked(rec, job, ammo, at)
   job.blocked_since = nil
   return "your " .. hit.name .. " at " .. serpent.line(util.pos(hit.position)) .. " is within " .. ammo .. "'s blast: not fired"
 end
+-- Swaps the vehicle's guns between area and direct ammo for the situation; the plan follows the ammo of the gun it fires, and what was done is kept for the result.
+local function tune_ammo(rec, job, v, plan, center)
+  local r = defense.tune_vehicle_ammo(rec, v, center)
+  if not (r and r.swapped > 0) then return end
+  job.ammo_swaps = (job.ammo_swaps or 0) + r.swapped
+  job.ammo_notes = job.ammo_notes or {}
+  for _, n in ipairs(r.notes) do if #job.ammo_notes < 6 then job.ammo_notes[#job.ammo_notes + 1] = n end end
+  local inv = containers.ammo_of(v)
+  local slot = plan.gun and inv and inv[plan.gun]
+  if slot and slot.valid_for_read then plan.ammo, plan.blast = slot.name, (threat.blast(slot.name)) end
+end
 -- Loads the vehicle of `job.plan` once, as the engineer boards it, against what stands at the group; the plan follows what the gun
 -- it fires ended with.
 local function board_load(rec, job)
@@ -251,4 +262,4 @@ local function vehicle_plan(rec, group, only)
   return best, why
 end
 
-return {blocked = blocked, FUEL_RESERVE = FUEL_RESERVE, tune = TUNE, held_report = held_report, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, fleet_guns = fleet_guns, wreck_limit = TUNE, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}
+return {blocked = blocked, tune_ammo = tune_ammo, FUEL_RESERVE = FUEL_RESERVE, tune = TUNE, held_report = held_report, usable_rounds = usable_rounds, vehicle_gun = vehicle_gun, fleet_guns = fleet_guns, wreck_limit = TUNE, board_load = board_load, retarget = retarget, vehicle_plan = vehicle_plan}
