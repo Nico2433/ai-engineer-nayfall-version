@@ -23,15 +23,19 @@ for _, t in ipairs(geometry.PASSABLE) do IGNORED[#IGNORED + 1] = t end
 
 -- What a blueprint costs against what the engineer holds and what a take for a build would bring (supply, row `build`): `short` = [{item, quality, short}] (still to
 -- get: crafted, mined, taken from chests or the base by the job), `cannot` = those among them nothing here can make (with why: no
--- recipe researched, an import, a quality not held). Both nil when nothing is missing.
+-- recipe researched, an import, a quality not held). Both nil when nothing is missing. Third, with a short: true while the base isn't all read,
+-- so that more of it may yet turn up.
 function M.bill(rec, cost)
   local e = rec.entity
-  local short, cannot = {}, {}
+  local short, cannot, looking = {}, {}, nil
   local of = jobs.have(rec, "build", {by = not by_build_order(rec) and rec.owner or nil})
   for _, c in ipairs(cost or {}) do
     local quality = c.quality or "normal"
     local have = e.get_item_count{name = c.name, quality = quality}
-    if have < c.count then have = have + of(c.name, c.count - have, quality) end
+    if have < c.count then
+      local n, unread = of(c.name, c.count - have, quality)
+      have, looking = have + n, looking or unread
+    end
     if have < c.count then
       local row = {item = c.name, quality = quality ~= "normal" and quality or nil, short = c.count - have}
       short[#short + 1] = row
@@ -46,7 +50,7 @@ function M.bill(rec, cost)
   end
   table.sort(short, function(a, b) return a.item < b.item end)
   table.sort(cannot, function(a, b) return a.item < b.item end)
-  return #short > 0 and short or nil, #cannot > 0 and cannot or nil
+  return #short > 0 and short or nil, #cannot > 0 and cannot or nil, #short > 0 and looking or nil
 end
 
 -- A turn of `k` quarter turns clockwise (y grows southward) of an offset.
@@ -357,7 +361,7 @@ M.robots_cover = function(rec, ghosts) return jobs.robots_cover(rec, ghosts) end
 -- they cover every ghost and have robots free.
 function M.build(rec, entry, at, direction, used, ghosts_mode)
   local info = source.info(entry)
-  local short, cannot = M.bill(rec, info.cost)
+  local short, cannot, looking = M.bill(rec, info.cost)
   local ghosts, why = M.place(rec, entry, info, at, direction)
   if not ghosts then
     util.fail("The blueprint '" .. entry.name .. "' " .. why .. ". Nothing was placed: choose another place or direction, or ask your owner to clear what is in the way")
@@ -378,7 +382,7 @@ function M.build(rec, entry, at, direction, used, ghosts_mode)
     util.fail(started.message .. " (The blueprint's " .. #ghosts .. " ghosts are placed at " .. geometry.short_text(at) .. ".)")
   end
   return {started = started.started, replaced = started.replaced, blueprint = shown,
-    missing_materials = short, cannot_be_had = cannot,
+    missing_materials = short, cannot_be_had = cannot, still_looking = looking,
     note = (cannot and "Parts that can't be had here will be skipped and reported. " or "") .. NOT_COVERED}
 end
 
