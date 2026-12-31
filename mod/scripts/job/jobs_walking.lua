@@ -396,7 +396,7 @@ local function approach(rec, job, position, radius, strict)
       local stands = how_near.stays(how_near.may(rec.entity, position, "work").v)
       how_near.rest(rec, position, stands)
       motion.step(rec, nil)
-      refuse(no("danger", "Left for now: I was driven off on the way there " .. DRIVEN .. " times", position, stands and stands[1]))
+      refuse(no("danger", words.say({code = "driven_off", n = DRIVEN}), position, stands and stands[1]))
     end
     local spot, why, gun = how_near.turns(rec.entity, position, who, trip, trip and job.quiet, function(from)
       local points = walked(rec.entity.position, on, from)
@@ -457,7 +457,7 @@ local function check_spot(rec, position, stay, back)
   local may = how_near.may(rec.entity, position, "work", {stay = stay, back = back})
   if not may.go then
     local stands = how_near.stays(may.v)
-    local said = no("danger", serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. how_near.seen(may.v) .. ")", position,
+    local said = no("danger", words.say({code = "too_dangerous", spot = serpent.line(util.pos(position)), because = how_near.sight(may.v)}), position,
       stands and stands[1])
     said.foe = may.v.nearest and may.v.nearest.name
     refuse(said)
@@ -481,7 +481,7 @@ local function check_safe(rec, position, short, stay, back)
     local bare = how_near.outrun(rec.entity, position)
     return spot, bare and (line and (line .. ". " .. bare) or bare) or line
   end
-  local said = no("danger", line .. (near and ". That's where your corpse is: recover_corpse goes in and out for it" or ""), position)
+  local said = no("danger", near and words.say({code = "at_own_corpse", because = line}) or line, position)
   said.foe = may.v and may.v.nearest and may.v.nearest.name
   refuse(said)
 end
@@ -516,8 +516,8 @@ P.turn_back = turn_back
 function P.nest_on(e, position)
   local base = enemies.base_near(enemies.enemy_bases(e.surface, position, 64, e.force), position)
   if base and danger.assess(e.surface, position, e.force).base then
-    return no("danger", "an enemy " .. base.name .. " at " .. math.floor(base.position.x) .. "," .. math.floor(base.position.y) ..
-      " is too close to build at " .. serpent.line(util.pos(position)) .. ": destroy it (the clear tool there, or turrets)", position, {x = base.position.x, y = base.position.y, name = base.name})
+    local by = {x = base.position.x, y = base.position.y, name = base.name}
+    return no("danger", words.say({code = "nest_too_close", name = by.name, x = math.floor(by.x), y = math.floor(by.y), spot = serpent.line(util.pos(position))}), position, by)
   end
 end
 P.wait_for_robots = wait_for_robots

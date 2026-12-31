@@ -25,4 +25,3 @@
 1 range-margin combat/clear_siege: a spot a worm reaches is no stand (way 5)
 1 range-margin combat/clear_siege_spot: a siege's support turret is taken by its own reach (way 5)
 1 range-margin combat/clear_stages: the ground it stands on while a clear waits (way 5)
-3 range-margin combat/clear_walk: the circles a clear walks round (way 5)

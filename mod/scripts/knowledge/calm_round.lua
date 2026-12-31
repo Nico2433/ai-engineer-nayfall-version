@@ -120,4 +120,40 @@ function M.way_round(surface, force, path, from, to, about)
   if (closest.x - c.x) * ux + (closest.y - c.y) * uy < 0 then ux, uy = -ux, -uy end
   return {x = c.x + ux * r, y = c.y + uy * r}, first
 end
+
+-- A clear's way round (knowledge/calm.round): the nearest of the points abreast of a blocking one of `circles` ({x, y, r}), on either
+-- side, whose two legs (`from` to it, it to `to`) keep clear of every circle `from` isn't already inside; nil when no such point exists.
+-- (Its own search beside way_round: a clear has been told to get there and tries every side; a walk may give up and say so.)
+-- (How far out, in reaches: abreast of the nest at once is no way round - the legs cut the circle - so farther out until both legs clear.)
+local DETOUR_MARGINS = {1.0, 1.3, 1.7, 2.2, 3.0}
+local DETOUR_PAD = 6
+function M.abreast(circles_all, from, to)
+  local circles = {}
+  for _, c in ipairs(circles_all) do if util.distance(from, c) > c.r then circles[#circles + 1] = c end end
+  local function clear_of(a, b)
+    for _, c in ipairs(circles) do if geometry.to_segment(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
+    return true
+  end
+  local dx, dy = to.x - from.x, to.y - from.y
+  local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+  local px, py = -dy / len, dx / len
+  local best, best_len
+  for _, margin in ipairs(DETOUR_MARGINS) do
+    for _, c in ipairs(circles) do
+      if geometry.to_segment(c, from, to) < c.r then
+        for _, side in ipairs({1, -1}) do
+          local off = c.r * margin + DETOUR_PAD
+          local v = {x = c.x + px * side * off, y = c.y + py * side * off}
+          local inside = false
+          for _, o in ipairs(circles) do if util.distance(v, o) < o.r then inside = true end end
+          if not inside and clear_of(from, v) and clear_of(v, to) then
+            local total = util.distance(from, v) + util.distance(v, to)
+            if not best_len or total < best_len then best, best_len = v, total end
+          end
+        end
+      end
+    end
+    if best then return best end
+  end
+end
 return M
