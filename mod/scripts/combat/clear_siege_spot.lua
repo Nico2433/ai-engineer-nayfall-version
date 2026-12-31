@@ -69,20 +69,28 @@ end
 
 local M = {}
 M.OFF_FIRE = OFF_FIRE
--- The nearest ground off the fire under a body in a siege, by the stand's rule: outside every reach of `group` and of any worm
--- about (where it already stands deeper than that: no deeper), by one of `turrets`, on a straight walk. One from which a target
--- is in `range` goes first: it fires on. `burns(p)`: whether `p` is on burning ground. Nil: there is none.
+-- The nearest ground off the fire under a body in a siege, by the stand's rule (`depth_along`, seen from the nearest of `group`) and
+-- out of any other worm's reach (where it already stands deeper than that: no deeper), by one of `turrets`, on a straight walk.
+-- One from which a target is in `range` goes first: it fires on. `burns(p)`: whether `p` is on burning ground. Nil: there is none.
 function M.off_fire(e, group, turrets, range, burns)
-  local from, threats = e.position, {}
-  for _, t in ipairs(group) do if t.valid then threats[#threats + 1] = t end end
-  for _, w in ipairs(enemies.near(e.surface, e.force, from, 60)) do if w.type == "turret" then threats[#threats + 1] = w end end
+  local from, first = e.position, nil
+  for _, t in ipairs(group) do
+    if t.valid and (not first or util.distance(from, t.position) < util.distance(from, first.position)) then first = t end
+  end
+  if not first then return nil end
+  local f = first.position
+  local keep, types = compat.keep_out()
+  local worms = {}
+  for _, w in ipairs(enemies.near(e.surface, e.force, from, 60)) do if w.type == "turret" then worms[#worms + 1] = w end end
   local cover = math.huge
   for _, t in ipairs(turrets) do cover = math.min(cover, util.distance(from, t.position)) end
   cover = math.max(cover, COVER)
   local function good(p, firing)
     if burns(p) then return false end
-    for _, t in ipairs(threats) do
-      if util.distance(p, t.position) < math.min(reach_of(t) + SIEGE_MARGIN, util.distance(from, t.position)) then return false end
+    local out = util.distance(f, p)
+    if out < math.min(depth_along(group, f, (p.x - f.x) / out, (p.y - f.y) / out, keep, types), util.distance(f, from)) then return false end
+    for _, w in ipairs(worms) do
+      if util.distance(w.position, p) < math.min(reach_of(w), util.distance(w.position, from)) then return false end
     end
     local covered, aimed = false, false
     for _, t in ipairs(turrets) do covered = covered or util.distance(p, t.position) <= cover end
