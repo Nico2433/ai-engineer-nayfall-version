@@ -41,20 +41,29 @@ function P.init(M, shared)
     return ok and id or nil
   end
 
+  -- The pipe connections of `ent`'s fluid boxes, box by box (the game's own), those of box `skip` left out.
+  local function live_connections(ent, skip)
+    local out = {}
+    for i = 1, 16 do
+      local ok, conns = pcall(ent.get_fluid_box_pipe_connections, i)
+      if not ok then break end
+      if i ~= skip then
+        for _, c in ipairs(conns or {}) do out[#out + 1] = c end
+      end
+    end
+    return out
+  end
+
   -- Whether `from` and `to` (a pump and a machine, say) are fed from one fluid network: the pipes each one's connections
   -- touch (get_fluid_box_pipe_connections) are in a common fluid segment. Machines and pumps have no segment of their own,
   -- so their pipes' are compared; nothing is walked by hand.
   function M.reaches(from, to)
     local function segments(ent)
       local out = {}
-      for i = 1, 16 do
-        local ok, conns = pcall(ent.get_fluid_box_pipe_connections, i)
-        if not ok then break end
-        for _, c in ipairs(conns or {}) do
-          if c.target and c.target.valid then
-            local id = seg_of(c.target, c.target_fluidbox_index)
-            if id then out[id] = true end
-          end
+      for _, c in ipairs(live_connections(ent)) do
+        if c.target and c.target.valid then
+          local id = seg_of(c.target, c.target_fluidbox_index)
+          if id then out[id] = true end
         end
       end
       return out
@@ -94,39 +103,18 @@ function P.init(M, shared)
       local a, b = seg_of(c.target, c.target_fluidbox_index), seg_of(feed.target, feed.target_fluidbox_index)
       return a ~= nil and a == b
     end
-    if pbox then
-      -- (A link: no other port of the machine this feeds is on the same pipes either.)
-      for i = 1, 16 do
-        local okd, mine = pcall(m.get_fluid_box_pipe_connections, i)
-        if not okd then break end
-        if i ~= live then
-          for _, c in ipairs(mine or {}) do
-            if fed(c) then return "shared" end
-          end
-        end
+    local function any_fed(ent, skip)
+      for _, c in ipairs(live_connections(ent, skip)) do
+        if fed(c) then return true end
       end
-      -- (And the upstream machine's other boxes must not be on the same pipes: the net is alone between the two ports.)
-      for i = 1, 16 do
-        local okc, others = pcall(pump.get_fluid_box_pipe_connections, i)
-        if not okc then break end
-        if i ~= pbox then
-          for _, c in ipairs(others or {}) do
-            if fed(c) then return "shared" end
-          end
-        end
-      end
+      return false
     end
+    -- (A link: no other port of the machine this feeds is on the same pipes either, nor another box of the upstream machine:
+    -- the net is alone between the two ports.)
+    if pbox and (any_fed(m, live) or any_fed(pump, pbox)) then return "shared" end
     if fed(here) then return "ok" end
     -- (Another box of the machine fed from the pump: the pipe went to the wrong port.)
-    for i = 1, 16 do
-      local okc, others = pcall(m.get_fluid_box_pipe_connections, i)
-      if not okc then break end
-      if i ~= live then
-        for _, c in ipairs(others or {}) do
-          if fed(c) then return "wrong" end
-        end
-      end
-    end
+    if any_fed(m, live) then return "wrong" end
     if not (here.target and here.target.valid) then return "open" end
     return "split"
   end
@@ -310,15 +298,11 @@ function P.init(M, shared)
 
   -- A fluid entity that isn't the line's own and that `entity` is connected to (the game's own pipe connections, every box), or nil.
   function M.foreign_connection(b, entity)
-    for i = 1, 16 do
-      local ok, conns = pcall(entity.get_fluid_box_pipe_connections, i)
-      if not ok then break end
-      for _, c in ipairs(conns or {}) do
-        if c.target and c.target.valid then
-          local mine = false
-          for _, sb in ipairs(M.slot_blocks(b)) do if is_ours(sb.fluid, kits.of(sb), c.target) then mine = true end end
-          if not mine then return c.target end
-        end
+    for _, c in ipairs(live_connections(entity)) do
+      if c.target and c.target.valid then
+        local mine = false
+        for _, sb in ipairs(M.slot_blocks(b)) do if is_ours(sb.fluid, kits.of(sb), c.target) then mine = true end end
+        if not mine then return c.target end
       end
     end
     return nil

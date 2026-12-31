@@ -1,7 +1,8 @@
 # What moves items, mines things whole or reads "Take from the force's production" outside the one hand and the supply engine
 # (hands.rs): <times> <what> <file under mod/scripts>. It may only shrink. What leaves a building goes through base_supply.take_out.
 
-# Inside the engineer's own pack, guns, armor and grid, or its pack into a building or a player.
+# These stay, because they move things inside the engineer's own pack, guns, armor and grid, or out of its pack into a
+# building or a player: nothing is taken out of a building.
 1 move_stack knowledge/arms # area ammo out of its own gun, or of the vehicle it is loading
 5 move_stack crew/worn # its own gun and ammo slots: the one hand on them
 3 swap_stack crew/worn
@@ -23,19 +24,19 @@
 1 move_items job/kind_travel
 1 move_items combat/vehicle
 
-# The slots of a vehicle it was told to use, and the ammo of its own turrets (another kind has to come out first).
+# These stay, because they are the slots of a vehicle it was told to use, and the ammo of its own turrets (another kind has to come out first).
 1 move_items combat/defense_vehicle
 4 move_stack combat/defense_vehicle
 1 transfer_stack combat/defense_vehicle
 2 move_stack combat/defense_upkeep
 1 move_stack job/kind_insert
 
-# Its own furnaces, emptied of what would never clear by itself.
+# These stay, because they are its own furnaces, emptied of what would never clear by itself.
 1 move_items job/feed
 1 set_recipe job/feed # what the old recipe held comes to the pack; only its own, or one with no recipe (may_set)
 2 clear knowledge/parts # a stuck arm's hand, into the pack in reach, else onto the ground for the robots
 
-# Off the ground, and what is mined whole: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts
+# These stay, because they pick up off the ground or mine whole, which is no take out of a building: nature, its corpse, its own turrets, what it was told to pick up or is marked for it, what shuts
 # it in (put back as it was), and the belts of a bus it taps.
 1 mine_entity crew/engineer_care
 1 mining_state crew/engineer_body # the one hand on it: engineer.mine
@@ -54,11 +55,11 @@
 1 remove_item job/shut_in
 2 mine_entity production/block_taps
 
-# Lignumis's own ship.
+# These stay, because they are Lignumis's own ship.
 1 swap_stack compat/lignumis
 1 clear compat/lignumis # of its hold, what was just spilled
 
-# The setting, for what is no take: words, and whether a goal may stand on the base (a bus, its labs, what lands on its pads).
+# These stay, because they read the setting for what is no take: words, and whether a goal may stand on the base (a bus, its labs, what lands on its pads).
 1 setting job/kind_fetch_craft
 1 setting net/bridge_chat
 1 setting production/block_goal

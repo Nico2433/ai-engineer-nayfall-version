@@ -96,6 +96,16 @@ end
 
 -- The search's grid, `S` (in storage) holding its bounds, what blocks it, the plant's room and fuel lane and the lane's straight run:
 -- its tile numbers, what is inside, open to a belt and in the room.
+-- Marks in `blocked` (by `idx`) the tiles `box` covers that are in the grid (`inside`).
+function P.block(box, idx, inside, blocked)
+  local l, t, r, b = geometry.tiles(box)
+  for x = l, r do
+    for y = t, b do
+      if inside(x, y) then blocked[idx(x, y)] = true end
+    end
+  end
+end
+
 local function grid_of(S)
   local x0, y0, x1, y1, room, lane, blocked = S.x0, S.y0, S.x1, S.y1, S.room, S.lane, S.blocked
   local H = y1 - y0 + 1
@@ -141,14 +151,7 @@ local function coal_grid(e, w, S, room, lane, avoid)
   S.x0, S.y0, S.x1, S.y1, S.room, S.lane, S.blocked, S.straight = x0, y0, x1, y1, room, lane, {}, {}
   local idx, inside, open, in_room = grid_of(S)
   local blocked = S.blocked
-  local function block(box)
-    local l, t, r, b = geometry.tiles(box)
-    for x = l, r do
-      for y = t, b do
-        if inside(x, y) then blocked[idx(x, y)] = true end
-      end
-    end
-  end
+  local function block(box) P.block(box, idx, inside, blocked) end
   local area = {{x0, y0}, {x1 + 1, y1 + 1}}
   for _, t in ipairs(surface.find_tiles_filtered{area = area, collision_mask = "water_tile"}) do
     blocked[idx(t.position.x, t.position.y)] = true
