@@ -15,7 +15,7 @@ local kind_craft = {
     crafts.unslot(e, args.recipe, args.count)
     local count = handcraft.count(e, args.recipe)
     -- (What it wears counts when it may come off for this: crew/gear_swap.lua.)
-    local worn = count < args.count and gear.ask(rec, args.recipe, args.count, args.worn)
+    local worn = gear.ask(rec, args.recipe, args.count, args.worn)
     if worn then count = math.max(count, worn.n) end
     count = math.min(args.count, count)
     if count == 0 then
@@ -29,6 +29,9 @@ local kind_craft = {
         if i.type == "item" and e.get_item_count(i.name) < i.amount * args.count then out[#out + 1] = i.name end
       end
       note = "only had ingredients for " .. count .. " of " .. args.count .. (#out > 0 and (": short of " .. table.concat(out, ", ")) or "")
+    end
+    if args.worn == true and worn and worn.why then
+      note = (note and (note .. "; ") or "") .. "not from what it wears: " .. gear.said(worn)
     end
     local order = crafts.order(rec, {recipe = args.recipe, count = count, by = "request", quiet = true, worn = args.worn})
     if not order then util.fail("Couldn't start crafting " .. count .. " " .. args.recipe) end

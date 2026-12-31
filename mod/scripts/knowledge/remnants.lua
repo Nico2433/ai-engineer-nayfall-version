@@ -98,9 +98,10 @@ local function left_by_and_minutes(names)
 end
 
 -- The reasons: there are none of `names`; that was all of them.
+-- (Nothing taken: what leaves them isn't named. With many mods the first of `names` are things the player has never seen.)
 function M.none(names)
-  local left_by, minutes = left_by_and_minutes(names)
-  return {code = "remnants_none", left_by = left_by, minutes = minutes}
+  local _, minutes = left_by_and_minutes(names)
+  return {code = "remnants_none", minutes = minutes}
 end
 
 function M.over(names)

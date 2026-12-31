@@ -288,8 +288,10 @@ local function craft(rec, args)
   end
   local can = craftable()
   -- What it wears counts when it may come off for this (crew/gear_swap.lua); when it may not and that is all there is, said.
-  local worn = can < wanted and gear.ask(rec, args.recipe, wanted, args.worn) or nil
-  if worn and worn.why and can == 0 then util.fail("Can't craft " .. args.recipe .. ": " .. gear.said(worn) .. ".") end
+  local worn = gear.ask(rec, args.recipe, wanted, args.worn)
+  -- (Asked to use it and it may not: one is made from plates, fetched if need be, and the answer says why.)
+  if worn and worn.why and can == 0 and args.worn ~= true then util.fail("Can't craft " .. args.recipe .. ": " .. gear.said(worn) .. ".") end
+  local kept = args.worn == true and worn and worn.why and gear.said(worn) or nil
   local of_worn = worn and worn.n or 0
   can = math.max(can, of_worn)
   -- Short of materials: fetch them first (own, given, then the force's production), as one job that then crafts.
@@ -299,8 +301,11 @@ local function craft(rec, args)
     -- (Only for what was asked is there a job_done to wait for: keep-busy's job, a block's, the kit's give way, as to any job asked for.)
     local busy = jobs.asked(rec)
     local steps
-    local coming = gather.coming(rec, recipe, wanted)
-    if not coming then steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered, nil, true) end
+    local coming = gear.lending(rec, args.recipe, wanted, args.worn, function()
+      local first = gather.coming(rec, recipe, wanted)
+      if not first then steps, short, scanning, told = gather.plan(rec, recipe, wanted, busy, ordered, nil, true) end
+      return first
+    end)
     for _, step in ipairs(steps or {}) do
       if step.action == "craft" and step.recipe == recipe.name then step.worn = args.worn end
     end
@@ -315,7 +320,7 @@ local function craft(rec, args)
       started.craft_time = seconds > 60 and handcraft.about(seconds) or nil
       started.note = "It lacked materials: " .. (coming and ("waiting for the " .. coming .. " being crafted, fetching the rest") or "fetching them") ..
         ", then crafting, as one job. Wait for its job_done; start nothing else." ..
-        (steps and told and (" " .. told) or "")
+        (steps and told and (" " .. told) or "") .. (kept and (" Not from what you wear: " .. kept .. ".") or "")
       return started
     end
   end
@@ -345,12 +350,13 @@ local function craft(rec, args)
       end
     end
     util.fail("Can't craft " .. args.recipe .. ": missing " .. (#missing > 0 and table.concat(missing, ", ") or "intermediate items") ..
-      (told and (". " .. told) or ""))
+      (told and (". " .. told) or "") .. (kept and (". Not from what you wear: " .. kept) or ""))
   end
   -- (Not quiet: the AI's crafting always reports back.)
   local seconds = handcraft.seconds(e, recipe, math.min(wanted, can)) -- (before the order takes the ingredients)
   local _, started = crafts.order(rec, {recipe = args.recipe, count = math.min(wanted, can), by = "request", worn = args.worn})
   local note = started < wanted and "Only had ingredients for " .. started .. (told and (". " .. told) or "") or nil
+  if kept then note = (note and (note .. ". ") or "") .. "Not from what you wear: " .. kept .. "." end
   if of_worn > 0 and not worn.why then
     note = (note and (note .. ". ") or "") .. "It takes what you wear: that comes off for it and goes back, or the new one goes on, when it ends."
   end

@@ -424,6 +424,13 @@ local function take_back(rec, job)
   job.put = nil
   return left
 end
+-- It breaks off for danger, over whatever it is at, which goes on after: `job`, how this one goes; `tag`: the log's word for it.
+local function evade(rec, job, tag)
+  job.kind = "evade"
+  job.defense = "evade"
+  job.started, job.last_seen = game.tick, game.tick
+  jobs.over(rec, tag or "evade", job)
+end
 -- Before the first hit: its gun has `target` in reach (`look`, every 15 ticks). What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
 -- (the running job set aside and resumed after), unless nothing can be gained by moving: enemies that outrun it with no turret to
@@ -439,7 +446,7 @@ function M.engaged(rec, target)
   if now == "standing" then return end
   rec.defense = d
   M.kit_comes_on(d)
-  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now, early = true,
+  evade(rec, {stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 -- The look before the trigger, on the tick the engineer's own defence has (job/jobs.lua): `target` is what that is about to fire at.
@@ -450,8 +457,7 @@ end
 function M.fall_back(rec, why)
   if not jobs.may_break(rec, "fall_back") then return false end
   rec.defense = rec.defense or {}
-  jobs.over(rec, "fall-back", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating",
-    keep = "retreating", describe = "falling back: " .. tostring(why)})
+  evade(rec, {stance = "retreating", keep = "retreating", describe = "falling back: " .. tostring(why)}, "fall-back")
   return true
 end
 -- A hostile hit the vehicle it sits in: unless it is already driving or fighting from it, it drives off.
@@ -462,8 +468,7 @@ function M.ride_hit(vehicle, event)
     local e = rec.entity
     if e and e.valid and e.vehicle == vehicle then engineer.struck(rec, event.cause) end
     if e and e.valid and driver == e and jobs.may_break(rec, "vehicle_hit") then
-      jobs.over(rec, "evade-vehicle", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick,
-        describe = "the " .. route.name(vehicle) .. " is under attack: driving off"})
+      evade(rec, {describe = "the " .. route.name(vehicle) .. " is under attack: driving off"}, "evade-vehicle")
       local guns = containers.ammo_of(vehicle)
       if deaths.says(rec, "body") then
         util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
@@ -514,8 +519,7 @@ function M.engineer_hit(character, event)
       local hostile = hostile_near(e, 32)
       local now, guns = stance(rec, hostile)
       if breaks_off then
-        jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = now,
-          describe = "under attack by " .. d.hit.attacker .. ": " .. now})
+        evade(rec, {stance = now, describe = "under attack by " .. d.hit.attacker .. ": " .. now})
       end
       -- (Another force's guns are told once for the place they stand at, not at every return to it.)
       local told
@@ -560,7 +564,7 @@ function M.burnt(character)
       local breaks_off, why = jobs.may_break(rec, "hit")
       if why == "fighting" then note_fire(rec) return end
       if not breaks_off or e.walking_state.walking or burning(hazards(e), e.position, 1.6) == 0 then return end
-      jobs.over(rec, "evade", {kind = "evade", defense = "evade", out = true, started = game.tick, describe = "getting out of burning ground"})
+      evade(rec, {out = true, describe = "getting out of burning ground"})
     end
   end
 end
@@ -602,7 +606,7 @@ end
 local function withdraw(rec)
   local e = rec.entity
   if not (jobs.may_break(rec, "near") and how_near.at(e, "withdraw")) then return end
-  jobs.over(rec, "evade", {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, keep = "retreating", early = true,
+  evade(rec, {keep = "retreating", early = true,
     describe = "they are too much at those turrets: getting away"})
 end
 -- A reload under way whose answer has turned to no (reload_safety), or whose turrets have all fallen, is given up: it gets away

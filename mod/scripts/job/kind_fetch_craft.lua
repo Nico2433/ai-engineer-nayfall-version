@@ -10,6 +10,7 @@ local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local engineer = require("scripts.crew.engineer")
 local crafts = require("scripts.crew.crafts")
+local gear = require("scripts.crew.gear_swap")
 local base_supply = require("scripts.job.base_supply")
 local supply = require("scripts.job.supply")
 
@@ -30,7 +31,9 @@ local kind_fetch_craft = {
       return nil
     end
     if not supply.look_over(rec) then return nil end
-    local steps, short, scanning, told = shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true, true)
+    local steps, short, scanning, told = gear.lending(rec, job.recipe, job.wanted, job.worn, function()
+      return shared.facade.plan_fetch(rec, recipe, job.wanted, nil, job.ordered, true, true)
+    end)
     local count, note = job.wanted, told
     if short then
       local missing = {}

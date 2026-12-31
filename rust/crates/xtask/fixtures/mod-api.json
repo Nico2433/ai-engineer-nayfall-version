@@ -2558,6 +2558,7 @@
     "bad_moment": "function",
     "can": "function",
     "finish": "function",
+    "lending": "function",
     "lifted": "function",
     "said": "function",
     "take": "function"
@@ -3240,6 +3241,7 @@
     "gives": "function",
     "had_here": "function",
     "item_recipe": "function",
+    "lend": "function",
     "look": "function",
     "looks": "function",
     "makes": "function",
@@ -5326,6 +5328,7 @@
     "move_off_line": "function",
     "move_stack": "function",
     "natural_name": "function",
+    "off_bodies": "function",
     "owned_selected": "function",
     "owner_since": "function",
     "owners_hear": "function",
