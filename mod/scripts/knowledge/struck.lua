@@ -50,7 +50,7 @@ local function forget(all)
   for _, who in ipairs(sorted.keys(all.hits)) do
     local fresh = false
     for _, hit in pairs(all.hits[who]) do fresh = fresh or game.tick - hit.tick <= KEPT end -- (yes or no)
-    if not fresh then all.hits[who] = nil end
+    if not fresh then all.hits[who], all.read[who] = nil, nil end
   end
   for _, who in ipairs(sorted.keys(all.read)) do
     if game.tick - all.read[who].tick > KEPT then all.read[who] = nil end
@@ -103,20 +103,25 @@ function M.by(body, ticks)
         local hit = all.hits[who][unit]
         if hit.surface == body.surface.index then
           for _, e in ipairs(enemies.near(body.surface, body.force, hit, NEAR, GROUP)) do
-            if not seen[e.unit_number] then
-              seen[e.unit_number] = true
-              read.group[#read.group + 1] = {entity = e, near = hit}
+            local one = seen[e.unit_number]
+            if not one then
+              one = {entity = e, near = {}}
+              seen[e.unit_number] = one
+              read.group[#read.group + 1] = one
             end
+            one.near[#one.near + 1] = hit
           end
         end
       end
     end
     all.read[mine] = read
   end
-  -- (A hit goes on being written over while they fire: its tick is today's.)
+  -- (A hit goes on being written over while they fire: its tick is today's. Any one of the hits it is near will do.)
   local out = {}
   for _, one in ipairs(read.group) do
-    if one.entity.valid and game.tick - one.near.tick <= ticks then out[#out + 1] = one.entity end
+    for _, hit in ipairs(one.near) do
+      if one.entity.valid and game.tick - hit.tick <= ticks then out[#out + 1] = one.entity break end
+    end
   end
   return out[1] and out or nil
 end
