@@ -164,7 +164,7 @@ local kind_follow = {
     local refused = toward(rec, job, goal)
     if refused then
       if not job.barred then
-        util.emit(rec.id, "follow_waiting", {job = job.describe, note = words.say({code = "follow_barred", why = refused.message})})
+        util.emit(rec.id, "follow_waiting", {job = job.describe, note = words.say({code = "follow_barred", who = job.label, why = refused.message})})
       end
       local wait = job.barred or {}
       if wait.unsafe then wait.of, wait.unsafe = nil, nil end
