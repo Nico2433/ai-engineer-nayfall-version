@@ -16,7 +16,6 @@ local gui = require("scripts.ui.gui")
 local defense = require("scripts.combat.defense")
 local H = defense.h
 local how_near = require("scripts.knowledge.calm")
-local calm_round = require("scripts.knowledge.calm_round")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
 local words = require("scripts.words.init")
@@ -202,20 +201,50 @@ local function path_threat(rec, job, path, dashing)
   local t = how_near.may(rec.entity, points[#points], "clear", {path = points, but = own_group(job, dashing)}).thing
   if t then return "the way there passes within reach of the " .. t.name .. " at " .. serpent.line(util.pos(t.position)) .. ": clear it first", t end
 end
--- A waypoint that takes the way to `to` round a nest or worm in it (calm's finder), the leg to it passing the clear's row; nil: none
--- (then the way is refused as before). The pathfinder only avoids terrain, so this is what routes it round a worm's circle. (The finder
--- goes abreast of the worm, a leg that may still cut its reach: asked again for the way to that point. What is past the waypoint is
--- looked at as the walk goes on from it.)
+-- A waypoint that takes the way to `to` round the nests' and worms' reaches (calm's, and a pad) instead of through them:
+-- the nearest of the points abreast of a blocking one, on either side, whose two legs (here to it, it to `to`) keep clear of every reach
+-- the engineer isn't already inside; nil when no such point exists (then the way is refused as before). The pathfinder only avoids
+-- terrain, so this is what routes it round a worm's circle. (Its own search: calm's finder (knowledge/calm_round.way_round) offers one
+-- point on one side, and a clear among dozens of worms then found no way it had before.)
+-- (How far out, in reaches: abreast of the nest at once is no way round - the legs cut the circle - so farther out until both legs clear.)
+local DETOUR_MARGINS = {1.0, 1.3, 1.7, 2.2, 3.0}
+local DETOUR_PAD = 6
 local function detour_via(rec, job, to, dashing)
-  local e, but, circles = rec.entity, own_group(job, dashing), {}
-  for _, t in ipairs(targets(e, e.position, util.distance(e.position, to) + 60)) do
-    if not but[t.unit_number] then circles[#circles + 1] = {gun = t, worm = true, seen = true, position = t.position, reach = how_near.reach(t)} end
+  local e = rec.entity
+  local mine = {}
+  for _, t in ipairs(dashing and job.group or {}) do if t.valid then mine[t.unit_number] = true end end
+  local from = e.position
+  local circles = {}
+  for _, t in ipairs(targets(e, from, util.distance(from, to) + 60)) do
+    if not mine[t.unit_number] then
+      local c = {x = t.position.x, y = t.position.y, r = how_near.reach(t)}
+      if util.distance(from, c) > c.r then circles[#circles + 1] = c end
+    end
   end
-  local via = to
-  for _ = 1, 3 do
-    via = calm_round.way_round(e.surface, e.force, nil, e.position, via, circles)
-    if not via then return nil end
-    if how_near.may(e, via, "clear", {path = {e.position, via}, but = but}).go then return via end
+  local function clear_of(a, b)
+    for _, c in ipairs(circles) do if geometry.to_segment(c, a, b) < c.r + DETOUR_PAD * 0.5 then return false end end
+    return true
+  end
+  local dx, dy = to.x - from.x, to.y - from.y
+  local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+  local px, py = -dy / len, dx / len
+  local best, best_len
+  for _, margin in ipairs(DETOUR_MARGINS) do
+    for _, c in ipairs(circles) do
+      if geometry.to_segment(c, from, to) < c.r then
+        for _, side in ipairs({1, -1}) do
+          local off = c.r * margin + DETOUR_PAD
+          local v = {x = c.x + px * side * off, y = c.y + py * side * off}
+          local inside = false
+          for _, o in ipairs(circles) do if util.distance(v, o) < o.r then inside = true end end
+          if not inside and clear_of(from, v) and clear_of(v, to) then
+            local total = util.distance(from, v) + util.distance(v, to)
+            if not best_len or total < best_len then best, best_len = v, total end
+          end
+        end
+      end
+    end
+    if best then return best end
   end
 end
 M.detour_via = detour_via
