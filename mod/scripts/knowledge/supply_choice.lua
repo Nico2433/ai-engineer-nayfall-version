@@ -53,7 +53,7 @@ end
 -- the order it is walked, true and its cost; or, when no such round is, the MOST that bring most, the fullest first, and false.
 -- (Looked for outwards from `at`: of what lies as near as each one or nearer, the fewest that do. A place that is dearer to reach than the best
 -- round so far can't be in a cheaper one.)
-function M.pick(list, need, at)
+local function pick(list, need, at)
   local bound
   for _, c in ipairs(list) do
     c.cost = between(c, at) + c.lag
@@ -90,6 +90,27 @@ function M.pick(list, need, at)
   end
   if best then return best, true, best_cost end
   return top, false
+end
+
+-- The same, the loose places (`loose`: a chest nothing fills or empties) a tier of their own: only for what the others don't bring, and
+-- walked to after them, so that none of it is taken in place of what production has.
+function M.pick(list, need, at)
+  local made, loose = {}, {}
+  for _, c in ipairs(list) do
+    local into = c.loose and loose or made
+    into[#into + 1] = c
+  end
+  local stops, covers, cost = pick(made, need, at)
+  if covers or not loose[1] then return stops, covers, cost end
+  local short = need
+  for _, c in ipairs(stops) do short = short - c.avail end
+  local more, all = pick(loose, short, at)
+  if all then
+    cost = route(stops, at)
+    cost = cost + route(more, stops[#stops] or at)
+  end
+  for _, c in ipairs(more) do stops[#stops + 1] = c end
+  return stops, all, all and cost or nil
 end
 
 return M

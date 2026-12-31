@@ -166,6 +166,70 @@ fn scenes() -> Vec<Scene> {
             concat!(top!(), "tool('defense',{action='arm'})"),
             &["at(20.5,10.5)==150"],
         ),
+        scene(
+            "a loose chest, for what production doesn't bring, and named",
+            true,
+            BOTH,
+            insert!("60"),
+            &[
+                "at(30.5,10.5)==5",
+                "at(12.5,10.5)<=165 and at(12.5,10.5)>=100",
+                "at(5.5,10.5)==60",
+                "said:find('loose chest at (12',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a loose chest alone",
+            true,
+            LOOSE,
+            insert!("20"),
+            &[
+                "at(12.5,10.5)==103",
+                "said:find('loose chest at (12',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "a craft out of a loose chest, named",
+            true,
+            LOOSE,
+            "tool('craft',{recipe='iron-gear-wheel',count=5})",
+            &[
+                "e.get_item_count('iron-gear-wheel')>=5",
+                "at(12.5,10.5)==103",
+                "said:find('loose chest at (12',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "arming out of a loose chest, named",
+            true,
+            "chest(12.5,10.5,'iron-plate',200) rec.defense={kit_on=false} ",
+            "tool('defense',{action='arm'})",
+            &[
+                "at(12.5,10.5)==103",
+                "said:find('loose chest at (12',1,true)~=nil",
+            ],
+        ),
+        scene(
+            "production farther off is taken before the loose chest beside it",
+            true,
+            "chest(12.5,10.5,'iron-plate',200) fed(90.5,10.5,'iron-plate',200) own(rec,put('wooden-chest',5.5,10.5)) ",
+            insert!("20"),
+            &[
+                "at(12.5,10.5)==200",
+                "at(5.5,10.5)==20",
+                "at(90.5,10.5)<200",
+            ],
+        ),
+        scene(
+            "what is named as left is one it may take from, though one it would have to ask about holds more",
+            true,
+            "chest(90.5,10.5,'iron-plate',150,'requester-chest') chest(130.5,10.5,'iron-plate',101) ",
+            "",
+            &[
+                "mod('outside').far_note(rec,'iron-plate',nil,true):find('(130',1,true)~=nil",
+                "mod('outside').far_note(rec,'iron-plate',nil,true):find('ping',1,true)==nil",
+            ],
+        ),
     ]
 }
 

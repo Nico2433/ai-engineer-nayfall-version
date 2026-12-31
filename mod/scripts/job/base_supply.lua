@@ -8,7 +8,8 @@
 -- - chests: containers, and logistic chests that give (providers, storage, a buffer with no request), that are part of the works: an
 --   inserter or a loader fills them, a same-force mining drill's drop position lands on them (its `drop_position`; one that can't be read rules the chest out), or an inserter or a loader takes from
 --   them. One that something takes from keeps half for what draws on it (H.keep), and all of the ammo or fuel an inserter brings from
---   it to a turret or a burner. One that nothing fills and nothing empties is somebody's storage. What robots are on their way to take
+--   it to a turret or a burner. One that nothing fills and nothing empties is a loose chest: a source too, the last one
+--   (supply_choice.pick), and named when taken from. What robots are on their way to take
 --   from a logistic chest isn't counted; a chest that asks for things (a requester, a buffer with requests) is never a source.
 --   Inserters are looked for as far as they reach, and farther where a mod lets players move their ends (core/feeders.lua);
 -- - belts: only a terminal belt tile unloaded by an inserter into a chest nothing takes from (the chest first).
@@ -113,8 +114,8 @@ local function drawn_by(taking)
   return out
 end
 
--- Whether a chest is part of the base's works (see the top of the file); the units it cost; and, when something takes from it, what
--- draws on it (drawn_by).
+-- Whether a chest is part of the base's works (see the top of the file); the units it cost; when something takes from it, what
+-- draws on it (drawn_by); and whether it is a loose one (nothing fills or empties it).
 local function chest_ok(chest)
   if not containers.is_chest(chest.type) or containers.hands_off(chest) or containers.asks(chest) then return false, 1 end
   local x0, y0, x1, y1 = tiles_of(chest)
@@ -142,7 +143,7 @@ local function chest_ok(chest)
     if not ok or not drop then return false, cost end
     if on_tiles(drop, x0, y0, x1, y1) then return true, cost end
   end
-  return false, cost
+  return false, cost, nil, true
 end
 
 -- A terminal belt tile unloaded by an inserter into a qualifying chest: that chest (else nil), and the cost.
@@ -294,9 +295,9 @@ local function classify(entity)
     return entry_of("pad", entity, entity.get_inventory(defines.inventory.cargo_landing_pad_main)), 1
   end
   if containers.is_chest(t) then
-    local ok, cost, drawn = chest_ok(entity)
-    local entry = ok and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil
-    if entry then entry.drawn = drawn end
+    local ok, cost, drawn, loose = chest_ok(entity)
+    local entry = (ok or loose) and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil
+    if entry then entry.drawn, entry.loose = drawn, loose end
     return entry, cost
   end
   if t == "transport-belt" then
@@ -480,7 +481,7 @@ end
 -- Withdrawal
 
 local function describe(entry)
-  if entry.kind == "chest" then return entry.drawn and "the chest" or "the output chest" end
+  if entry.kind == "chest" then return entry.loose and "the loose chest" or entry.drawn and "the chest" or "the output chest" end
   if entry.kind == "belt" then return "the end of the belt" end
   if entry.kind == "line" then return "the belt the drills fill" end
   if entry.kind == "pad" then return "the landing pad" end
@@ -546,7 +547,7 @@ function M.withdraw(rec, src, item, quality, need)
   local left = stock(entry, item, quality)
   if cached then M.set_snapshot(cached, item_key(item, quality), left) end
   local p = util.pos(ent.position)
-  return {taken = kept, left = left, item = item, from = describe(entry), at = p,
+  return {taken = kept, left = left, item = item, from = describe(entry), at = p, loose = entry.loose,
     receipt = "Took " .. kept .. " " .. item .. " from " .. describe(entry) .. " at (" .. p.x .. "," .. p.y .. "); " .. left .. " remain"}
 end
 

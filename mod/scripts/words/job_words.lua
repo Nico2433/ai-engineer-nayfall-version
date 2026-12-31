@@ -133,6 +133,7 @@ return {
   take_not_given = function() return "it is neither the engineer's own nor given to it, and using the force's production is off in the map settings" end,
   take_storage = function() return "it is somebody's storage: nothing fills or empties it" end,
   take_requested = function() return "it is a requester chest, or a buffer with requests: what is in it was asked for there" end,
+  took_loose = function(r) return "took from " .. (#r.at > 1 and "loose chests" or "the loose chest") .. " at " .. table.concat(r.at, ", ") .. " (nothing fills or empties " .. (#r.at > 1 and "them" or "it") .. ")" end,
   take_told_no = function() return "you were told not to take from it" end,
   take_feeds = function() return "it feeds a turret or a burner with it" end,
   take_kept = function() return "the rest stays for what draws on it" end,

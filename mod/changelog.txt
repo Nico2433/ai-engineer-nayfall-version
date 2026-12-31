@@ -123,6 +123,8 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - With "Take from the force's production" on, it takes from the provider and storage chests on your bus too, not only from plain ones.
+    - With it on, what the base's production doesn't bring comes from chests nothing fills or empties, instead of asking you first. It says which chest.
+    - It no longer asks your leave for one chest when it may take the same thing from another.
     - A fight with a worm that outranges the gun is no longer judged worse just after a shot: the walk up to it is counted at a walking pace.
     - With two tanks side by side, a clear now fits equipment into the tank it fights from, also when it has to fetch from chests first.
     - Buildings its vehicle destroyed weren't mentioned; arriving or failing, it names them and where they stood.

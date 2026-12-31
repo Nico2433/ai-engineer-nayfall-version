@@ -487,7 +487,9 @@ function P.left(rec, item, need, exclude)
   -- (A kit chest is named only to an order (`need`) that may not take from it: not its owner's.)
   local guest = need and select(2, util.asking(rec)) ~= "owner"
   local best, holders, all, normal = nil, 0, 0, {name = item, quality = "normal"}
+  -- (One it may take from comes before any it would have to ask about: nobody is asked for what can be had.)
   local function better(a, b)
+    if a.may ~= b.may then return a.may == true end
     if a.enough ~= b.enough then return a.enough end
     if a.enough then return a.far < b.far end
     return a.n > b.n
@@ -511,7 +513,8 @@ function P.left(rec, item, need, exclude)
           and not goals_ledger.fuel_chest(m) and not base_supply.reserved(m, res) and (kept or quality or VEHICLES[m.type]
             or staying or not (c.ok and c.far <= radius)) then
         holders, all = holders + 1, all + n
-        local new = {n = n, quality = quality, kit = kept or nil, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false}
+        local new = {n = n, quality = quality, kit = kept or nil, entity = m, far = c.far, stays = staying and c.why or nil, enough = need and n >= need or false,
+          may = not staying and c.ok == true or nil}
         if not best or better(new, best) then best = new end
       end
     end
