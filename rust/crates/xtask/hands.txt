@@ -45,9 +45,7 @@
 1 mine job/kind_mine
 1 mine_entity job/kind_recover
 2 move_stack job/kind_recover # out of its own corpse into its own worn slots and pack
-1 mine_entity combat/clear_stages
-1 mine_entity combat/clear_walk
-1 mine_entity combat/defense_reaction
+1 mine_entity combat/fight_turret # a turret of a fight, taken up again by whoever put it down
 1 mine job/kind_pickup
 1 mine job/kind_deconstruct
 1 mine_entity job/shut_in
