@@ -37,6 +37,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         let mut o = options();
         o.fixture_mods = vec![long_gun_mod()];
         session.server(o, leaps).await?;
+        session.server(options(), topped).await?;
     }
     if wanted("siegemove") {
         session.server(options(), moves).await?;
@@ -55,6 +56,28 @@ fn long_gun_mod() -> (String, Vec<(String, String)>) {
             ("data.lua".to_string(), data.to_string()),
         ],
     )
+}
+
+/// At a leap the siege tops up what its hands reach: a support turret of another kind gets its own rounds, and what the
+/// upkeep holds it should have is not changed to the gun turrets'.
+async fn topped(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let _feed = kitnext::world(server).await?;
+    let got = modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface mod('jobs').cancel(r) r.job=nil e.teleport({0,0}) \
+        for _,v in pairs(s.find_entities_filtered{area={{-20,-20},{20,20}}}) do if v~=e then v.destroy() end end \
+        e.clear_items_inside() e.insert{name='firearm-magazine',count=100} e.insert{name='rocket',count=20} \
+        local t=s.create_entity{name='rocket-turret',position={-3,0},force=e.force} t.insert{name='rocket',count=2} \
+        local n=s.create_entity{name='biter-spawner',position={90,0},force='enemy'} \
+        local job={plan={n=1,turret='gun-turret',proto='gun-turret',tammo='firearm-magazine',each=5,range=36},stand={x=0,y=0},turrets={t},loads={[t.unit_number]={ammo='rocket',each=5}},\
+          siege={leaps=true,stands={{at={x=0,y=0},turrets={t}}}}} \
+        mod('clear_siege_leap').ready(r,job,{n},false) local l=job.loads[t.unit_number] \
+        rcon.print(l.ammo..' '..t.get_item_count('rocket')..' '..t.get_item_count('firearm-magazine'))").await?;
+    check!(
+        case,
+        got.trim() == "rocket 5 0",
+        "it holds its own rounds, topped up, and is still to hold them: {got}"
+    );
+    Ok(())
 }
 
 /// The farthest any turret of ours is taken up from, in tiles (`storage.taken`): no farther than its hands reach.

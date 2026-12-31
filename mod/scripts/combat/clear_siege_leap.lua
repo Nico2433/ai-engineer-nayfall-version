@@ -38,7 +38,9 @@ function M.ready(rec, job, left, near)
   if near then return nil, "wait" end
   -- (Filled by its own hands before it goes: the upkeep fills only with an enemy near, and a leap needs none.)
   for _, t in ipairs(last.turrets) do
-    if t.valid and util.distance(e.position, t.position) <= e.reach_distance then defense.load_turret(rec, job, t, plan.tammo, plan.each) end
+    -- (Each with its own rounds, as written when it was put down: a support turret's are not the gun turrets'.)
+    local own = t.valid and job.loads and job.loads[t.unit_number]
+    if own and util.distance(e.position, t.position) <= e.reach_distance then defense.load_turret(rec, job, t, own.ammo, own.each) end
   end
   local cover = gunproto.attack(prototypes.entity[plan.proto]).range
   local to = siege_spot.leap_spot(e, left, job.stand, plan.proto, plan.range, cover, plan.n)
