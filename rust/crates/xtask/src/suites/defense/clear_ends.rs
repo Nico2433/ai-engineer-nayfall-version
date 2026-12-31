@@ -1,5 +1,5 @@
 //! How a `clear` ends or reacts: bitten outside its fight, a fall back under a job set aside, one measure for setting out and calling
-//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearresists,clearfleet,clearsettled`.
+//! off, turrets left by a cut, and spidertrons sent ahead. `CASE=clearfled,clearbitten,clearkeeps,clearfallback,clearmeasure,clearleft,clearresists,clearfleet,clearsettled`.
 
 use super::siege_guns::gear;
 use super::*;
@@ -14,6 +14,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.space_age = true;
         o
     };
+    if wanted("clearfled") {
+        session.server(options(), fled).await?;
+    }
     if wanted("clearbitten") {
         session.server(options(), bitten).await?;
     }
@@ -315,6 +318,40 @@ async fn left_turrets(server: &Server) -> R<()> {
             .as_str()
             .is_some_and(|t| t.contains(&format!("{n} of my turrets"))),
         "the death says the {n} turrets left: {reason}"
+    );
+    Ok(())
+}
+
+/// Fled to its turrets with a slow gun held, then going back for them: no longer running, it fires at what comes.
+async fn fled(server: &Server) -> R<()> {
+    let case = "defense/clearfled";
+    let feed = kitnext::world(server).await?;
+    at_the_guns(server, &feed).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity e.selected_gun_index=1 local j=r.job j.stage='flee' j.safe={x=-30,y=0} j.to_turrets=true j.flee_why={code='ran_out',ammo='rocket'} rcon.print(1)").await?;
+    until(server, "it runs, the gun held", 10.0, "local j=storage.engineers[0].job rcon.print(tostring(j.fires==false or (j.held_till or 0)>game.tick))").await?;
+    until(
+        server,
+        "there, and going back for its turrets",
+        60.0,
+        "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.over==true))",
+    )
+    .await?;
+    modl(server, "local e=storage.engineers[0].entity for _,x in pairs(e.surface.find_entities_filtered{force='enemy'}) do x.destroy() end \
+        storage.engineers[0].defense.calm_until=game.tick+3600 e.health=e.max_health*0.4 local u=e.surface.create_entity{name='medium-biter',position={e.position.x+14,e.position.y+3},force='enemy'} u.disabled_by_script=true storage.biter=u rcon.print(1)").await?;
+    // (Calm, as just after an escape: an escape of its own would shoot it, and it is the clear's trigger that is asked. Too hurt
+    // to go back yet, it stands: no walk says anything of its gun.)
+    let fires = until(
+        server,
+        "it fires",
+        4.0,
+        "local u=storage.biter rcon.print(tostring(not u.valid or u.health<u.max_health))",
+    )
+    .await;
+    check!(
+        case,
+        fires.is_ok(),
+        "it doesn't fire: {}",
+        say(server, JOB).await?
     );
     Ok(())
 }

@@ -120,13 +120,16 @@ end
 -- isn't there (jobs.to_hand), and a raw thing is asked for in the amount the bill takes, so a chest too far off for so little
 -- isn't stock. All not in the bill is what it is made of.
 local function makings(rec, by, bill)
-  local to_hand, memo, want = M.to_hand(rec, by), {}, {}
-  for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local raw = handcraft.expand(rec.entity, want, {depth = 9}).raw
-  return function(name, used)
-    local n = (memo[name] or to_hand(name, not bill[name], raw[name] and math.ceil(raw[name]))) - (used or 0)
-    memo[name] = n
-    return n
+  local to_hand, memo, gone, list = M.to_hand(rec, by), {}, {}, {}
+  for _, name in ipairs(sorted.keys(bill)) do list[#list + 1] = {name, bill[name]} end
+  local raw = handcraft.expand(rec.entity, list, {depth = 9}).raw
+  -- (`used`: what of it this one, and the bill's items before it, have taken; `whole`: what this item's expansion takes of it in all.)
+  return function(name, used, whole)
+    gone[name] = (gone[name] or 0) + (used or 0)
+    local all = whole and whole + gone[name] - (used or 0)
+    local key = name .. "/" .. tostring(all)
+    memo[key] = memo[key] or to_hand(name, not bill[name], raw[name] and math.ceil(raw[name]), all)
+    return memo[key] - gone[name]
   end
 end
 
@@ -143,9 +146,11 @@ end
 -- What `want` ({{item, n}, ...}) takes past the pack (`avail`) and what `there(name)` says is to be had, of raw things nothing here gives:
 -- {{name, n}, ...}.
 local function ungiven(rec, want, avail, there, can_gather)
-  local x = handcraft.expand(rec.entity, want, {depth = 9, avail = avail, stock = function(name, used)
+  -- (Walked several times for the totals, nothing changing what is held: the walks share their answers.)
+  local look = handcraft.looks(rec.entity)
+  local x = look(handcraft.expand, rec.entity, want, {depth = 9, avail = avail, totals = true, stock = function(name, used, whole)
     if used then return end
-    return there(name)
+    return there(name, whole)
   end})
   local left, out = free(rec, there, avail, x.used), {}
   for _, name in ipairs(sorted.keys(x.raw)) do
@@ -161,7 +166,7 @@ local function lacking(rec, item, n, back, unreached, by)
   local to_hand, can_gather = M.to_hand(rec, by)
   local avail, short = {[item] = 0}, {}
   for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
-  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name) return unreached and name == item and 0 or to_hand(name, name ~= item) end,
+  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name, whole) return unreached and name == item and 0 or to_hand(name, name ~= item, nil, whole) end,
     function(name, ...) return not (unreached and name == item) and can_gather(name, ...) end)) do
     short[#short + 1] = x[1] == item and "" or (x[2] .. " more " .. x[1])
   end
@@ -175,7 +180,10 @@ function M.bill_lacks(rec, bill, more)
   local want, short = {}, {}
   local to_hand, can_gather = M.to_hand(rec)
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local function there(name) return to_hand(name, not bill[name]) + (more and more(name) or 0) end
+  local function there(name, whole)
+    local coming = more and more(name) or 0
+    return to_hand(name, not bill[name], nil, type(whole) == "number" and whole > coming and whole - coming or nil) + coming
+  end
   for _, x in ipairs(ungiven(rec, want, {}, there, can_gather)) do short[#short + 1] = x[2] .. " " .. x[1] end
   if #short > 0 then return table.concat(short, ", ") end
 end

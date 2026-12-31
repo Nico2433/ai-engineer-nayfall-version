@@ -140,12 +140,12 @@ async fn steel(server: &Server) -> R<()> {
         server.lua(&format!("{field}{chest}")).await?;
         wait_ticks(server, 300).await?;
         let seen = server
-            .lua_json("__ai-engineer-nayfall__ local rec=storage.engineers[0] local ap=mod('autopilot') local can=ap.can_gather(rec,'steel-plate',20) local a,why=ap.H.get_items(rec,ap.survey(rec),{{'steel-plate',20}},'case') rcon.print(helpers.table_to_json({can=can,kind=a and a.kind,why=why and mod('words.init').say(why)}))")
+            .lua_json("__ai-engineer-nayfall__ local rec=storage.engineers[0] local ap=mod('autopilot') local can=ap.can_gather(rec,'steel-plate',20) local a,why=ap.H.get_items(rec,ap.survey(rec),{{'steel-plate',20}},'case') rcon.print(helpers.table_to_json({can=can,kind=a and a.kind,why=why and mod('words.init').say(why),goes=a~=nil and helpers.table_to_json(a.args):find('steel%-plate')~=nil}))")
             .await?;
         println!("trips, steel {far} tiles off: {seen}");
         check!(
             "far-stock/trips",
-            seen["can"] == json!(want) && (seen["kind"] == "supply") == want,
+            seen["can"] == json!(want) && (seen["goes"] == json!(true)) == want,
             "{far} tiles: planning and fetching give one answer ({seen})"
         );
     }
