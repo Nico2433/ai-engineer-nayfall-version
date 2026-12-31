@@ -271,8 +271,9 @@ async fn body(server: &Server) -> R<()> {
     );
 
     // And its machines are fed from the maker's chest; with that empty and the maker built, it waits rather than making them.
-    let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local at={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+4.5} local chest=s.find_entity('wooden-chest',at) or assert(s.create_entity{name='wooden-chest',position=at,force=f}) chest.get_inventory(defines.inventory.chest).clear() local was=maker.block maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} local held=rec.crafts rec.crafts=nil ";
+    let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local chest=storage.feed_chest if not (chest and chest.valid) then chest=assert(s.create_entity{name='wooden-chest',position=s.find_non_colliding_position('wooden-chest',{e.position.x,e.position.y+4},8,1,true),force=f}) storage.feed_chest=chest end chest.get_inventory(defines.inventory.chest).clear() local was=maker.block maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} local held=rec.crafts rec.crafts=nil ";
     let ask = "local a,why=mod('autopilot_acquire').get_items(rec,{},{{'electronic-circuit',5}},'inserter machines',{counted=user.counts_on}) why=why and mod('words.init').say(why) rcon.print(helpers.table_to_json({a=a and (a.args and a.args.steps or a),why=why}))";
+    // (One chest for every ask: it walks meanwhile, and one left behind full would be a chest to take from.)
     // (The made-up block is gone again in the same command: a tick would take it for a built one. And what its own building has
     // set aside by now is left out: with wood in the pack the answer was to wait for that.)
     let back = " maker.block=was rec.crafts=held";
