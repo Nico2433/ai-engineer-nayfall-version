@@ -1407,6 +1407,12 @@
     "summary": "function",
     "tool": "function"
   },
+  "clear_late": {
+    "fell": "function",
+    "last_look": "function",
+    "take": "function",
+    "unlisted": "function"
+  },
   "clear_scan": {
     "ASSAULT_CAP": "number",
     "BASE_RADIUS": "number",
@@ -1620,6 +1626,8 @@
     "sally_hurt": "function",
     "sally_stopped": "function",
     "same_gear": "function",
+    "settled_again": "function",
+    "settled_left": "function",
     "siege_cant_hurt": "function",
     "siege_left": "function",
     "siege_no_ground": "function",
@@ -2527,6 +2535,10 @@
     "stuck": "function",
     "taking": "function",
     "tiles": "function"
+  },
+  "fight_turret": {
+    "fits": "function",
+    "put": "function"
   },
   "fluid_line": {
     "LOW_SAMPLES": "number",

@@ -8,6 +8,7 @@ local geometry = require("scripts.core.geometry")
 local walkable = require("scripts.core.walkable")
 local locate = require("scripts.core.where")
 local build_site = require("scripts.job.build_site")
+local fight_turret = require("scripts.combat.fight_turret")
 local engineer = require("scripts.crew.engineer")
 local flight = require("scripts.knowledge.refuge")
 local motion = require("scripts.crew.motion")
@@ -18,6 +19,7 @@ local H = defense.h
 local how_near = require("scripts.knowledge.calm")
 local M = require("scripts.combat.clear_shared")
 local clear_scan = require("scripts.combat.clear_scan")
+local clear_late = require("scripts.combat.clear_late")
 local built = require("scripts.core.built")
 local words = require("scripts.words.init")
 local alive = clear_scan.alive
@@ -116,15 +118,19 @@ local function announce(rec, job, plan, group)
 end
 -- (clear_fleet.lua fills these in: what each of its spidertrons lost, as a list and as words.)
 local fleets = {}
-local function report(job, stopped)
+local function report(rec, job, stopped)
   local nests, worms = 0, 0
   for _, g in ipairs(job.groups) do
     local n, w = counts(alive(g))
     nests, worms = nests + n, worms + w
   end
+  -- (What is left is what really stands there, listed or not.)
+  local more_nests, more_worms = 0, 0
+  if rec.entity and rec.entity.valid then more_nests, more_worms = counts(clear_late.unlisted(rec.entity, job)) end
   local standing = {}
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
-  return {set_off = job.set_off, nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
+  return {set_off = job.set_off, nests_destroyed = job.spawners - nests + (job.felled_nests or 0),
+    worms_destroyed = job.total - job.spawners - worms + (job.felled_worms or 0), nests_left = nests + more_nests, worms_left = worms + more_worms,
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
@@ -187,7 +193,7 @@ local function finish(rec, job, stopped)
   if job.over and job.total > 0 and #alive(job.all) == 0 then stopped = nil end
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
-  return report(job, stopped)
+  return report(rec, job, stopped)
 end
 -- The group it dashes at, which a clear's walk may pass (the estimate counted it), as calm's `but`.
 local function own_group(job, dashing)
@@ -305,13 +311,10 @@ end
 -- body. Where the spot itself is in a cloud a dying unit left or on burning ground (the turret would stand in it the whole fight),
 -- the nearest ground outside it: a few tiles to each side. nil: none. `facing`: as util.off_bodies'.
 local function turret_spot(e, name, ideal, facing)
-  local function calm(p) return H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 end
   for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
     local p = e.surface.find_non_colliding_position(name, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
-    if p and util.can_build(e.surface, e.force, name, p, 0) and calm(p) then
-      local at = util.off_bodies(e.surface, e.force, name, p, facing, calm)
-      if at then return at end
-    end
+    local at = p and fight_turret.fits(e, name, p, facing)
+    if at then return at end
   end
 end
 -- (Whose ground isn't asked: the clear picks these turrets up again, and seconds matter in a fight.)
@@ -336,14 +339,14 @@ local function place(rec, job, plan)
     if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
       -- (The nearest of the 4, 8 or 16 directions the turret's prototype can face: a mod's diagonal turrets.)
-      local t = build_site.place(rec, {name = plan.proto, position = spot, force = e.force, direction = facing(spot)}, {item = plan.turret})
-      -- (The game had room for it and it isn't there: another mod took it. No other spot is tried for that.)
-      if not t and util.can_build(e.surface, e.force, plan.proto, spot, 0) then job.taken = true break end
+      local t, why = fight_turret.put(rec, {item = plan.turret, name = plan.proto, at = spot, direction = facing(spot), ammo = plan.ammo,
+        each = plan.each, told = job})
+      -- (Another mod took it: no other spot is tried for that.)
+      if why == "taken" then job.taken = true break end
       if t then
         job.turrets[#job.turrets + 1] = t
         job.placed = job.placed + 1
         post(job, t, plan.turret)
-        defense.load_turret(rec, job, t, plan.ammo, plan.each)
       end
     end
   end

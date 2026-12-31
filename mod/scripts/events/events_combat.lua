@@ -20,6 +20,7 @@ local memory = require("scripts.crew.memory")
 local gui = require("scripts.ui.gui")
 local ship = require("scripts.crew.ship")
 local base_supply = require("scripts.job.base_supply")
+local clear_late = require("scripts.combat.clear_late")
 
 -- What is watched: a bite on one is an attack and it is mended, one destroyed gets turrets (keep-busy puts them there); and the
 -- engineer dying. (Walls are watched for bites only, in the damage filters below.)
@@ -32,12 +33,14 @@ local told = {}
 for _, t in ipairs(ATTACKED_TYPES) do told[t] = true end
 for _, t in ipairs({"car", "spider-vehicle"}) do told[t] = true end
 local died_filters = {}
-for i, t in ipairs({"unit", "unit-spawner", "turret", "tree", "fish", "simple-entity"}) do
+for i, t in ipairs({"unit", "tree", "fish", "simple-entity"}) do
   died_filters[i] = {filter = "type", type = t, invert = true, mode = "and"}
 end
 
 guard.on(defines.events.on_entity_died, function(event)
   local entity = event.entity
+  -- (A nest's or worm's death is heard for a clear's count alone: nothing below is for them.)
+  if entity.type == "unit-spawner" or entity.type == "turret" then clear_late.fell(entity) return end
   if entity.type == "space-platform-hub" then
     if entity.surface.platform then deaths.ship_lost(entity.surface.platform) end
     return

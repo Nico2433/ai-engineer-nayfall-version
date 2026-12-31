@@ -96,6 +96,7 @@ M.KEYS = {
   memory_turn = {"crew/memory"},
   milestones = {"knowledge/milestones", "engineer"},
   put_away_marked = {"events/events_boot"}, -- (the one marking of an older save's chests is done)
+  put_away_unmarked = {"events/events_boot"}, -- (the one dropping of the marks on chests with a role is done)
   ["milestones.*.records"] = {"knowledge/milestones", "surface_name"},
   mined = {"production/goals_supply", mods = true}, -- (nothing reads it any more)
   models = {"net/bridge_models", always = true}, -- by app: {catalog, active, pending, request}
