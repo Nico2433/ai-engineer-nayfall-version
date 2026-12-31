@@ -6,6 +6,7 @@ local rates = require("scripts.core.rates")
 local util = require("scripts.core.util")
 local built = require("scripts.core.built")
 local group = require("scripts.core.group")
+local containers = require("scripts.core.containers")
 local plan = require("scripts.knowledge.plan")
 local reach = require("scripts.knowledge.reach")
 local sources = require("scripts.knowledge.sources")
@@ -23,7 +24,7 @@ local P = {}
 
 local SCAN_TICKS = 600
 local SMELTING = {smelting = true}
-local TYPES = {"mining-drill", "inserter", "furnace", "assembling-machine"}
+local TYPES = {"mining-drill", "inserter", "loader", "loader-1x1", "furnace", "assembling-machine"}
 local BELTS = {["transport-belt"] = true, ["underground-belt"] = true, splitter = true, loader = true, ["loader-1x1"] = true,
   ["linked-belt"] = true}
 
@@ -83,6 +84,20 @@ function P.init(M, shared)
     return m.type == "furnace" or m.type == "assembling-machine"
   end
 
+  -- Whether robots fill this chest.
+  local function robot_filled(chest)
+    local mode = chest.type == "logistic-container" and chest.prototype.logistic_mode
+    return mode == "requester" or mode == "buffer"
+  end
+
+  -- Whether all `recipe` takes is fluid, and `m` holds each: fed by pipe, with nothing for an arm to bring.
+  local function piped(m, recipe)
+    for _, i in ipairs(recipe.ingredients) do
+      if i.type ~= "fluid" or m.get_fluid_count(i.name) <= 0 then return false end
+    end
+    return #recipe.ingredients > 0
+  end
+
   -- What drills and machines give a minute with nothing carried by hand (fuel apart), by item; `skip`: machines counted
   -- with their goal instead.
   local function scan(rec, skip)
@@ -92,8 +107,15 @@ function P.init(M, shared)
       if x.type == "inserter" then
         local from, to = x.pickup_target, x.drop_target
         if from and to and to.unit_number then
-          if to.type == "container" then filled[to.unit_number] = true end
+          if containers.is_chest(to.type) then filled[to.unit_number] = true end
           feeds[#feeds + 1] = {from = from, to = to.unit_number}
+        end
+      elseif x.type == "loader" or x.type == "loader-1x1" then
+        -- (One that takes from a belt: into a machine, or into a chest an arm takes from.)
+        local to = x.loader_type == "input" and x.loader_container
+        if to and to.unit_number then
+          if containers.is_chest(to.type) then filled[to.unit_number] = true end
+          feeds[#feeds + 1] = {from = x, to = to.unit_number}
         end
       elseif x.type == "mining-drill" then
         local target = x.mining_target
@@ -106,7 +128,7 @@ function P.init(M, shared)
               elseif to or util.drop_belt(x) then
                 add(made, p.name, n)
               end
-              if to and to.type == "container" then filled[to.unit_number] = true end
+              if to and containers.is_chest(to.type) then filled[to.unit_number] = true end
             end
           end
         end
@@ -118,12 +140,14 @@ function P.init(M, shared)
     for _, f in ipairs(feeds) do
       local from = f.from
       -- (A chest counts when machines fill it: one the engineer fills is its hands.)
-      if from.valid and (BELTS[from.type] or crafting(from) or (from.unit_number and filled[from.unit_number])) then fed[f.to] = true end
+      if from.valid and (BELTS[from.type] or crafting(from) or (from.unit_number and filled[from.unit_number]) or robot_filled(from)) then
+        fed[f.to] = true
+      end
     end
     for _, m in ipairs(machines) do
       local unit = m.unit_number
-      local recipe = (fed[unit] or drilled[unit]) and not skip[unit] and group.recipe_of(m)
-      if recipe then
+      local recipe = not skip[unit] and group.recipe_of(m)
+      if recipe and (fed[unit] or drilled[unit] or piped(m, recipe)) then
         local crafts = m.crafting_speed / recipe.energy * 60
         if drilled[unit] and not fed[unit] then crafts = math.min(crafts, drilled[unit] / recipe.ingredients[1].amount) end
         for _, p in ipairs(recipe.products) do
