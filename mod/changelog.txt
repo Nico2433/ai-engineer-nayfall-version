@@ -122,6 +122,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left.
     - What is brought to the landing pad counts for the research step that asked for it, instead of being asked for again.
     - A belt line's fuel chest that you upgraded is still refilled.
     - A fight with a worm that outranges the gun is no longer judged worse just after a shot: the walk up to it is counted at a walking pace.
