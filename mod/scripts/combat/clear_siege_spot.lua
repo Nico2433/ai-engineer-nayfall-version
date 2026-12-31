@@ -9,6 +9,7 @@ local arms_line = require("scripts.knowledge.arms_line")
 local arms = require("scripts.knowledge.arms")
 local compat = require("scripts.compat.loader")
 local clear_scan = require("scripts.combat.clear_scan")
+local standable = require("scripts.knowledge.refuge").standable
 local turret_spot = require("scripts.combat.clear_walk").turret_spot
 local reach_of = clear_scan.reach_of
 
@@ -19,6 +20,8 @@ local CLEAR_OF_KEEP = 4
 local SUPPORT_BACK = 3 -- a support turret stands this far behind the engineer when it reaches from there, its mates this far apart
 local WALK_SHORT = 3 -- a walk ends up to 2 tiles short of the stand, and a target is one from a tile inside the gun's reach
 local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
+local COVER = 10   -- a body this near a turret of its siege is covered by it
+local OFF_FIRE = 8 -- tiles looked over for ground that doesn't burn
 
 -- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
 local function takes(e, proto, at)
@@ -65,6 +68,42 @@ local function gap(p, at, t)
 end
 
 local M = {}
+M.OFF_FIRE = OFF_FIRE
+-- The nearest ground off the fire under a body in a siege, by the stand's rule: outside every reach of `group` and of any worm
+-- about (where it already stands deeper than that: no deeper), by one of `turrets`, on a straight walk. One from which a target
+-- is in `range` goes first: it fires on. `burns(p)`: whether `p` is on burning ground. Nil: there is none.
+function M.off_fire(e, group, turrets, range, burns)
+  local from, threats = e.position, {}
+  for _, t in ipairs(group) do if t.valid then threats[#threats + 1] = t end end
+  for _, w in ipairs(enemies.near(e.surface, e.force, from, 60)) do if w.type == "turret" then threats[#threats + 1] = w end end
+  local cover = math.huge
+  for _, t in ipairs(turrets) do cover = math.min(cover, util.distance(from, t.position)) end
+  cover = math.max(cover, COVER)
+  local function good(p, firing)
+    if burns(p) then return false end
+    for _, t in ipairs(threats) do
+      if util.distance(p, t.position) < math.min(reach_of(t) + SIEGE_MARGIN, util.distance(from, t.position)) then return false end
+    end
+    local covered, aimed = false, false
+    for _, t in ipairs(turrets) do covered = covered or util.distance(p, t.position) <= cover end
+    for _, t in ipairs(group) do aimed = aimed or t.valid and util.distance(p, t.position) <= range - 1 end
+    if not covered or firing and not aimed then return false end
+    local n = math.ceil(util.distance(from, p))
+    for i = 1, n do
+      if not standable(e, {x = from.x + (p.x - from.x) * i / n, y = from.y + (p.y - from.y) * i / n}) then return false end
+    end
+    return true
+  end
+  for _, firing in ipairs({true, false}) do
+    for r = 1, OFF_FIRE do
+      for i = 0, 15 do
+        local a = i * math.pi / 8
+        local p = {x = from.x + math.cos(a) * r, y = from.y + math.sin(a) * r}
+        if good(p, firing) then return p end
+      end
+    end
+  end
+end
 -- Of `names`, those a turret loaded with `ammo` at `at`, reaching `range`, may be told to shoot: a turret picks by name, so one
 -- enemy of the name in its reach with something of ours in the blast (arms.blast_hit) takes the name off. A flat shot takes all.
 M.gap = gap
