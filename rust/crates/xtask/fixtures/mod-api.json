@@ -2836,6 +2836,7 @@
     "column_power": "function",
     "come_back": "function",
     "counted_chests": "function",
+    "counts_for": "function",
     "describe": "function",
     "drop_job": "function",
     "drop_plans": "function",
@@ -2985,6 +2986,7 @@
     "takes_supply": "function",
     "too_many_stages": "function",
     "touch": "function",
+    "unstop_columns": "function",
     "verified_text": "function",
     "watch_wild": "function",
     "with_given": "function",
@@ -3073,6 +3075,7 @@
     "init": "function"
   },
   "gone": {
+    "drop_buildings": "function",
     "drop_keys": "function",
     "drop_naming": "function",
     "is": "function",
@@ -4109,7 +4112,6 @@
     "line_wrong_fluid": "function",
     "line_wrong_port": "function",
     "machines_ground": "function",
-    "machines_stay": "function",
     "part_ground": "function"
   },
   "lines": {
@@ -4163,6 +4165,7 @@
   "marks": {
     "CHEST_RADIUS": "number",
     "annotate": "function",
+    "asked_at": "function",
     "chests_at": "function",
     "current": "function",
     "forget_engineer": "function",
@@ -4903,6 +4906,7 @@
     "over": "function"
   },
   "replace": {
+    "finished": "function",
     "placed": "function",
     "tick": "function",
     "unsafe": "function"
@@ -5134,7 +5138,8 @@
     "decide": "function",
     "mark_old": "function",
     "spare": "function",
-    "spot": "function"
+    "spot": "function",
+    "unmark_roles": "function"
   },
   "status": {
     "kind": "function"

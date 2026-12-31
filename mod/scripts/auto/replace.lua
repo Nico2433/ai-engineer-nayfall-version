@@ -110,8 +110,8 @@ local function step(rec)
   end
   if action then
     order.pending.retry = game.tick + 600
-    -- (The order's own job, not a step of the build order: it runs with keep-busy off, and autopilot's M.finished has its failure told
-    -- by the order. What was last told stays, so the same reason isn't said at every try.)
+    -- (The order's own job, not a step of the build order: it runs with keep-busy off, and autopilot's M.finished hands its end
+    -- to M.finished here. What was last told stays, so the same reason isn't said at every try.)
     local whose = {replace = true, origin = "PLAYER", what = action.describe}
     local ok, err = pcall(jobs.start, rec, action.kind, action.args, whose)
     if not ok then util.unexpected("job " .. action.kind, err) end
@@ -127,6 +127,14 @@ local function step(rec)
   else
     order.pending.retry = game.tick + LOOK
   end
+end
+
+-- The order's own job ended (autopilot's M.finished): one that failed is told by the order, and tried again in a minute.
+function M.finished(rec, ok, result)
+  local order = not ok and memory.replacing(rec)
+  if not order then return end
+  order.pending.retry = game.tick + 3600
+  memory.missing(rec, order, tostring(result))
 end
 
 function M.tick()

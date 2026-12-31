@@ -25,6 +25,7 @@ require("scripts.crew.triggers")
 require("scripts.ui.gui")
 local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
+local replace = require("scripts.auto.replace")
 local cells = require("scripts.production.cells")
 local fluid_line = require("scripts.production.fluid_line")
 local pollution = require("scripts.auto.pollution")
@@ -350,14 +351,7 @@ function M.finished(rec, job, ok, result)
     if info.held_order then jobs.take_back(rec) end
     return
   end
-  if info.replace then
-    local order = not ok and M.memory.replacing(rec)
-    if order then
-      order.pending.retry = game.tick + 3600
-      M.memory.missing(rec, order, tostring(result))
-    end
-    return
-  end
+  if info.replace then return replace.finished(rec, ok, result) end
   -- (A job that put the same part down too often, knowledge/churn.lua, comes here as failed. A goal's is blocked for it, the ore
   -- lines rest and are planned anew, another step of keep-busy's is given up.)
   if job.churned and not ok then
