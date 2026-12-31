@@ -1,6 +1,7 @@
 -- Kit fetch: what arm may take, the gear chests first and then wherever job/supply.lua goes for a thing (`at_hand`), and the plan of what
 -- it takes (`fetch_plan`).
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local barred = require("scripts.core.barred")
 local route = require("scripts.crew.vehicle_route")
 local enemies = require("scripts.core.enemies")
 local sorted = require("scripts.core.sorted")
@@ -228,7 +229,7 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
   -- (While gear is off it for a craft, its armor and grid are left as they are: crew/gear_swap.lua puts them back.)
   local armor
   for _, count in ipairs(next(made) and {ready, have} or {have}) do -- (the best that lies ready, then the best with what is being made)
-    armor = not rec.swap and worn.valid_for_read and worn.name or nil
+    armor = not rec.swap and worn.valid_for_read and not barred.has(worn.name) and worn.name or nil
     local best = armor and H.armor_value(armor, incoming) or -1
     for _, a in ipairs(rec.swap and {} or arms.items_of_type("armor")) do
       if count(a) > 0 and H.armor_value(a, incoming) > best then armor, best = a, H.armor_value(a, incoming) end
@@ -589,12 +590,14 @@ local function surplus(rec, feeds, holds)
         drop = s.name ~= best_capsule
       end
     end
-    if drop and keeps[s.name] and H.quality_name(s.quality) == "normal" then
+    local out = barred.has(s.name)
+    if out then drop, count = true, s.count - back end
+    if drop and not out and keeps[s.name] and H.quality_name(s.quality) == "normal" then
       local here = main.get_item_count({name = s.name, quality = "normal"})
       -- (What is in a slot or worn counts for the number; of the pack stays what that leaves.)
       count = math.min(count, here - math.max(keeps[s.name] - (e.get_item_count({name = s.name, quality = "normal"}) - here), 0))
     end
-    if drop and count > 0 and not M.taken_on_purpose(rec, s.name) then
+    if drop and count > 0 and (out or not M.taken_on_purpose(rec, s.name)) then
       local quality = H.quality_name(s.quality)
       steps[#steps + 1] = {item = s.name, count = count, quality = quality ~= "normal" and quality or nil}
     end
