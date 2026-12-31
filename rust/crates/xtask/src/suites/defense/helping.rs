@@ -299,7 +299,7 @@ async fn whereabouts(server: &Server) -> R<Value> {
 
 /// A spitter in reach behind it: it keeps its distance, and not by going where the worm reaches.
 async fn evadeworm(server: &Server) -> R<()> {
-    let _feed = evading(server, "enemy('medium-spitter',-15,0)").await?;
+    let _feed = evading(server, "enemy('medium-spitter',-4,0)").await?;
     let (mut nearest, mut evaded) = (99.0_f64, false);
     for _ in 0..60 {
         wait_ticks(server, 10).await?;
@@ -318,7 +318,7 @@ async fn evadeworm(server: &Server) -> R<()> {
 /// A crowd behind it in a passage whose only other end goes under the worm: it goes through all the same.
 async fn evadethrough(server: &Server) -> R<()> {
     let _feed = evading(server, "for x=-20,30 do s.create_entity{name='stone-wall',position={x,1.5},force='player'} s.create_entity{name='stone-wall',position={x,-1.5},force='player'} end \
-      for i=1,10 do enemy('small-biter',-3-i*0.8,(i%2)*0.6-0.3) end").await?;
+      for i=1,10 do enemy('small-biter',-3-i*0.8,(i%2)*0.6-0.3) end e.health=30").await?;
     wait_ticks(server, 420).await?;
     let at = whereabouts(server).await?;
     check!(
