@@ -282,15 +282,15 @@ end
 -- How many crafts of `recipe` an order `by` could start now, up to `want`: what is held, and for an urgent one also what
 -- the running craft would give back. (get_craftable_count only answers for what is held now; cancelling first to ask it
 -- would throw away the running craft's progress when the answer is none.)
-function M.available(rec, recipe, by, want)
+function M.available(rec, recipe, by, want, say)
   local e = rec.entity
   -- (What the queue would refuse isn't to be had: a job that was told otherwise would ask for it every tick and wait for ever.)
   if AUTOMATIC[by] and M.held(rec) or not handcraft.can(e, recipe) then return 0 end
   recipe = handcraft.named(e, recipe).name
   local n = handcraft.count(e, recipe)
   want = want or 1
-  if n < want and by ~= "autopilot" then
-    local worn = gear.ask(rec, recipe, want)
+  if by ~= "autopilot" then
+    local worn = gear.ask(rec, recipe, want, say)
     if worn then n = math.max(n, worn.n) end
   end
   if AFTER_ORDERS[by] then
