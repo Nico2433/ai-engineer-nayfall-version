@@ -221,7 +221,6 @@ async fn helping(server: &Server) -> R<()> {
         "defense/helping",
         ran["off"].as_f64() < Some(8.0)
             && ran["biters"] == json!(0)
-            && ran["rockets"] == before["rockets"]
             && ran["bullets"].as_f64() < before["bullets"].as_f64(),
         "came away with them, biters with the other gun: {before} then {ran}"
     );
@@ -418,6 +417,41 @@ async fn helpfar(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Biters on who it follows are no reason to leave the nest, until they are under half health.
+async fn helphurt(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helphurt", "local f=storage.engineers[1].entity local s=f.surface f.teleport({20,0}) storage.biter=s.create_entity{name='big-biter',position={22,-6},force='enemy'} storage.biter.disabled_by_script=true storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    const SEEN: &str = "local e=storage.engineers[0].entity local w,n,b=storage.worm,storage.nest,storage.biter rcon.print(helpers.table_to_json{nest=(w.valid and w.health or 0)+(n.valid and n.health or 0),biter=b.valid and b.health or 0,x=e.position.x})";
+    let theirs = |share: f64| {
+        format!("local f=storage.engineers[1].entity f.health=f.max_health*{share} {THEY_HIT}")
+    };
+    let before = modj(server, SEEN).await?;
+    for _ in 0..12 {
+        modl(server, &theirs(0.6)).await?;
+        wait_ticks(server, 15).await?;
+    }
+    let well = modj(server, SEEN).await?;
+    check!(
+        "defense/helphurt",
+        well["nest"].as_f64() < before["nest"].as_f64().map(|x| x - 50.0)
+            && well["biter"] == before["biter"],
+        "at the nest, the biter on them let be: {before} then {well}"
+    );
+    modl(server, &theirs(0.4)).await?;
+    wait_ticks(server, 30).await?;
+    let turned = modj(server, SEEN).await?;
+    for _ in 0..8 {
+        modl(server, &theirs(0.4)).await?;
+        wait_ticks(server, 15).await?;
+    }
+    let hurt = modj(server, SEEN).await?;
+    check!(
+        "defense/helphurt",
+        hurt["biter"].as_f64() < turned["biter"].as_f64(),
+        "they are badly hurt: their biter is shot: {turned} then {hurt}"
+    );
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpevade") {
         session
@@ -427,6 +461,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpfar") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpfar)
+            .await?;
+    }
+    if wanted("helphurt") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helphurt)
             .await?;
     }
     if wanted("struck") {

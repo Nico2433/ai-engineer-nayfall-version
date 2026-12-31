@@ -474,9 +474,19 @@ local function bites_now(rec, at, round)
   end
   return false
 end
--- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are). The loaded gun worth the most
--- against the worm of the group (the nest, with none) is kept for the group: who comes near is shot with another. Else the group's
--- target (line, worm, nearest), with the best of those that reach it from here; none reaches: its own defence, without the kept one.
+-- Of those who can bite whoever stands at `at` within a round, the one that matters most to what is worn, among those a gun of
+-- `rec`'s reaches from here.
+local function biting(rec, at, round, range)
+  local e, out = rec.entity, {}
+  for _, u in ipairs(moving(rec, at, threat.bite_range())) do
+    if threat.can_bite(u, at, round) and util.distance(e.position, u.position) <= range - 1 then out[#out + 1] = u end
+  end
+  return out[1] and threat.priority(out, e.position, threat.worn(e), nil, range) or nil
+end
+-- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are; `ask.hurt`: they are under
+-- BADLY_HURT). The loaded gun worth the most against the worm of the group (the nest, with none) is kept for the group: what can
+-- bite it is shot with another. Else, they badly hurt, what bites them; else the group's target (line, worm, nearest); either with
+-- the best of the guns that reach it from here. None reaches: its own defence, without the kept one.
 local function kept(rec, row, ask)
   local e = rec.entity
   local guns, widest, round = ready(rec)
@@ -498,8 +508,9 @@ local function kept(rec, row, ask)
     return got
   end
   local other = #guns > 1 and {without = own.slot} or nil
-  if bites_now(rec, e.position, round) or bites_now(rec, ask.with, round) then return best(rec, DEFENCE, other) end
-  local target = row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
+  if bites_now(rec, e.position, round) then return best(rec, DEFENCE, other) end
+  local target = ask.hurt and biting(rec, ask.with, round, widest)
+    or row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
   local pick, value = nil, 0
   if target then
     local d = util.distance(e.position, target.position)
