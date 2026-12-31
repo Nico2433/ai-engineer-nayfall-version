@@ -96,7 +96,7 @@ local function far_and_near() put('small-biter', 10) put('big-biter', 16, 2) end
 clean() arm{'submachine-gun'} far_and_near() ask('one gun, a small one nearer than a big one')
 clean() arm{'pistol', 'submachine-gun'} far_and_near() ask('two guns, a small one nearer than a big one')
 clean() arm{'submachine-gun', 'rocket-launcher'} put('small-biter', 10) put('behemoth-biter', 30) ask('the priority target past the hand gun')
-clean() arm{'submachine-gun'} load(1, 'uranium-rounds-magazine') put('small-biter', 2) put('behemoth-biter', 16) ask('one that can bite, a big one in reach that cannot yet')
+clean() arm{'submachine-gun'} load(1, 'uranium-rounds-magazine') put('small-biter', 2) put('big-biter', 16) ask('one that can bite, a big one in reach that cannot yet')
 clean() arm{'pistol', 'submachine-gun'} put('small-biter', 10) r.asked = game.tick ask('a job asked for the pistol this tick')
 clean() arm{'submachine-gun'} put('small-biter', 10) r.job = {kind = 'walk', hold_gun = true} ask('a job holds the gun') r.job = nil
 -- Another force's player.
