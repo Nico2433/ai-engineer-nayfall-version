@@ -300,9 +300,10 @@ local function maintenance(rec, w, refuel_only, own_only)
         todo[#todo + 1] = take(furnace)
       end
     end
+    local has = supply.chest_has(rec, "build")
     for _, chest in ipairs(w.plate_chests) do
       for _, plate in ipairs({"iron-plate", "copper-plate"}) do
-        local n = chest.get_item_count(plate)
+        local n = has(chest, plate)
         if n >= COLLECT_AT and e.get_item_count(plate) < CARRY_MAX and may_visit(chest) then
           todo[#todo + 1] = take(chest, plate, math.min(n, CARRY_MAX))
         end
