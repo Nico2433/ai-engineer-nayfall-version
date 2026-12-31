@@ -117,7 +117,9 @@ return {
   plan_on_ghosts = function(r)
     return "ghosts of a blueprint lie where it would build, at (" .. math.floor(r.at.x) .. "," .. math.floor(r.at.y) .. "): build them or remove them"
   end,
-  player_ghosts = function(r, to, say) return say(r.because, to) .. "; ghosts of a blueprint take ground there: build them or remove them" end,
+  player_ghosts = function(r, to, say) -- (what stands before it is cut for a player; this they can act on, and stays)
+    return say(to == "player" and {code = "for_player", because = r.because} or r.because, to) .. "; ghosts of a blueprint take ground there: build them or remove them"
+  end,
   goal_ground = function(r, to, say) return "Goal " .. r.goal .. ": " .. say(r.because, to) .. "." end,
   machines_ground = function(r) return r.name .. " at " .. at(r.at) .. " is where the " .. r.item .. " machines go" end,
 

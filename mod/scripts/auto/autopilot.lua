@@ -500,7 +500,7 @@ end
 
 -- Goals tell the owner when they're done or blocked; the owner's own goals also wake the AI to report.
 goals.on_change = function(rec, goal, text)
-  tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".")
+  tell(rec, words.told(goal, text))
   goals.news(rec.id, goal, text, goal.status == "COMPLETE")
 end
 

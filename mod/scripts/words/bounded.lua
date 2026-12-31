@@ -7,4 +7,7 @@ function M.bounded(tried, total, resource, how)
   return " (only the " .. tried .. " " .. resource .. " tiles nearest there were tried, of " .. total .. "; " .. how .. ")"
 end
 
+-- What to do next, as its reader can: the model has a call to make, a player pings the spot.
+function M.next_step(to, call, ping) return to == "player" and ping or call end
+
 return M
