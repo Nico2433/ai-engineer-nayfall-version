@@ -231,6 +231,21 @@ async fn helping(server: &Server) -> R<()> {
     )
     .await?;
     wait_ticks(server, 600).await?;
+    // A spitter that reaches it from well off comes before the worm: the other gun, the rockets wait.
+    modl(server, "local e=storage.engineers[0].entity local s=e.surface for _,u in pairs(s.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end \
+      if not storage.worm.valid then storage.worm=s.create_entity{name='medium-worm-turret',position={36,0},force='enemy'} storage.worm.disabled_by_script=true end \
+      local u=s.create_entity{name='medium-spitter',position={e.position.x-17,e.position.y},force='enemy'} u.disabled_by_script=true rcon.print(1)").await?;
+    let before = state(server).await?;
+    for _ in 0..4 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 30).await?;
+    }
+    let spat = state(server).await?;
+    check!(
+        "defense/helping",
+        spat["rockets"] == before["rockets"],
+        "a spitter that can bite comes first: {before} then {spat}"
+    );
     // Few rockets left: they are its own, and it says so.
     modl(server, "local e=storage.engineers[0].entity for _,u in pairs(e.surface.find_entities_filtered{type='unit',force='enemy'}) do u.destroy() end e.remove_item{name='rocket',count=e.get_item_count('rocket')-5} rcon.print(1)").await?;
     modl(server, THEY_HIT).await?;
