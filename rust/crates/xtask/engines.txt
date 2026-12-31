@@ -72,7 +72,7 @@
 1 free combat/kit_stock: a pass that did nothing is remembered as such, claims nothing
 1 free job/tasks: says once that a task waits for another planet, claims nothing
 1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
-2 guard combat/clear_walk: a hunt's own job reads the place it goes to
+2 guard combat/clear_walk: a sally's end writes `done` on the place it went to: waits for combat/sally's list to join the guard's record
 6 guard combat/sally: stays, because it is the list of places bitten lately, which combat/guards asks (sally.holds)
 5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
 1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
