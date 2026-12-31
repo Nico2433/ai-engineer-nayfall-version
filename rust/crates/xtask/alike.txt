@@ -4,7 +4,6 @@
 # middle of the game's chunk) with no number or choice of ours in it: no rule would have to change in both places.
 1 block 2412fe9900b75981 tool/tool_args tool/tools: stays, because it is Lua's copy on the first change, round two different edits of a step list (the schema's check, a place's coordinates): an idiom, with no rule to own
 1 block 2eda58b06de0fe8f job/working_stock production/goals_farms: stays, because these are two memo tables of different questions: not one rule
-1 block 795efbac1317a635 auto/autopilot_belts auto/autopilot_coal: marking the tiles a box covers
 1 block b270e04c1f13c93c production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
 2 block d95b46b50025ccae production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
 1 block ffbe58e56f1d47d9 production/fluid_line_verify production/fluid_line_verify: the same look at a box's connections for a shared fluid
