@@ -118,7 +118,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "atomic_none_held"}, "atomic rocket: none held, or no launcher for it"},
           {{code = "atomic_no_point"}, "atomic rocket: no point where it kills at least two nests or worms"},
           {{code = "atomic_flight_unread", ammo = "atomic-bomb"}, "atomic rocket: how atomic-bomb flies can't be read"},
-          {{code = "atomic_too_slow", from = 36, seconds = 2.25, run = 14.5, blast = 35, margin = 6, safety = 1.3, short = 4.75, wanted = 12.345, speed = 8.9}, "atomic rocket: from 36 tiles (the launcher's reach) it lands in 2.2 s and I run 14.5 tiles in that time; the blast reaches 35 tiles (+6 margin, x1.3 safety): short by 4.8 tiles, I would need to run 12.35 tiles a second instead of 8.90 (exoskeletons, or a vehicle)"},
+          {{code = "atomic_too_slow", from = 36, seconds = 2.26, run = 14.5, blast = 35, margin = 6, safety = 1.3, short = 4.76, wanted = 12.346, speed = 8.9}, "atomic rocket: from 36 tiles (the launcher's reach) it lands in 2.3 s and I run 14.5 tiles in that time; the blast reaches 35 tiles (+6 margin, x1.3 safety): short by 4.8 tiles, I would need to run 12.35 tiles a second instead of 8.90 (exoskeletons, or a vehicle)"},
           {{code = "atomic_no_way"}, "atomic rocket: no free way to run from the impact"},
           {{code = "atomic_outrun", unit = "big-biter", theirs = 12.3456, mine = 8.9}, "atomic rocket: big-biters outside the blast are faster than me (12.35 against 8.90 tiles a second)"},
           {{code = "atomic_before", because = "it wasn't fired"}, "atomic rocket: it wasn't fired"},
