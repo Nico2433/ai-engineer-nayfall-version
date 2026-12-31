@@ -37,11 +37,11 @@ fn scenes() -> Vec<Scene> {
             &["T.lack==nil or T.lack"],
         ),
         scene(
-            "a bill asks a far chest for what the getter will: 15 gears, 12 plates in its own furnace, 40 plates 140 tiles off, too far for the 18 left",
+            "a bill asks a far chest for what the getter will: 15 gears, 12 plates in its own furnace, 40 plates 140 tiles off, which its row walks to",
             true,
             "own(rec,made(-55,-33,'iron-plate',12)) fed(-139.5,-24.5,'iron-plate',40)",
-            "T.lack=J.bill_lacks(rec,{['iron-gear-wheel']=15})",
-            &["T.lack=='18 iron-plate' or tostring(T.lack)"],
+            "T.lack=J.bill_lacks(rec,{['iron-gear-wheel']=15}) local a=mod('autopilot').H.get_items(rec,mod('autopilot').survey(rec),{{'iron-gear-wheel',15}},'case') T.go=serpent.line(a and a.args and a.args.steps,{comment=false})",
+            &["T.lack==nil or T.lack", "T.go:find('x = -139.5',1,true)~=nil or T.go"],
         ),
         scene(
             "better rounds: no walk for fewer than a turret is handed",
