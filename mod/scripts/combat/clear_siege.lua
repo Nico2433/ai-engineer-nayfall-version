@@ -350,8 +350,10 @@ function stages.atomic_go(rec, job)
   if hurt(rec, job) then return end
   -- The rocket lies somewhere: fetched now, since this is the plan chosen. (`from_chest`: a job saved before.)
   local rocket = {name = plan.ammo, quality = plan.quality}
-  if (plan.fetch or plan.from_chest) and e.get_item_count(rocket) == 0 then
-    if not (job.current and job.current.kind == "steps") then
+  -- (To the end of the errand: the rocket is in the pack before its steps say they are done.)
+  local fetching = job.current and job.current.kind == "steps"
+  if fetching or (plan.fetch or plan.from_chest) and e.get_item_count(rocket) == 0 then
+    if not fetching then
       local a = defense.supplies(rec, plan.ammo, 1, plan.quality)
       if not a.lines[1] then
         if a.state == "wait" then return end
