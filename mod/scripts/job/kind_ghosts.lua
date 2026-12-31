@@ -43,9 +43,9 @@ local P = {}
 local function patch_raw(rec, need, stock)
   local e = rec.entity
   local out = {}
-  local left, other = {}, {} -- (`left`: what of each ore is in store and no item has used yet)
+  local left, other, held = {}, {}, {} -- (`left`: what of each ore is in store and no item has used yet; `held`: of the pack)
   for _, item in ipairs(sorted.keys(need)) do
-    local raw, _, used = raw_for(e, item, need[item], stock)
+    local raw, _, used = raw_for(e, item, need[item], stock, nil, held)
     for name, n in pairs(used) do stock(name, n) end
     for _, name in ipairs(sorted.keys(raw)) do
       local from = raw_source(rec, name, raw[name], stock)
@@ -210,8 +210,8 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
   end
   local function had()
     local stock = jobs_ghost_rules.makings(rec, by, need)
-    return function(name, used)
-      if not parts[name] then return stock(name, used) end
+    return function(name, used, whole)
+      if not parts[name] then return stock(name, used, whole) end
       if not used then return 0 end
     end
   end
@@ -665,7 +665,7 @@ local kind_ghosts = {
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil
       end
-      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts", by, unreached) -- (`unreached`: its far stock was left)
+      local ok, action, waiting = pcall(M.get_items, rec, {{g.item, want}}, "ghosts", by, unreached and g.item)
       if not ok then util.unexpected("ghosts: getting items", action) end
       if not ok then
         job.cant[key] = "couldn't get " .. g.item .. ": " .. (type(action) == "table" and action.message or tostring(action))

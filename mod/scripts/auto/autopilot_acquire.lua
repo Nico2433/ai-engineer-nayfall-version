@@ -451,15 +451,19 @@ local function acquire(rec, w, raw)
 end
 
 -- How many of an item a build can have without crafting or gathering, past what's held: what get_items' take would bring, asked of the
--- same row (`build`; `by`: the player whose order it is). `need`: how many are asked for, as what is worth the walk goes by it; nil: all
--- there is to bring (a given chest too far off for so few isn't had). `material`: it is
+-- same row (`build`; `by`: the player whose order it is). `need`: how many the whole of what is asked takes of it (handcraft's totals),
+-- as what is worth the walk goes by it; nil: all there is to bring (a given chest too far off for so few isn't had). `material`: it is
 -- for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
 -- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
   local asked = supply.have(rec, "build", {by = by, own_part = true})
   local made = supply.have(rec, "build", {by = by, own_part = true, made_of = true})
+  -- (Kept while the asker holds it, one call: a bill asks of each item on every pass.)
+  local kept = {}
   return function(item, material, need)
-    return ((material and made or asked)(item, need))
+    local key = item .. "/" .. tostring(material) .. "/" .. tostring(need)
+    kept[key] = kept[key] or (material and made or asked)(item, need)
+    return kept[key]
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -522,10 +526,16 @@ local function get_items(rec, w, list, label, opts)
   local unread, far_off
   local function places(name, need, most, exclude)
     local a = supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
-      look = look, made_of = not parts[name], own_part = true, near = parts[name] and opts and opts.near})
+      look = look, made_of = not parts[name], own_part = true})
     if a.state == "wait" then unread = unread or name end
     if parts[name] and a.no and a.no.code == "far" then far_off = words.made(a.no) end
-    return a.lines
+    -- (`opts.made`: the asker's count left this one's far stock out.)
+    if not (opts and opts.made == name) then return a.lines end
+    local out = {}
+    for _, line in ipairs(a.lines) do
+      if not (line.whose == "force" and line.far) then out[#out + 1] = line end
+    end
+    return out
   end
   local function free(line, name) return math.max(0, line.avail - (planned[line.unit .. name] or 0)) end
   local function fetch(line, name, n)
@@ -587,9 +597,27 @@ local function get_items(rec, w, list, label, opts)
   if next(short.raw) and not short.unknown then
     -- (What is listed comes out of its own buildings above or not at all: the walk there was weighed there.)
     local function may(line, name) return not (parts[name] and line.whose == "own") end
-    local function stock(name, n)
-      local sum, got = 0, taking[name] or 0
-      for _, line in ipairs(places(name, n and n + got or PLENTY, not n or parts[name])) do
+    -- (Counted and taken by the same ask: what the whole list takes of the item, past what was to be fetched before the count.)
+    local before = {}
+    -- (The counting passes ask the same again, and nothing is moved between them: each ask's lines are kept, as they were.)
+    local kept = {}
+    local function lines_of(name, need)
+      local key = name .. "/" .. need
+      if not kept[key] then
+        local out = {}
+        for i, line in ipairs(places(name, need, parts[name])) do
+          local copy = {}
+          for k, v in pairs(line) do copy[k] = v end
+          out[i] = copy
+        end
+        kept[key] = out
+      end
+      return kept[key]
+    end
+    local function stock(name, n, whole)
+      if not n then before[name] = taking[name] or 0 end
+      local sum = 0
+      for _, line in ipairs(lines_of(name, whole + before[name])) do
         local k = may(line, name) and free(line, name) or 0
         if n then
           k = math.min(k, n - sum)
@@ -601,7 +629,7 @@ local function get_items(rec, w, list, label, opts)
     end
     local want, avail = rest, {}
     for _ = 1, 3 do
-      local raw = looks(handcraft.expand, e, want, {stock = stock, avail = avail}).raw
+      local raw = looks(handcraft.expand, e, want, {stock = stock, avail = avail, totals = true}).raw
       want = {}
       for _, name in ipairs(sorted.keys(raw)) do
         local recipe = looks(M.smelt_recipe, rec, name, 0, true)
@@ -613,14 +641,15 @@ local function get_items(rec, w, list, label, opts)
     end
   end
   for _, t in ipairs(trips) do
-    local visit
-    if t.line.whose == "force" then
-      visit = {pos = t.line.entity.position, step = supply.step(rec, t.line, t.item, planned[t.key])}
+    local line, n = t.line, planned[t.key]
+    if line.whose == "force" then
+      local more = {exclude = {}, row = "build", by = opts and opts.by}
+      todo[#todo + 1] = {pos = line.entity.position, step = supply.step(rec, line, t.item, n, more)}
     else
-      visit = take(t.line.entity, t.item, planned[t.key])
-      visit.step.upto = supply.upto(rec, t.line.entity, t.item)
+      local visit = take(line.entity, t.item, n)
+      visit.step.upto = supply.upto(rec, line.entity, t.item)
+      todo[#todo + 1] = visit
     end
-    todo[#todo + 1] = visit
   end
   if #todo > 0 then
     local job, left = round(rec, todo, "taking what's needed from its chests and buildings", {collects = true})

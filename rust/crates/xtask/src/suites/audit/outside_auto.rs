@@ -138,7 +138,8 @@ async fn measured(server: &Server, name: &str, setup: &str, item: &str) -> R<ser
     server
         .until_every(name, 60.0, Duration::from_millis(300), async || {
             let out = modl(server, &format!("{HEAD}{measure}")).await?;
-            let seen: serde_json::Value = serde_json::from_str(out.trim()).map_err(|x| format!("{x}: {out}"))?;
+            let seen: serde_json::Value =
+                serde_json::from_str(out.trim()).map_err(|x| format!("{x}: {out}"))?;
             Ok((seen["unread"] != true).then_some(seen))
         })
         .await
@@ -150,16 +151,32 @@ pub(super) async fn at_hand(server: &Server) -> R<()> {
         let seen = measured(server, "bill_left", FAR_GIVEN, "'inserter'").await?;
         println!("BILL_LEFT {seen}");
         let does = seen["does"].as_str().unwrap_or_default();
-        crate::check!("audit", seen["bill"] == 0 && seen["take"] == 0, "bill_left: the bill counts what the take leaves: {seen}");
-        crate::check!("audit", does.contains("100 inserter") && does.contains("farther"), "bill_left: why they are left isn't said: {seen}");
+        crate::check!(
+            "audit",
+            seen["bill"] == 0 && seen["take"] == 0,
+            "bill_left: the bill counts what the take leaves: {seen}"
+        );
+        crate::check!(
+            "audit",
+            does.contains("100 inserter") && does.contains("farther"),
+            "bill_left: why they are left isn't said: {seen}"
+        );
         println!("ok bill_left");
     }
     if wanted("bill_missing") {
         let seen = measured(server, "bill_missing", FAR_FORCE, "'iron-stick'").await?;
         println!("BILL_MISSING {seen}");
         let does = seen["does"].as_str().unwrap_or_default();
-        crate::check!("audit", seen["bill"] == 50 && seen["take"] == 50, "bill_missing: the take brings what the bill says is missing: {seen}");
-        crate::check!("audit", does.starts_with("it: ") && does.contains("300.5"), "bill_missing: get_items doesn't go for them: {seen}");
+        crate::check!(
+            "audit",
+            seen["bill"] == 50 && seen["take"] == 50,
+            "bill_missing: the take brings what the bill says is missing: {seen}"
+        );
+        crate::check!(
+            "audit",
+            does.starts_with("it: ") && does.contains("300.5"),
+            "bill_missing: get_items doesn't go for them: {seen}"
+        );
         println!("ok bill_missing");
     }
     if wanted("bill_off") {
@@ -168,7 +185,14 @@ pub(super) async fn at_hand(server: &Server) -> R<()> {
         let seen = measured(server, "bill_off", &off, "'iron-stick'").await?;
         println!("BILL_OFF {seen}");
         let does = seen["does"].as_str().unwrap_or_default();
-        crate::check!("audit", seen["bill"] == 0 && seen["take"] == 0 && !does.contains("collect") && does.contains("not mine to take"), "bill_off: {seen}");
+        crate::check!(
+            "audit",
+            seen["bill"] == 0
+                && seen["take"] == 0
+                && !does.contains("collect")
+                && does.contains("not mine to take"),
+            "bill_off: {seen}"
+        );
         println!("ok bill_off");
     }
     if wanted("bill_short") {
@@ -183,7 +207,11 @@ pub(super) async fn at_hand(server: &Server) -> R<()> {
             })
             .await?;
         println!("BILL_SHORT {seen}");
-        crate::check!("audit", seen == 0, "bill_short: a chest below what it keeps counts {seen}");
+        crate::check!(
+            "audit",
+            seen == 0,
+            "bill_short: a chest below what it keeps counts {seen}"
+        );
         println!("ok bill_short");
     }
     Ok(())

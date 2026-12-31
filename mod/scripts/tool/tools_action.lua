@@ -261,11 +261,12 @@ end
 -- a raw one (autopilot's to_hand: both its own).
 jobs.to_hand = function(rec, by) return autopilot.to_hand(rec, by) end
 
--- (`by`: whose order what is got is for; nil: the engineer's own work. `near`: the asker's take has already left what of the list lies far.)
-jobs.get_items = function(rec, list, label, by, near)
+-- (`by`: whose order what is got is for; nil: the engineer's own work.)
+-- (`made`: an item whose own far stock the asker didn't count, so what is short of it is made, not fetched from there.)
+jobs.get_items = function(rec, list, label, by, made)
   autopilot.live_here(rec)
   return autopilot.nested(rec, function()
-    return autopilot.H.get_items(rec, autopilot.survey(rec), list, label, {by = by, near = near})
+    return autopilot.H.get_items(rec, autopilot.survey(rec), list, label, {by = by, made = made})
   end)
 end
 -- While a goal saves plates up to build with (cells' saving_plates), other work doesn't fetch plates.

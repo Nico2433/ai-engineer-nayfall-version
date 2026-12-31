@@ -117,9 +117,7 @@ async fn half_way(server: &Server) -> R<()> {
         println!("half way, {label}: {seen}");
         check!(
             "far-stock/half-way",
-            seen["first"].is_number()
-                && seen["failed"].is_null()
-                && seen["hit"] == true,
+            seen["first"].is_number() && seen["failed"].is_null() && seen["hit"] == true,
             "{label}: the machines get what it has, no job fails: {seen}"
         );
     }
