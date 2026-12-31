@@ -228,6 +228,7 @@ To add a job kind:
 | `knowledge/raids.lua` | What there is of a raid: an attacker's group, what the spawners keep out, the nests of a reading that reach a spot |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
+| `knowledge/remnants.lua` | Remnants a character can mine (some mods give the nests' corpses products): which by the prototype, where they lie, what leaves them. No source of anything planned |
 | `knowledge/turret_posts.lua` | Which turrets guard a place of ours and which stand out in the open, and which places taking some leaves bare |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
 | `knowledge/fuel.lua` | What burns on a world: `fuel_item`, the fuel carried to burner machines there; `instead`, what is held where nothing is to be had |

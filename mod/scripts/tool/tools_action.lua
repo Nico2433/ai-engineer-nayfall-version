@@ -97,7 +97,7 @@ tools.mine = function(rec, args)
   -- The same mine job, asked again while it runs (a crafting_done wake asking for what is already being mined): not
   -- started over, which would drop what it has mined and walked to; it is said to be running.
   local running = not args.targets and chain.find(rec, function(job)
-    return job.kind == "mine" and not job.auto and not job.targets and job.arg == args.name and job.wanted == (args.count or 10)
+    return job.kind == "mine" and not job.auto and not job.targets and job.arg == args.name and job.wanted == (args.count or job.every and job.wanted or 10)
   end)
   if running then
     local item = running.item

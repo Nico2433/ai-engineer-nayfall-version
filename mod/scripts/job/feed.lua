@@ -22,10 +22,26 @@ local M = {}
 M.OTHER_FILL = D.OTHER_FILL
 M.levels = D.levels
 M.amount = D.amount
+M.RESERVE = D.RESERVE
 
 -- The fuel `name` that `runs` of `recipe` take in a machine `proto` (feed_decide.batch).
 function M.batch(proto, recipe, runs, name)
   return D.batch(runs, recipe.energy / proto.get_crafting_speed(), rates.burner_watts(proto), prototypes.item[name].fuel_value)
+end
+
+-- The joules `runs` of `recipe` take in a burner `proto`.
+function M.joules(proto, recipe, runs) return runs * recipe.energy / proto.get_crafting_speed() * rates.burner_watts(proto) end
+
+-- THE answer to "does what is in it cover this?", by what it burns for, whatever the fuel: how many of `name` `machine` is still
+-- to be given to have `joules` to burn (what is burning and what its slot holds count), 0 when it has; and the step that takes
+-- another fuel out first (M.fuel_out), after which `name` covers what that one gave.
+function M.lacking(machine, joules, name)
+  local stored = machine.burner and machine.burner.remaining_burning_fuel or 0
+  local slot = machine.get_fuel_inventory()
+  for _, x in ipairs(slot and slot.get_contents() or {}) do stored = stored + x.count * prototypes.item[x.name].fuel_value end
+  local out = stored < joules and M.fuel_out(machine, name) or nil
+  if out then stored = stored - out.count * prototypes.item[out.item].fuel_value end
+  return math.max(0, math.ceil((joules - stored) / prototypes.item[name].fuel_value)), out
 end
 
 -- Whether a recipe a furnace of prototype `p` crafts takes `item`.
@@ -138,11 +154,13 @@ end
 --   brought(proto)   what came from elsewhere for this machine, or nil
 --   center()         where its fuel is looked for
 --   kept(machine, name)  only a hand machine of ours makes it, and this is none
--- The `ask` of one that shares nothing with a round: what is held of the world's fuel, looked for round `center`.
-function M.asked(rec, world, center)
+-- The `ask` of one that shares nothing with a round: what is held of the world's fuel, looked for round `center`, and what was
+-- brought for the machine (`outside`: goals.outside; nil for one whose fuel is its own, a farm's).
+function M.asked(rec, world, center, outside)
   local way = crafts.on_the_way(rec)
   return {world = world, spare = {[world] = rec.entity.get_item_count(world)}, quality = {},
-    free = function(name) return crafts.free(rec, name, "kit", way) end, center = function() return center end}
+    free = function(name) return crafts.free(rec, name, "kit", way) end, center = function() return center end,
+    brought = outside and function(proto) return outside.brought_fuel(rec, proto) end}
 end
 
 local function spare(ask, e, name, filter)
@@ -365,7 +383,7 @@ function M.change_recipe(e, machine, recipe)
     local took = e.insert(left)
     if took < left.count then
       left.count = left.count - took
-      e.surface.spill_item_stack{position = e.position, stack = left, force = e.force}
+      e.surface.spill_item_stack{position = e.position, stack = left, force = e.force, allow_belts = false}
     end
   end
   return has

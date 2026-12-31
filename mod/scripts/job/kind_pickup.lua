@@ -19,6 +19,7 @@ local smelter = require("scripts.core.smelter")
 local jobs_find = require("scripts.job.jobs_find")
 local by_type = require("scripts.core.built")
 local words = require("scripts.words.init")
+local remnants = require("scripts.knowledge.remnants")
 local entity_at = jobs_find.entity_at
 
 local P = {}
@@ -74,10 +75,11 @@ P.GONE = "gone before I got it (somebody else took it, or it was destroyed)"
 
 local kind_pickup = {
   start = function(rec, args)
-    -- Not wreckage: a destroyed building's remnants are a corpse, which a character can't mine.
-    local target = entity_at(rec.entity.surface, {x = args.x, y = args.y}, function(entity)
+    -- Not wreckage, unless its prototype lets a character mine it (a nest's, with some mods): and whatever stands there first.
+    local surface, at = rec.entity.surface, {x = args.x, y = args.y}
+    local target = entity_at(surface, at, function(entity)
       return entity.type ~= "resource" and entity.type ~= "corpse" and entity.minable
-    end)
+    end) or entity_at(surface, at, function(entity) return remnants.minable(entity.prototype) end)
     if not target then util.fail("Nothing to pick up at " .. serpent.line({args.x, args.y})) end
     -- A container the engineer didn't place itself, or one that holds items, has a role (kit, storage...) or is pinged is its owner's: take is the
     -- way to get things out of it. (Its own empty chests and the mod's internal pickups - no `external` - go as before.)

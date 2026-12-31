@@ -496,7 +496,7 @@ function M.describe(rec)
   local m = at.wait_from and at.item and (at.collect and at.collect[1] or at.target)
   if m and m.valid then d.doing = d.doing .. ", waiting for " .. at.item .. " at the " .. m.name .. " at " .. geometry.short_text(m.position) end
   if job.kind == "mine" then
-    d.wanted = job.wanted
+    d.wanted = job.every and "all" or job.wanted
     d.done = job.item and (rec.entity.get_item_count(job.item) - job.start_count) or job.mined
   end
   return d

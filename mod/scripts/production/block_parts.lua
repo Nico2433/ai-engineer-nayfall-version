@@ -232,7 +232,9 @@ function P.lacking(b, rec, left)
   for _, item in ipairs(not lack and sorted.keys(bill) or {}) do
     local ok, action, why = pcall(jobs.get_items, rec, {{item, bill[item]}}, "block")
     if ok and action then return table.concat(parts, ", "), nil, true end -- it is being got
-    local need = ok and why and why:match("needs ([%w%-_]+)")
+    local said = ok and why
+    while said and said.because and not said.needs do said = said.because end
+    local need = said and said.needs
     if need then
       b.lacks, b.lacks_stock = {[need] = 1}, true
       lack = need

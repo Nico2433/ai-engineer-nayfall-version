@@ -13,7 +13,6 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local cells = require("scripts.production.cells")
 local ap_core = require("scripts.auto.autopilot_core")
-local ap_survey = require("scripts.auto.autopilot_survey")
 local ap_actions = require("scripts.auto.autopilot_actions")
 local ap_layout = require("scripts.auto.autopilot_layout")
 local compat = require("scripts.compat.loader")
@@ -27,7 +26,6 @@ local FURNACE = ap_core.FURNACE
 local NORTH = ap_core.NORTH
 local state = ap_core.state
 local tell = ap_core.tell
-local fuel = ap_survey.fuel
 local take = ap_actions.take
 local round = ap_actions.round
 local can_place = ap_layout.can_place
@@ -407,6 +405,7 @@ H.gathers = function(rec, bill)
 end
 H.hand_machine = M.hand_machine
 H.hand_spot = M.hand_spot
+H.round, H.insert, H.visits_to = ap_actions.round, ap_actions.insert, ap_actions.visits_to
 -- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
 H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end
 
@@ -418,7 +417,7 @@ function P.nested(rec, fn, key)
   if key and s.nest_stack[key] then
     local c = rec.fuel_cycle
     -- (Said as a cycle only when it is the fuel's: the text of a real cycle carries "(cycle)" and may block the goal; this one only stops the nesting.)
-    return nil, (c and c.tick == game.tick and c.text) or {code = "needs_itself", key = key}, true
+    return nil, (c and c.tick == game.tick and c.text) or {code = "needs_itself", key = key, needs = key}, true
   end
   if s.nest >= 4 then return nil, {code = "too_deep"}, true end
   s.nest = s.nest + 1
@@ -509,12 +508,16 @@ function P.hand_smelt(rec, w, plate, short, recipe)
   local spot = furnace and furnace.position or M.hand_spot(rec, machine)
   if not spot then return nil, {code = "no_room_to_smelt", warm = by_recipe and true or nil, machine = machine, plate = plate} end
   -- (What this batch burns. A recipe machine's fuel it makes itself, and the first are few: two at most.)
-  local lit = feed.batch(proto, recipe.prototype, math.ceil(count / per), fuel_item)
+  local runs = math.ceil(count / per)
+  local lit = feed.batch(proto, recipe.prototype, runs, fuel_item)
   if by_recipe then lit = math.min(lit, 2) end
-  local add_fuel = math.max(0, lit - (furnace and fuel(furnace) or 0))
-  -- (Too little of another fuel in its slot: taken back, or ours doesn't go in.)
-  local fuel_out = furnace and add_fuel > 0 and feed.fuel_out(furnace, fuel_item)
-  if fuel_out then add_fuel = lit end
+  -- (A standing one: what it holds counts, and too little of another fuel is taken back, or ours doesn't go in.)
+  local add_fuel, fuel_out = lit, nil
+  if furnace then
+    -- (No more is asked of the slot than `lit` burns for: what it holds counts against a recipe machine's two.)
+    local joules = math.min(feed.joules(proto, recipe.prototype, runs), lit * prototypes.item[fuel_item].fuel_value)
+    add_fuel, fuel_out = feed.lacking(furnace, joules, fuel_item)
+  end
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
   if not furnace then list[#list + 1] = {item, 1} end

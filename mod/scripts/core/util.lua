@@ -288,6 +288,29 @@ function M.can_build(surface, force, name, p, dir, removable, adjacent, own_towe
   return M.can_place_cold(surface, force, name, p, dir, removable, adjacent, own_tower) and M.warm_ok(surface, name, p, dir)
 end
 
+-- can_build lets a character pass: a build walked up to steps out of its way (job/put_down). A script that puts one down at once
+-- asks this too, or a body inside it can neither walk nor get a path. The game also puts a building of even size half a tile off a
+-- tile's middle, where a search for a free place never looked. Where `name` asked for at `p` goes without covering a body: `p`
+-- where it does, else the first of the places beside it that covers none, takes it and is `fine`; nil: none. `facing(place)`: the
+-- game's direction it is built in there (nil: north): turned sideways, its sides change places.
+function M.off_bodies(surface, force, name, p, facing, fine)
+  local proto = prototypes.entity[name]
+  local function sides(at) return (facing and facing(at) or 0) / 4 end -- (0-3, as footprint)
+  local w, h = proto.tile_width, proto.tile_height
+  if sides(p) % 2 == 1 then w, h = h, w end
+  local x, y = geometry.snap(p.x, w), geometry.snap(p.y, h)
+  for i, o in ipairs({{0, 0}, {-1, 0}, {0, -1}, {-1, -1}}) do
+    local at = {x = x + (w % 2 == 0 and o[1] or 0), y = y + (h % 2 == 0 and o[2] or 0)}
+    local d = sides(i == 1 and p or at)
+    -- (A long one facing between two sides: the square of its longer side.)
+    local area = (d % 1 == 0 or w == h) and geometry.footprint(proto, at, d, 0) or geometry.box_around(at, math.max(w, h) / 2)
+    if surface.count_entities_filtered{area = area, type = "character", limit = 1} == 0 then
+      if i == 1 then return p end
+      if M.can_build(surface, force, name, at, d % 1 == 0 and d or 0) and (not fine or fine(at)) then return at end
+    end
+  end
+end
+
 -- The one marker for a result of what the engineer's script did that a player's character can't do by an action (the API has no build
 -- action for a character, no way to repair, a teleport out of a trap, the starting items): `result.by_script = what`, a short phrase the
 -- model reads as "this was not done the game's way" (joined to what it already says). Adds the field only; returns the result.

@@ -508,7 +508,7 @@
   },
   {
     "name": "mine",
-    "description": "Gather a named item by hand, or target an entity by name. Count is items gained. Mines the closest sources first, staying near where it started. At most 10 of a patch resource by hand; for more, call give or insert with the count. For a delivery or machine input use give or insert directly. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+    "description": "Gather a named item by hand, or target an entity by name. Count is items gained. Mines the closest sources first, staying near where it started. At most 10 of a patch resource by hand; for more, call give or insert with the count. Nest remnants (by what they give, e.g. biomass): all there are, wherever they lie, unless count is given. For a delivery or machine input use give or insert directly. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
     "input_schema": {
       "type": "object",
       "properties": {

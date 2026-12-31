@@ -76,13 +76,9 @@ local function room(e, takes, on)
   return e.get_main_inventory().count_empty_stacks() >= needs
 end
 
--- What `want` crafts of `recipe` would take off it, where the pack holds too little: nil when nothing it wears would do, else
--- {n = how many can then be made, takes = {[item] = n}, product, why = why not (nil: it may)}. `say` (`craft`'s `worn`):
--- true: even when the product isn't better for it; false: never.
-function M.ask(rec, recipe, want, say)
-  local e = rec.entity
-  local r = handcraft.named(e, recipe)
-  if not (r and handcraft.can(e, r)) or handcraft.count(e, r) >= want then return nil end
+-- The recipes of `want` crafts of `r` walked down with the pack first, then what it wears: the walk, what it wears, and what of
+-- that is of a quality hand-crafting can't take. Nil: it wears nothing.
+local function walk(e, r, want)
   local on, other = worn(e)
   if not next(on) and not next(other) then return nil end
   local main = e.get_main_inventory()
@@ -92,7 +88,30 @@ function M.ask(rec, recipe, want, say)
   for _, i in ipairs(r.ingredients) do
     if i.type == "item" then list[#list + 1] = {i.name, i.amount * want} end
   end
-  local plan = handcraft.expand(e, list, {avail = avail, stock = function(item) return on[item] and on[item].n or 0 end})
+  return handcraft.expand(e, list, {avail = avail, stock = function(item) return on[item] and on[item].n or 0 end}), on, other
+end
+
+-- Why `takes` doesn't come off it for `product` (or `recipe`), or nil.
+local function refusal(rec, takes, on, product, recipe, say)
+  if say == false then return {code = "kept_on"} end
+  if say ~= true then
+    for _, name in ipairs(sorted.keys(takes)) do
+      if not better(rec.entity, product, name, on[name].kind) then return {code = "not_better", product = product or recipe} end
+    end
+  end
+  return M.bad_moment(rec) or (not room(rec.entity, takes, on) and {code = "no_room_off"}) or nil
+end
+
+-- What `want` crafts of `recipe` would take off it: nil when it takes nothing it wears, else {n = how many can then be made,
+-- takes = {[item] = n}, product, why = why not (nil: it may)}. `say` (`craft`'s `worn`): true: what it wears is used wherever
+-- one would be made or spent, the pack's plates or not; false: never; nil: only where the pack holds too little and the product
+-- is better for it.
+function M.ask(rec, recipe, want, say)
+  local e = rec.entity
+  local r = handcraft.named(e, recipe)
+  if not (r and handcraft.can(e, r)) or (say ~= true and handcraft.count(e, r) >= want) then return nil end
+  local plan, on, other = walk(e, r, want)
+  if not plan then return nil end
   local product = handcraft.product(r.prototype)
   if next(plan.raw) then
     if want > 1 then return M.ask(rec, recipe, 1, say) end
@@ -106,17 +125,7 @@ function M.ask(rec, recipe, want, say)
   end
   local takes = plan.used
   if not next(takes) then return nil end
-  local why
-  if say == false then
-    why = {code = "kept_on"}
-  elseif say ~= true then
-    for _, name in ipairs(sorted.keys(takes)) do
-      if not better(e, product, name, on[name].kind) then
-        why = {code = "not_better", product = product or recipe}
-      end
-    end
-  end
-  why = why or M.bad_moment(rec) or (not room(e, takes, on) and {code = "no_room_off"}) or nil
+  local why = refusal(rec, takes, on, product, recipe, say)
   local mid = {} -- (what is made on the way, in the order it is made)
   for _, c in ipairs(plan.crafts) do
     local made = handcraft.product(prototypes.recipe[c[1]])
@@ -133,6 +142,19 @@ end
 
 -- "it takes the light-armor you wear", and with `a.why` why it isn't used.
 function M.said(a) return "it takes the " .. named(a.takes) .. " you wear" .. (a.why and (": " .. words.say(a.why)) or "") end
+
+-- Calls fn(lent) for the planning of what to fetch for `want` crafts of `recipe`: `lent` is what it wears that they use, though
+-- parts are still missing, and is counted as held meanwhile. Only where that was asked for (`say` true) and it may come off.
+function M.lending(rec, recipe, want, say, fn)
+  local e = rec.entity
+  local lent = {}
+  local r = say == true and handcraft.named(e, recipe)
+  if r and handcraft.can(e, r) then
+    local plan, on = walk(e, r, want)
+    if plan and next(plan.used) and not refusal(rec, plan.used, on, handcraft.product(r.prototype), recipe, say) then lent = plan.used end
+  end
+  return handcraft.lend(e, lent, fn, lent)
+end
 
 -- Whether one craft of `recipe` can be had now, what it wears counted when it may be.
 function M.can(rec, recipe)

@@ -151,7 +151,7 @@ const SHORT: &str = "local b = mod('block_build').get(storage.block) local rec =
     for name in pairs(b.to_craft or {}) do local left = 0 for _, g in ipairs(b.ghosts or {}) do if g.valid and g.ghost_name == name then left = left + 1 end end \
       if left > 0 and e.get_item_count(name) < left then local r = e.force.recipes[name] local takes = {} for _, i in ipairs(r and r.ingredients or {}) do takes[#takes + 1] = i.name .. ' ' .. i.amount * left .. ' held ' .. e.get_item_count(i.name) end \
         local ok, action, waiting = pcall(mod('jobs').get_items, rec, {{name, left}}, 'ghosts') \
-        out[name] = {left = left, takes = takes, ok = ok, action = ok and action and (action.kind .. ' ' .. tostring(action.describe or serpent.line(action.args))) or tostring(action), waiting = tostring(waiting)} end end \
+        out[name] = {left = left, takes = takes, ok = ok, action = ok and action and (action.kind .. ' ' .. tostring(action.describe or serpent.line(action.args))) or tostring(action), waiting = tostring(waiting and mod('words.init').say(waiting))} end end \
     rcon.print(helpers.table_to_json(out))";
 
 /// OWNER_DRY: every Lua piece of this suite asked once in a few minutes, to find the harness's own slips before a real run: the

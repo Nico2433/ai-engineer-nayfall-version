@@ -129,18 +129,17 @@ function P.init(M, shared)
     local surface = e.surface
     local fuel = goals.burner_fuel(proto, surface, e.force, home)
     if fuel then return fuel, true, {} end
-    local held = feed.choose(rec, proto, nil, feed.asked(rec, goals.work_fuel(e, 1), home))
+    local held = feed.choose(rec, proto, nil, feed.asked(rec, goals.work_fuel(e, 1), home, goals.outside))
     if held and e.get_item_count({name = held, quality = "normal"}) > 0 then return held, false, {} end
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
     local chests = containers.starters(surface, home)
-    for _, f in ipairs(reach.fuels()) do
-      if reach.burns(burner, f.name) then
-        for _, c in ipairs(chests) do
-          if c.get_item_count(f.name) > 0 then return f.name, false, chests end
-        end
+    local name = feed.first(proto, goals.work_fuel(e, 1), {function(fuel)
+      for _, c in ipairs(chests) do
+        if c.get_item_count(fuel) > 0 then return true end
       end
-    end
+    end})
+    if name then return name, false, chests end
     F.chest_at = game.tick + FLUID_CHEST_CHECK
     return nil, false, {}
   end
@@ -334,14 +333,20 @@ function P.init(M, shared)
     -- The upkeep of the line's machines (fuel, inserters' fuel, output carried by hand, input chests): all of them, or all but
     -- slot `skip`, whose fault is being dealt with. An action, or what it waits for; nothing when there's nothing to do.
     local function upkeep(skip)
-      local steps = {}
+      -- (`fuels`: the refills, visits of the round; `steps`: what is done in its order, and goes in front.)
+      local steps, fuels = {}, {}
+      local machines = {}
+      for _, sg in ipairs(fluid_line.slots(goal)) do machines[#machines + 1] = fluid_line.machine(rec, sg) end
+      -- (A machine whose way is sure death is left, and said; the others are kept going.)
+      local may = h.visits_to(rec, {machines})
       -- Each machine of the row in turn (a line of one: just the first): its fuel, its inserters' fuel, its output carried by hand
       -- while the inserter is out, its input chests stocked. `sg` is the goal as that slot sees it (fluid_line.slots).
       local function keep_slot(sg)
         local goal, b = sg, sg.block
         local F = b.fluid
-        local first = #steps
+        local first = #steps + #fuels
         local m = fluid_line.machine(rec, goal)
+        if m and not may(m) then return nil end
         local fi = m and m.prototype.burner_prototype and m.get_fuel_inventory()
         if fi and fi.is_empty() then
           local fuel, made, chests = fluid_fuel(rec, goal, m.prototype, home)
@@ -354,7 +359,7 @@ function P.init(M, shared)
             local takes, got = containers.take_from(chests, fuel, math.max(0, FLUID_FUEL - held))
             for _, st in ipairs(takes) do steps[#steps + 1] = st end
             if held + got > 0 then
-              steps[#steps + 1] = {action = "insert", item = fuel, count = math.min(FLUID_FUEL, held + got), x = m.position.x, y = m.position.y}
+              fuels[#fuels + 1] = h.insert(m, fuel, math.min(FLUID_FUEL, held + got))
             end
           end
         end
@@ -364,13 +369,14 @@ function P.init(M, shared)
           local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
           if not (ifuel and ifuel.is_empty()) then return false end
           -- (The fuel the round would give it: what is held for something else isn't burnt.)
-          local ask = feed.asked(rec, goals.work_fuel(e, 1), ins.position)
+          local ask = feed.asked(rec, goals.work_fuel(e, 1), ins.position, goals.outside)
           local pick = feed.choose(rec, ins.prototype, ins, ask)
           local q = pick and ask.quality[pick] or "normal"
           local held = pick and e.get_item_count({name = pick, quality = q}) or 0
           if held > 0 then
-            steps[#steps + 1] = {action = "insert", item = pick, quality = q, count = math.min(util.PRIME_FUEL, held),
-              x = ins.position.x, y = ins.position.y, expect_unit = ins.unit_number}
+            local visit = h.insert(ins, pick, math.min(util.PRIME_FUEL, held))
+            visit.step.quality, visit.step.expect_unit = q, ins.unit_number
+            fuels[#fuels + 1] = visit
             return true
           end
           return false
@@ -391,7 +397,7 @@ function P.init(M, shared)
           steps[#steps + 1] = {action = "insert", item = goal.item, count = made_n, x = chest.position.x, y = chest.position.y}
         end
         -- The input chests of a recipe taking items besides its fluid are kept stocked (feed_fluid_inputs).
-        if not out_of_fuel or #steps == first then
+        if not out_of_fuel or #steps + #fuels == first then
           local action, waiting = feed_fluid_inputs(rec, w, goal, h, steps)
           if action or waiting then return action, waiting end
         end
@@ -404,9 +410,10 @@ function P.init(M, shared)
           if action or waiting then return action, waiting end
         end
       end
-      if #steps > 0 then
-        return {kind = "steps", describe = "keeping the " .. goal.item .. " fluid line going", args = {steps = steps},
-          info = {label = goal.item .. " fluid line"}}
+      if #steps + #fuels > 0 then
+        local action, why = h.round(rec, fuels, "keeping the " .. goal.item .. " fluid line going", {first = steps, may = may})
+        if action then action.info = {label = goal.item .. " fluid line"} end
+        return action, why
       end
       return nil
     end

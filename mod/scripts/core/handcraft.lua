@@ -62,6 +62,10 @@ end
 -- One such call.
 function M.look(e, fn, ...) return M.looks(e)(fn, ...) end
 
+-- Calls fn with `items` ({[item] = n}) counted by M.expand as `e`'s own, after what it holds: what it wears and may use
+-- (crew/gear_swap.lua), for those who plan what to fetch and don't ask about that.
+function M.lend(e, items, fn, ...) return util.during(M, "lent", {e = e, items = items}, fn, ...) end
+
 -- How many of `item` one craft of `recipe` (a prototype or LuaRecipe) makes, on average.
 function M.makes(recipe, item)
   local n = 0
@@ -83,17 +87,8 @@ function M.gives(recipe, item)
   return M.makes(recipe, item) > taken
 end
 
--- What the recipe prototype `recipe` is for, where one name is wanted: its main product, else the item it is named after,
--- else the first item it gives.
-function M.product(recipe)
-  if recipe.main_product then return recipe.main_product.name end
-  local first
-  for _, p in ipairs(recipe.products) do
-    if p.name == recipe.name then return p.name end
-    if p.type == "item" then first = first or p.name end
-  end
-  return first
-end
+-- (core/proto's, where core/group can ask it too: this file requires util, which requires group.)
+M.product = proto.product
 
 -- How many of `item` one craft of `recipe` gives for certain (0 for a roll): what the crafts for a count are worked out by.
 function M.sure(recipe, item)
@@ -270,11 +265,17 @@ function M.expand(e, list, opts)
   local out = {raw = {}, crafts = opts.crafts or {}, mid = {}, used = {}}
   local avail, extra, path = opts.avail or {}, {}, {}
   local limit = opts.depth or DEPTH
+  local lent, lends = M.lent and M.lent.e == e and not opts.fresh and M.lent.items, {}
   local function need(name, n, depth)
     if not opts.fresh then
       if avail[name] == nil then avail[name] = e.get_item_count(name) end
       local use = math.min(avail[name], n)
       avail[name], n = avail[name] - use, n - use
+    end
+    if n > 0 and lent and lent[name] then
+      lends[name] = lends[name] or lent[name]
+      local use = math.min(lends[name], n)
+      lends[name], n = lends[name] - use, n - use
     end
     if n > 0 and opts.stock then
       if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name) or 0 end

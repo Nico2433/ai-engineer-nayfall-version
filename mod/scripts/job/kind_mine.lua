@@ -8,6 +8,9 @@ local engineer = require("scripts.crew.engineer")
 local sources = require("scripts.knowledge.sources")
 local imports = require("scripts.knowledge.imports")
 local site = require("scripts.knowledge.site")
+local remnants = require("scripts.knowledge.remnants")
+local sorted = require("scripts.core.sorted")
+local words = require("scripts.words.init")
 local jobs_walking = require("scripts.job.jobs_walking")
 local approach = jobs_walking.approach
 local jobs_find = require("scripts.job.jobs_find")
@@ -24,6 +27,8 @@ local BITER_RADIUS = how_near.mine
 
 local ROAMING = enemies.ROAMING_TYPES
 local AVOID_UNITS = 50 -- the nearest roaming units kept clear of
+local EVERY = 1000000 -- `wanted` of an order for remnants without a count: all there are
+local BASE_LOOK = 100 -- round a remnant, for a nest or worm that keeps it (past the widest a worm keeps off)
 
 -- A finished hand-mine: counted per item in the autopilot's record (`rec.auto.hand_mined`, what a recurring raw demand is made of), from the job's
 -- own result, not from what the inventory held before and after.
@@ -50,6 +55,7 @@ local function mined_result(rec, result, job)
   local out = job and job.unreached
   if out then result.note = (result.note and (result.note .. ". ") or "") .. "Passed over " .. out.n .. " out of reach: " .. out.why end
   if job and job.start_held then result.got = gained(rec.entity, job) end -- (a job from an old save has no start_held)
+  if job and job.left then result.remnants = job.taken end
   if result.item and (result.mined or 0) > 0 and rec.auto then
     rec.auto.hand_mined = rec.auto.hand_mined or {}
     rec.auto.hand_mined[result.item] = (rec.auto.hand_mined[result.item] or 0) + 1
@@ -73,6 +79,36 @@ local function scan(job, e)
   end
   job.scan = {tick = game.tick, at = util.pos(e.position), roaming = roaming, towers = towers}
   return job.scan
+end
+
+-- The nearest remnant to go for, wherever it lies: not one given up, nor near what is in `avoid` or an enemy's nest or worm.
+local function next_remnant(e, job, avoid, off)
+  -- (The whole surface only when none near may be had.)
+  for _, radius in ipairs({remnants.NEAR, false}) do
+    for _, c in ipairs(remnants.around(e.surface, job.left, e.position, radius or nil)) do
+      local p = c.position
+      if not (job.skip[p.x .. "," .. p.y] or (off and off(p)) or util.base_near(avoid, p)
+        or util.base_near(util.enemy_bases(e.surface, p, BASE_LOOK, e.force), p)) then return c end
+    end
+  end
+end
+
+-- The nothing-had failure of an item some remnants give as well: what was looked for of both.
+local function none_had(job, e, why, walk)
+  local both = job.named and remnants.giving(job.item)
+  if not (both and both[1]) then util.fail(why, walk) end
+  local lie = #remnants.around(e.surface, both, e.position)
+  util.fail({code = "nor_remnants", because = why, other = lie > 0 and {code = "remnants_left", n = lie} or remnants.none(both)}, walk)
+end
+
+-- Of `names`, those to go on to after the remnants: sources.by_yield's first list. Nil when none gives `item` for sure.
+local function sure_of(item, names)
+  local first = sources.by_yield(item, names)
+  if first then return first end
+  -- (Nothing to split: all of them are sure, or none is.)
+  for _, name in ipairs(names) do
+    if select(2, sources.yield(name, item)) then return names end
+  end
 end
 
 local kind_mine = {
@@ -101,14 +137,35 @@ local kind_mine = {
     if args.targets then job.targets, job.wanted = true, args.targets end
     job.start_count = item and rec.entity.get_item_count(item) or 0
     job.start_held = held(rec.entity)
+    -- Remnants that give what is asked for come first: they are gone in minutes, the other sources stay. Without a count, all
+    -- of those that lie about, and no other source.
+    local only = item and remnants.minable(prototypes.entity[names[1]])
+    local left = only and names or named and remnants.giving(item)
+    if left and left[1] then
+      if only and not remnants.nearest_first(surface, left, here)[1] then util.fail(remnants.none(left)) end
+      job.left, job.taken, job.took = left, 0, {}
+      if only or next_remnant(rec.entity, job, bases) then
+        -- (With a count they don't reach, on only to a source that gives it for sure: a farm isn't felled for one in a hundred.)
+        local sure = args.count and not only and sure_of(item, names)
+        if sure then job.names = sure
+        else only, job.names = true, left end
+        if not args.count then job.every, job.wanted = true, EVERY end
+        job.only = only or nil
+      else job.left, job.taken, job.took = nil, nil, nil end
+    end
     -- Sources giving the item only now and then (peat's wood) are mined only when no sure one is in reach.
-    if item and #names > 1 then job.first, job.rest = sources.by_yield(item, names) end
+    if item and #job.names > 1 and not job.left then job.first, job.rest = sources.by_yield(item, job.names) end
     return job
   end,
   tick = function(rec, job)
     local e = rec.entity
     -- (A target counts once gone: a mined one, or one taken by something else meanwhile, which the recheck
     -- after the job sees.)
+    -- (A remnant gone: taken by this one only if the pack gained; else its time was up.)
+    if job.had and job.target and not job.target.valid then
+      if e.get_item_count(job.item) > job.had then job.taken, job.took[job.aim] = job.taken + 1, true end
+      job.target, job.had = nil, nil
+    end
     if job.direct and M.direct_tick(rec, job, job, job.start_count + job.wanted) then return nil end
     if job.targets and job.target and not job.target.valid then job.mined, job.target = job.mined + 1, nil end
     local progress = (not job.targets and job.item) and (e.get_item_count(job.item) - job.start_count) or job.mined
@@ -168,16 +225,17 @@ local kind_mine = {
       local function pick(names, put_off)
         return M.nearest(e.surface, names, e.position, job.skip, nil, avoid, job.home, want, towers, put_off)
       end
-      if job.first then
+      target = job.left and next_remnant(e, job, avoid, off) or nil
+      if not target and job.first then
         target = pick(job.first, off)
         -- (None within reach: by-products only from now on, without these wide searches again.)
         if not target then job.first = nil end
       end
-      target = target or pick(job.rest or job.names, off)
+      target = target or not job.only and pick(job.rest or job.names, off) or nil
       -- (Only what lies by such a spot is left: the nearest of it is tried, and failing that too all of it is given up.)
       job.last_try = nil
       if not target and off then
-        target = pick(job.names)
+        target = job.left and next_remnant(e, job, avoid) or not job.only and pick(job.names) or nil
         job.last_try = target and true or nil
       end
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
@@ -189,8 +247,19 @@ local kind_mine = {
         engineer.halt(rec)
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
-        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}, job) end
-        if job.unreached then util.fail("None of it can be reached: " .. job.unreached.why, job.unreached.walk) end
+        local note = "nothing left nearby"
+        if job.left then
+          local lie = #remnants.around(e.surface, job.left, e.position)
+          local of_them = lie > 0 and {code = "remnants_left", n = lie}
+            or next(job.took) and remnants.over(sorted.keys(job.took)) or remnants.none(job.left)
+          note = words.say(job.only and of_them or {code = "nor_remnants", because = note, other = of_them})
+        end
+        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = note}, job) end
+        if job.unreached then none_had(job, e, "None of it can be reached: " .. job.unreached.why, job.unreached.walk) end
+        if job.only then
+          local lie = #remnants.around(e.surface, job.left, e.position)
+          util.fail(lie > 0 and {code = "remnants_left", n = lie} or remnants.none(job.left))
+        end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then
@@ -199,8 +268,8 @@ local kind_mine = {
         end
         -- An item this planet never gives (Lignumis's iron ore): who can bring it.
         local away = job.item and imports.away_text(e.force, e.surface, job.home, job.item, nil, job.wanted)
-        if away then util.fail(away .. (M.far_note and M.far_note(rec, job.item, math.max(1, job.wanted - progress)) or "")) end
-        util.fail("None found within " .. sources.REACH .. " tiles" ..
+        if away then none_had(job, e, away .. (M.far_note and M.far_note(rec, job.item, math.max(1, job.wanted - progress)) or "")) end
+        none_had(job, e, "None found within " .. sources.REACH .. " tiles" ..
           (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or "") .. (job.item and M.far_note and M.far_note(rec, job.item, math.max(1, job.wanted - progress)) or ""))
       end
     end
@@ -229,6 +298,8 @@ local kind_mine = {
       engineer.halt(rec)
       util.fail("Inventory full after mining " .. progress)
     end
+    job.had = target.type == "corpse" and job.left and e.get_item_count(job.item) or nil
+    job.aim = job.had and target.name -- (a mined one can't be asked its name)
     engineer.mine(e, target)
     -- Give up on a target that isn't being mined (e.g. something in the way), and try another.
     local mining = e.character_mining_progress

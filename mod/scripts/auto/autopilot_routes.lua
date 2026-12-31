@@ -1,7 +1,6 @@
 -- Which route keep-busy takes (vanilla build order or general goals) and the general route: route, goal_making, autonomous rates, reconcile_science (goal science), carry_out, general, settle.
 
 local words = require("scripts.words.init")
-local base_supply = require("scripts.job.base_supply")
 local util = require("scripts.core.util")
 local core_labs = require("scripts.core.labs")
 local crafts = require("scripts.crew.crafts")
@@ -334,7 +333,7 @@ function P.carry_out(rec, w, intent)
       -- (Once what it needs is held, the trigger is tried: hand-crafting takes from the inventory.)
       local held = true
       for _, n in ipairs(intent.needs or {}) do
-        if n:sub(1, 2) == "f:" or M.held(rec, n) < 1 then held = false; break end
+        if n:sub(1, 2) == "f:" or goals.outside.have(rec, n) < 1 then held = false; break end
       end
       if held then
         local action, waiting = M.unlock.advance(rec, w, tech, H)
@@ -366,13 +365,6 @@ function P.machines_working(rec)
     end
   end
   return false
-end
-
--- How many of `item` the engineer has where it can take them: its inventory, its own chests and those given to it.
-function P.held(rec, item)
-  local n = rec.entity.get_item_count(item)
-  for _, chest in ipairs(base_supply.chests_holding(rec, item)) do n = n + chest.get_item_count(item) end
-  return n
 end
 
 -- What's done toward an intent, for the record: a craft trigger's credited crafts, a goal's id, status and
@@ -543,7 +535,7 @@ function P.pursue(rec, w, r, intent, goal_why)
   if held then act, why = nil, held end
   r.progress = M.progress_of(rec, intent)
   -- (What the owner brought got it going: said once, and the milestone moved on.)
-  local done = M.milestones.after(r, intent.key, ask, function(item) return M.held(rec, item) end)
+  local done = M.milestones.after(r, intent.key, ask, function(item) return (goals.outside.have(rec, item)) end)
   if done == "got" then tell(rec, "Got what I asked for (" .. intent.text .. "): carrying on.") end
   if done then r.woken = nil end
   if act then

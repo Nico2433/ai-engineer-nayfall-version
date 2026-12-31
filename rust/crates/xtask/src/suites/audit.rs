@@ -23,7 +23,9 @@ mod owners;
 mod parts;
 mod place;
 mod poles;
+mod remnants;
 mod robot_rebuild;
+mod second;
 mod smelting;
 mod spots;
 mod state;
@@ -68,6 +70,7 @@ pub async fn run() -> R<()> {
         })
         .await?;
     }
+    remnants::own_world(space_age).await?;
     // (Every one asked, so that each counts as run.)
     if tiers::MODDED.iter().filter(|name| wanted(name)).count() == 0 {
         return Ok(());
@@ -285,6 +288,9 @@ async fn body(server: &Server) -> R<()> {
     owners::goal_recipe(server).await?;
     owners::research_first(server).await?;
     owners::chance_told(server).await?;
+    second::upgraded_fuel_chest(server).await?;
+    second::pad_import(server).await?;
+    second::ordered_chest(server).await?;
     waits::starved_maker(server).await?;
     waits::spare_maker(server).await?;
     waits::set_aside(server).await?;

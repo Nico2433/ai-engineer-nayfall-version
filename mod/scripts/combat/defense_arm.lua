@@ -255,7 +255,7 @@ function M.arm(rec, args)
       n = n - coming
     end
     if n <= 0 then return coming end
-    return coming + craft(rec, name, n, args.quiet, by)
+    return coming + craft(rec, name, n, args.quiet, by, true) -- (for itself: what it wears is used first)
   end
   local read = not args.unread
   local make_ammo = make -- (the kit's own pass takes no plates a goal is saving for its gun's magazines either; `make` is shadowed below)
@@ -291,6 +291,11 @@ function M.arm(rec, args)
     return lacks(rounds, 10, function(a) return ammo_value(a, enemies) end)
   end
   local notes = {}
+  -- What it wears goes into `name`, but may not come off: said, as the new one is made from plates.
+  local function why_kept(name)
+    local a = read and gear_swap.ask(rec, name, 1, true)
+    if a and a.why then notes[#notes + 1] = name .. " is made from plates: " .. gear_swap.said(a) end
+  end
   local at, why_there = M.arm_target(rec, args)
   local enemies = threat.enemies(e.surface, e.force, at, threat.ARMING)
   local incoming = threat.incoming(enemies)
@@ -331,6 +336,7 @@ function M.arm(rec, args)
       if v and v > best_worth and main.get_item_count(g) == 0 and gear_swap.can(rec, g) and would_wear(g) then better, best_worth = g, v end
     end
   end)
+  if better then why_kept(better) end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   -- What would be better but for what it wears, and why that stays on (`craft` says the same).
   local function kept_on(names, beats)
@@ -436,6 +442,7 @@ function M.arm(rec, args)
       if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and gear_swap.can(rec, a) then better_armor = a end
     end
   end)
+  if better_armor then why_kept(better_armor) end
   if better_armor and make(better_armor, 1) > 0 then crafting[#crafting + 1] = better_armor end
   if not better_armor then kept_on(items_of_type("armor"), function(x) return armor_value(x, incoming) > best end) end
   if read and not worn.valid_for_read and not better_armor then

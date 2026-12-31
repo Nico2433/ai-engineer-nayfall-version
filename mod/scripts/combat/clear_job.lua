@@ -140,10 +140,10 @@ function stages.combat(rec, job)
   if v.type == "car" and game.tick % 60 == 0 then _, left = defense.vehicle_fuel(e, v) end -- (once a second: it counts pack and trunk)
   if left then
     if left <= 0 then
-      job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "out of fuel", health = math.floor(v.health)}
+      job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = words.say({code = "out_of_fuel"}), health = math.floor(v.health)}
       engineer.leave_vehicle(rec)
       cease(rec)
-      local why = "the " .. route.name(v) .. " ran out of fuel and I got out"
+      local why = words.say({code = "veh_ran_dry", vehicle = route.name(v)})
       return clear_walk.fall_back(rec, job, why)
     end
     if left < clear_vehicle.FUEL_RESERVE then return leave("the " .. route.name(v) .. " was running out of fuel") end
@@ -155,7 +155,7 @@ function stages.combat(rec, job)
     if not inv[plan.gun].valid_for_read then
       -- (The best safe kind of all it holds, trunk and pack, against what is there; the plan follows the ammo it ends with.)
       local ok, held = retarget(rec, job, v)
-      if not ok then return leave("the " .. route.name(v) .. " ran out of " .. plan.ammo .. "; still held: " .. held) end
+      if not ok then return leave("the " .. route.name(v) .. " ran out of " .. plan.ammo .. "; still held: " .. words.say(held)) end
       engineer.aim(rec, {slot = plan.gun, vehicle = v})
     end
   end
@@ -190,7 +190,7 @@ function stages.combat(rec, job)
 end
 function stages.leave(rec, job)
   local e, v, plan = rec.entity, job.plan.vehicle, job.plan
-  if not (v.valid and e.vehicle == v) then return finish(rec, job, job.leave_why or "the vehicle is gone") end
+  if not (v.valid and e.vehicle == v) then return finish(rec, job, job.leave_why and words.say(job.leave_why) or "the vehicle is gone") end
   if game.tick % 15 == 0 then tune_ammo(rec, job, v, plan, nil) end
   local center = job.center or e.position
   local shot = aim(e, job, v.position, plan.range)
@@ -220,8 +220,8 @@ function stages.leave(rec, job)
     -- (A car or tank is there once it stands there, braked below: from full speed that takes some twenty tiles, out again when it
     -- was passing.)
     if there then job.parked = v.type == "spider-vehicle" or math.abs(v.speed) <= 0.01
-    elseif left and left <= 0 then job.parked, job.abandoned = true, "out of fuel"
-    elseif game.tick - job.home_since > 120 * 60 then job.parked, job.abandoned = true, "stuck on the way back"
+    elseif left and left <= 0 then job.parked, job.abandoned = true, {code = "out_of_fuel"}
+    elseif game.tick - job.home_since > 120 * 60 then job.parked, job.abandoned = true, {code = "stuck_on_way_back"}
     else
       -- (Straight at it by the same steering that circles a target: round what is in the way, never stopping, no path asked for.)
       local m = job.orbit
@@ -233,12 +233,12 @@ function stages.leave(rec, job)
   cease(rec)
   if not motion.stopped(v) then return end
   if job.abandoned then
-    job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = job.abandoned, health = math.floor(v.health)}
+    job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = words.say(job.abandoned), health = math.floor(v.health)}
   elseif v.health < (job.full or v.health) * 0.4 then
-    job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = "wrecked (" .. math.floor(v.health) .. " health left)"}
+    job.left_vehicle = {vehicle = route.name(v), at = util.pos(v.position), why = words.say({code = "wrecked_left", health = math.floor(v.health)})}
   end
   if v.get_driver() == e then engineer.leave_vehicle(rec) end
-  if job.leave_why then return finish(rec, job, job.leave_why) end
+  if job.leave_why then return finish(rec, job, words.say(job.leave_why)) end
   next_stage(job, "pick")
 end
 -- A sally's arming, from what is held, in a tick of its own (a few ms, apart from the weighing that sent it).
@@ -407,8 +407,7 @@ local function stalled(rec, job)
   local left = #alive(job.all)
   if not job.left_count or left < job.left_count or not job.fell_at then job.left_count, job.fell_at = left, game.tick end
   if game.tick - job.fell_at <= STALL_TICKS then return end
-  local why = "nothing has fallen in " .. math.floor(STALL_TICKS / 3600) .. " minutes (" .. left .. " of " .. #job.all .. " nests and worms stand; I was at '" ..
-    tostring(job.stage) .. "'): giving up here"
+  local why = {code = "clear_stalled", minutes = math.floor(STALL_TICKS / 3600), left = left, all = #job.all, stage = job.stage}
   local v = job.plan and job.plan.vehicle
   if v and v.valid and rec.entity.vehicle == v then
     job.leave_why, job.since = why, game.tick
@@ -416,7 +415,7 @@ local function stalled(rec, job)
     return true
   end
   cease(rec)
-  return true, finish(rec, job, why)
+  return true, finish(rec, job, words.say(why))
 end
 local function run(rec, job)
   local done, result
@@ -427,7 +426,7 @@ local function run(rec, job)
     local why = roamer_alarm(rec, job)
     if why then return clear_walk.fall_back(rec, job, why) end
   end
-  if job.turrets then clear_walk.tally(job) end
+  if job.turrets then clear_walk.tally(job) clear_walk.retake(rec, job) end
   -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
   if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
   return stages[job.stage](rec, job)
@@ -753,12 +752,12 @@ function M.tool(rec, args)
         note = "I fetch and craft what the fight lacks, then judge it again; job_done says what was cleared, job_failed what is missing."}
     end
     if not looking then
-      if no then why = why .. " - " .. no end
+      if no then why = why .. " - " .. words.say(no) end
       rec.defense = rec.defense or {}
       rec.defense.clear_refused = {key = gear_key(rec, may_fetch and defense.kit.fetch_plan(rec, arm_args.more, arm_args.vehicle) or {}), tick = game.tick, x = found[1][1].position.x, y = found[1][1].position.y}
-      if same_refusal then why = why .. ". The same gear is on me and in your chests as at the last refusal of this fight: it needs other gear, not another trip" end
+      if same_refusal then why = {code = "same_gear", because = why} end
       util.fail("Not started, the nearest group (at " .. serpent.line(util.pos(found[1][1].position)) .. ", " .. #found[1] ..
-        " nests and worms) can't be beaten with what I have: " .. why)
+        " nests and worms) can't be beaten with what I have: " .. words.say(why))
     end
   end
   -- (What it says as it sets off is what `pick` will: the siege's load with it.)
@@ -775,7 +774,7 @@ function M.tool(rec, args)
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.set_off = clear_walk.announce(rec, job, plan, found[1])
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why, may_end_short = plan.may_end_short, against = against, estimate = plan.estimate, turret_choice = plan.choice,
+    vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why and words.say(plan.why), may_end_short = plan.may_end_short, against = against, estimate = plan.estimate, turret_choice = plan.choice,
     spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
   -- (Area ammo wished for and not held: said here, with how much more it would do against what is there.)
   if plan.vehicle and plan.vehicle.valid then
