@@ -1,6 +1,8 @@
 //! Cases from the outside audit of knowledge/, core/, tool/ and events/.
-use super::{case, case_now, wanted};
-use crate::server::Server;
+use super::{case, case_now, ready, wanted};
+use crate::harness::with_server;
+use crate::server::{Server, StartOptions};
+use crate::suites::ports;
 use crate::suites::util::wait_ticks;
 use crate::{R, check};
 use serde_json::json;
@@ -315,11 +317,28 @@ pub(super) async fn cases(server: &Server) -> R<()> {
 }
 
 /// Cases that need a mod of their own in the game.
-pub(super) const MODDED: &[&str] = &["aai_gone"];
+const MODDED: &[&str] = &["aai_gone"];
+
+/// Those of `MODDED` asked for, in a game of their own with that mod.
+pub(super) async fn own_world(space_age: bool) -> R<()> {
+    if MODDED.iter().filter(|name| wanted(name)).count() == 0 {
+        return Ok(());
+    }
+    let options = StartOptions {
+        space_age,
+        fixture_mods: vec![fixture()],
+        ..StartOptions::port(ports::AUDIT)
+    };
+    with_server("audit", options, async |server: &Server| {
+        ready(server).await?;
+        modded(server).await
+    })
+    .await
+}
 
 /// A mod by the name of AAI Programmable Vehicles whose remote interface loses the unit it was asked about, and on asking has
 /// none of `get_units` at all.
-pub(super) fn fixture() -> (String, Vec<(String, String)>) {
+fn fixture() -> (String, Vec<(String, String)>) {
     let info = r#"{"name":"aai-programmable-vehicles","version":"9.9.9","title":"unit swap fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
     let control = r#"local unit = {
   get_unit_by_entity = function(v) storage.vehicle = v return {unit_id = 7, mode = "vehicle"} end,
@@ -342,7 +361,7 @@ end})"#;
 }
 
 /// Getting into a vehicle never ends in a Lua error for what that mod does or lacks.
-pub(super) async fn modded(server: &Server) -> R<()> {
+async fn modded(server: &Server) -> R<()> {
     case(
         server,
         "aai_gone",
