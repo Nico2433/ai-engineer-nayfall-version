@@ -57,7 +57,7 @@ function M.priority(list, at, resist, held, range, round)
       end
       local score = (k.dps + 0.05 * en.health) / (1 + math.max(d - k.reach, 0) / k.speed / 60 / 4)
       local bites = can_bite(d, k, round)
-      if bites then score = k.dps / math.max(en.health, 1) end
+      if bites then score = k.dps / math.max(en.health, 1) * (1 - d * 1e-6) end -- (of two alike, the nearer)
       if not best_score or (bites and not best_bites) or (bites == best_bites and score > best_score) then
         best, best_score, best_bites = en, score, bites
       end

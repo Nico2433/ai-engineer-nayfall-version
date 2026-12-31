@@ -212,8 +212,8 @@ function M.engage(rec)
   end
   if #guns == 0 then return nil end
   local held = rec.engage
-  local round = 0 -- (the slowest of them: what comes meanwhile can't be answered)
-  for _, s in ipairs(guns) do round = math.max(round, 1 / s.stats.rate) end
+  local round = 0 -- (the slowest of them, a second at most: what comes meanwhile can't be answered)
+  for _, s in ipairs(guns) do round = math.min(math.max(round, 1 / s.stats.rate), 1) end
   local target, best = threat.priority(enemies.near(e.surface, e.force, e.position, widest, enemies.ROAMING_TYPES), e.position, threat.worn(e), held, nil, round)
   if not best then return nil end
   local tresist = threat.resistances(target.prototype)
