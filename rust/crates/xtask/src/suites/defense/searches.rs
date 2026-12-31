@@ -43,15 +43,21 @@ async fn brief_tells_trees_by_a_tower(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// With no chest named, spare gear goes to the nearest chest that may be named: not the nearer one a belt line burns from.
+/// With no chest named or pointed at, spare gear goes into none, however near: it asks for a kit chest.
 async fn stow_asks_may_name(server: &Server) -> R<()> {
-    let got = ask(server, "local fuel = chest(3.5, 0.5) local plain = chest(8.5, 0.5) e.insert{name = 'battery-equipment', count = 1} \
-        storage.goals = storage.goals or {} local had = storage.goals[99] \
-        storage.goals[99] = {list = {{status = 'ACTIVE', surface = s.name, block = {belt = {fuel_chest = fuel.position}}}}} \
-        mod('kit').stow(rec, {items = {{item = 'battery-equipment', count = 1}}}) local to = rec.job.steps[1].x \
-        storage.goals[99] = had mod('jobs').cancel(rec) fuel.destroy() plain.destroy() rcon.print(helpers.table_to_json({to = to}))").await?;
-    check_eq!("defense/searches-stow", got["to"], json!(8.5), "{got}");
-    println!("searches stow: gear stays out of the line's fuel chest");
+    let got = ask(server, "local plain = chest(8.5, 0.5) e.insert{name = 'battery-equipment', count = 1} \
+        local ok, why = pcall(mod('kit').stow, rec, {items = {{item = 'battery-equipment', count = 1}}}) \
+        local held = e.get_item_count('battery-equipment') local there = plain.get_item_count('battery-equipment') \
+        e.clear_items_inside() plain.destroy() rcon.print(helpers.table_to_json({ok = ok, why = tostring(why), held = held, there = there}))").await?;
+    check!(
+        "defense/searches-stow",
+        got["ok"] == json!(false)
+            && got["why"].as_str().is_some_and(|w| w.contains("kit chest"))
+            && got["held"] == json!(1)
+            && got["there"] == json!(0),
+        "{got}"
+    );
+    println!("searches stow: no chest named, none taken; a kit chest is asked for");
     Ok(())
 }
 
