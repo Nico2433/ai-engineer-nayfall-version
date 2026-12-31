@@ -84,7 +84,7 @@ pub(super) async fn c79_guns(server: &Server, feed: &mut Feed) -> R<()> {
         better.contains("heavy-armor: it takes ")
             && better.contains("then craft recipe=heavy-armor")
             && better.contains(
-                "submachine-gun x1 in the steel-chest at (20.5, 0.5): not mine to take: ping it, then defense arm"
+                "submachine-gun x1 in the steel-chest at (20.5, 0.5): not mine to take: ping it, or turn on \\\"Take from the force's production\\\" in the map settings, then defense arm"
             ),
         "better armor from the chest's plates and the gun kept by hand are named: {report}"
     );
