@@ -610,7 +610,7 @@ local function atomic_plan(rec, group)
     spawners = best.spawners, worms = best.worms, n = 0, each = 0}
 end
 local function choose(rec, job, group)
-  local why = {}
+  local reasons = {}
   -- A vehicle named (clear's `vehicle`): it is the way, or the job says why not.
   if job.vehicle_only then
     local plan, no = vehicle_plan(rec, group, job.vehicle_only)
@@ -626,7 +626,7 @@ local function choose(rec, job, group)
   end
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
-  why[#why + 1] = job.artillery_why or {code = "no_artillery_in_range"}
+  table.insert(reasons, job.artillery_why or {code = "no_artillery_in_range"})
   local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
   local turret_no = no
   -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
@@ -647,34 +647,35 @@ local function choose(rec, job, group)
     if pick_siege then siege.method, siege.estimate.support = "siege", siege.support_left and words.say(siege.support_left); return siege end
     if plan and not blocked then plan.method = "turrets"; plan.estimate = siege.estimate; return plan end
   end
-  if siege_no then why[#why + 1] = siege_no end
+  if siege_no then table.insert(reasons, siege_no) end
   if plan and not blocked then plan.method = "turrets"; return plan end
-  why[#why + 1] = plan and blocked or no
+  table.insert(reasons, plan and blocked or no)
   local other = in_the_way(rec.entity, group)
   if other then
-    why[#why + 1] = {code = "on_vehicle_way", name = other.name, at = util.pos(other.position)}
+    table.insert(reasons, {code = "on_vehicle_way", name = other.name, at = util.pos(other.position)})
   else
     plan, no = vehicle_plan(rec, group)
     if plan then plan.method = plan.vehicle.type == "spider-vehicle" and "spidertron" or "vehicle"; return plan end
-    why[#why + 1] = no
+    table.insert(reasons, no)
   end
   plan, no = foot_plan(rec, group, false)
   if plan and not blocked then plan.method = "on foot"; return plan end
-  why[#why + 1] = plan and blocked or no
+  table.insert(reasons, plan and blocked or no)
   -- The last resort: an atomic rocket, when the legs allow it.
   local atomic, atomic_no
   if job.no_atomic then atomic_no = {code = "atomic_before", because = job.no_atomic}
   else atomic, atomic_no = atomic_plan(rec, group) end
-  if atomic and not blocked then atomic.method = "atomic"; atomic.others = {code = "reasons_joined", list = why}; return atomic end
-  why[#why + 1] = atomic and blocked or atomic_no
+  if atomic and not blocked then atomic.method = "atomic"; atomic.others = {code = "reasons_joined", list = reasons}; return atomic end
+  table.insert(reasons, atomic and blocked or atomic_no)
   -- (The plan nearest to possible, one that only wants things, is said first: what `clear` then fetches and makes.)
   local nearest, said = lacks, turret_no
   if siege_lacks and (not nearest or siege_lacks.missing < nearest.missing) then nearest, said = siege_lacks, siege_no end
   if nearest then
-    for i = #why, 1, -1 do if why[i] == said then table.remove(why, i) end end
-    table.insert(why, 1, {code = "with_way", way = nearest.way, dry = nearest.dry, said = nearest.said})
+    local rest = {{code = "with_way", way = nearest.way, dry = nearest.dry, said = nearest.said}}
+    for _, one in ipairs(reasons) do if one ~= said then table.insert(rest, one) end end
+    reasons = rest
   end
-  return nil, {code = "reasons_joined", list = why}, nearest
+  return nil, {code = "reasons_joined", list = reasons}, nearest
 end
 
 ---------------------------------------------------------------------------
