@@ -49,13 +49,51 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), wedged).await?;
     }
     if wanted("siegefirst") {
-        session.server(options(), siege_stand::siege_first).await?;
+        for far in [false, true] {
+            let mut o = options();
+            o.fixture_mods = vec![if far {
+                long_gun_mod()
+            } else {
+                siege_stand::short_gun_mod()
+            }];
+            session
+                .server(o, async |s| siege_stand::siege_first(s, far).await)
+                .await?;
+        }
     }
     if wanted("siegeleap") {
         let mut o = options();
         o.fixture_mods = vec![long_gun_mod()];
         session.server(o, leaps).await?;
         session.server(options(), topped).await?;
+        for mode in ["side", "none", "fed"] {
+            let mut o = options();
+            o.fixture_mods = vec![long_gun_mod()];
+            session
+                .server(o, async |s| siege_mends::over_acid(s, mode).await)
+                .await?;
+        }
+        session.server(options(), siege_mends::wide_group).await?;
+        let mut o = options();
+        o.fixture_mods = vec![siege_supplies::stopped_fixture()];
+        session.server(o, siege_mends::one_tree).await?;
+        for (reach, scene) in [(50, 0), (50, 1), (22, 2)] {
+            let mut o = options();
+            o.fixture_mods = vec![siege_stand::gear_mod(reach, 0, 40, 1.0)];
+            if scene == 1 {
+                o.fixture_mods.push(siege_mends::tough_nest_fixture());
+            }
+            session
+                .server(o, async |s| match scene {
+                    0 => siege_mends::room_for_support(s).await,
+                    1 => siege_mends::support_idle(s).await,
+                    _ => siege_mends::short_support(s).await,
+                })
+                .await?;
+        }
+        let mut o = options();
+        o.fixture_mods = vec![siege_mends::quick_round_fixture()];
+        session.server(o, siege_mends::round_cooldown).await?;
         siege_stand::by_reach(session, options()).await?;
         session
             .server(options(), siege_stand::leaves_loaded)

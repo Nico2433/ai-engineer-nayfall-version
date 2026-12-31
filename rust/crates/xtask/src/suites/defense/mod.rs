@@ -69,6 +69,7 @@ mod siege;
 mod siege_acid;
 mod siege_far;
 mod siege_guns;
+mod siege_mends;
 mod siege_muster;
 mod siege_stand;
 mod siege_supplies;

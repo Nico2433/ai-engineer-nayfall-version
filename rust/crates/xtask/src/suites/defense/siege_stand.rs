@@ -104,7 +104,12 @@ pub(super) async fn through_trees(server: &Server) -> R<()> {
 /// A gun that reaches 70 and a support turret that reaches `reach` (no nearer than `least`): other gear, by figures alone. (Its
 /// dart is weak, so it is never the front one.)
 /// `damage` of its dart, and `times` what the dart lengthens its reach by. A `stub-turret` comes with it: the same, reaching 40.
-fn gear_mod(reach: u32, least: u32, damage: u32, times: f64) -> (String, Vec<(String, String)>) {
+pub(super) fn gear_mod(
+    reach: u32,
+    least: u32,
+    damage: u32,
+    times: f64,
+) -> (String, Vec<(String, String)>) {
     let info = r#"{"name": "other-gear-fixture", "version": "1.0.0", "title": "Other gear", "author": "test", "factorio_version": "2.1", "dependencies": ["base", "space-age"]}"#;
     let data = format!(
         r#"data.raw.gun['rocket-launcher'].attack_parameters.range = 70
@@ -199,8 +204,8 @@ pub(super) async fn by_reach(session: &Session, options: StartOptions) -> R<()> 
                 } else if reach == 27 {
                     check!(
                         case,
-                        five["hold"] == 67 && five["support"] == "none" && five["note"].as_str().is_some_and(|n| n.contains("27") && n.contains("70")),
-                        "out of every reach wins: it stays behind, the gun's distance, and both reaches are said: {five}"
+                        five["hold"] == 67 && five["support"] == "none" && five["note"].is_null(),
+                        "a turret too short to stand out of the nests' notice is no support: the gun's distance, and nothing said: {five}"
                     );
                 } else if least == 0 {
                     check!(
@@ -281,9 +286,10 @@ pub(super) async fn leaves_loaded(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Where either would do (one nest, no worm, turrets and a gun that reaches past them) it is the siege: the assault is for
-/// when no siege can be done. `CASE=siegefirst`.
-pub(super) async fn siege_first(server: &Server) -> R<()> {
+/// Where either would do (two nests, no worm, turrets and a gun that reaches past them) the siege is taken first only when it
+/// stands out of the nests' notice (`far`: a gun of 70, at 67); with a gun of 30, standing at 27 inside the 30 a biter sees,
+/// it is the assault, as ever. `CASE=siegefirst`.
+pub(super) async fn siege_first(server: &Server, far: bool) -> R<()> {
     let case = "defense/siegefirst";
     let _feed = kitnext::world(server).await?;
     let got = modl(server, "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.job=nil r.defense={kit_on=false} e.teleport({0,0}) \
@@ -291,17 +297,18 @@ pub(super) async fn siege_first(server: &Server) -> R<()> {
         for _,v in pairs(s.find_entities_filtered{area={{-60,-60},{160,60}}}) do if v~=e then v.destroy() end end \
         local tiles={} for x=-60,160 do for y=-60,60 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
         e.clear_items_inside() for _,i in ipairs({{'rocket-launcher',1},{'rocket',200},{'gun-turret',10},{'piercing-rounds-magazine',200}}) do e.insert{name=i[1],count=i[2]} end \
-        local nest={s.create_entity{name='biter-spawner',position={100,0},force='enemy'}} \
+        local nest={s.create_entity{name='biter-spawner',position={100,0},force='enemy'},s.create_entity{name='biter-spawner',position={108,6},force='enemy'}} \
         local function ask() local plan,why=mod('clear_estimate').choose(r,{},nest) return {method=plan and plan.method or 'none',estimate=plan and plan.estimate,why=why} end \
         local can=ask() \
         e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() e.remove_item{name='rocket-launcher',count=1} \
         rcon.print(helpers.table_to_json{can=can,cannot=ask()})").await?;
     let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
     println!("{case}: {v}");
+    let first = if far { "siege" } else { "turrets" };
     check!(
         case,
-        v["can"]["method"] == "siege" && v["can"]["estimate"]["chosen"] == "siege",
-        "a siege can be done, so it is one: {v}"
+        v["can"]["method"] == first,
+        "{first} comes first with this gun: {v}"
     );
     check!(
         case,
@@ -309,4 +316,16 @@ pub(super) async fn siege_first(server: &Server) -> R<()> {
         "with no gun for a siege, the assault: {v}"
     );
     Ok(())
+}
+
+pub(super) fn short_gun_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name": "short-gun-fixture", "version": "1.0.0", "title": "Short gun", "author": "test", "factorio_version": "2.1", "dependencies": ["base"]}"#;
+    let data = "data.raw.gun['rocket-launcher'].attack_parameters.range = 30";
+    (
+        "short-gun-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
 }
