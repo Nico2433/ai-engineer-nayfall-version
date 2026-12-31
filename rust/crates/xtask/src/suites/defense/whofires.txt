@@ -114,6 +114,7 @@ submachine-gun + teslagun, wall	submachine-gun > small-biter at 10,0
 one gun, a small one nearer than a big one	submachine-gun > small-biter at 10,0
 two guns, a small one nearer than a big one	submachine-gun > big-biter at 16,2
 the priority target past the hand gun	rocket-launcher > behemoth-biter at 30,0
+one that can bite, a big one in reach that cannot yet	submachine-gun > small-biter at 2,0
 a job asked for the pistol this tick	pistol > small-biter at 10,0
 a job holds the gun	submachine-gun > nothing
 getting away, a rival who never struck nearer than a biter	submachine-gun > small-biter at 12,0
