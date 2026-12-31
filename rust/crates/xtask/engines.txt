@@ -1,116 +1,116 @@
 # What has an engine, done or asked outside it, counted by check/engines.rs, whose rows say which and what to ask:
-# <times> <what> <file under mod/scripts>: <why>. It may only shrink: `cargo xtask engines --write` lowers the numbers; raising
-# one, or a line for a new row, is done by hand.
-2 admin net/bridge_app: who pairs without a code and who unpairs another's is the pairing's own rule
-1 admin net/bridge_ops: tells the host alone that an app waits: the pairing's rule
-4 admin net/bridge_test_ops: a test case's fake player
-1 blast combat/capsule: a throw is its own rule (a cloud spares buildings, and the thrower is farther off than a gun)
+# <times> <what> <file under mod/scripts>: <why it stays>. It may only shrink: `cargo xtask engines --write` lowers the
+# numbers; raising one, or a line for a new row, is done by hand. A `count` line stays, because the look doesn't stop its
+# asker; its why begins with how: `door <tool>`, `pass` or `part`.
+2 admin net/bridge_app: stays, because who pairs without a code and who unpairs another's is the pairing's own rule
+1 admin net/bridge_ops: stays, because it tells the host alone that an app waits: the pairing's rule
+4 admin net/bridge_test_ops: stays, because it is a test case's fake player
+1 blast combat/capsule: stays, because a throw is its own rule (a cloud spares buildings, and the thrower is farther off than a gun)
 1 blast combat/clear_estimate: the atomic rocket's plan, its own margin
 2 blast combat/clear_siege_spot: which support ammo and target suit a spot not yet taken
-3 blast combat/defense_artillery: an artillery target and the spot to fire from, not a gun's shot
-2 blast combat/defense_vehicle: loading near home with no target known: what is by the vehicle stays out of its guns
-1 blast combat/wear: putting on: what is by the engineer stays out of its own guns
-7 blast knowledge/arms: the question's own definition and the loading's uses of it where no target is known, not a shot's
-1 can-place core/walkable: asks whether a character fits, not a building
-1 can-place crew/engineer_body: where a character can stand
-1 can-place job/ground: the game's own yes, asked before what stands there is named
-1 can-place job/jobs_place_spot: the drill spot search (a manual-build check)
-2 can-place job/kind_place: the player's own build check, for the free spot a no names and for the drill's chest
-1 can-place job/shut_in: putting back its own part: the player's build check
-1 can-place production/bus_read: reads whether a belt could stand there (the ground)
-1 can-place production/fluid_line_search: a pump spot, then warmth checked
-1 can-place production/fluid_line_sites: a pump spot, then warmth checked
-1 can-place production/pipe_net: a pipe spot, then its neighbours
-2 coal job/feed_decide: the drill's rule, moved from goals_capabilities (which owns the row): a drill takes coal or the world's fuel, and coal is not held back like another kind of fuel
-1 coal job/jobs_making: a coal loop only where the starter fuel is coal
-1 create combat/defense_artillery: the artillery remote's flare (a character needs the remote in the pack to throw it)
-4 create compat/lignumis: Lignumis's rocket ride: the copy silo and its fire
-1 create compat/obsidiax: that mod's heater, as its own script makes it
-1 create crew/engineer_body: a new character; no engine builds one
-1 create crew/roster: the rescue chest of a removed player's engineer
-1 create job/blueprint_place: a ghost, spot checked by util.can_build
-1 create production/block_build: a block's ghosts, spot checked by util.can_build
-1 create production/block_parts: a block's ghosts, spot checked by util.can_build
-1 create ui/director: the parked body was removed: a new one
-1 damage compat/lignumis: the launched silo dies, as in that mod
-2 destroy combat/defense_volley: its own flares
-3 destroy compat/lignumis: its copy silo, and the real one the launch replaces
-1 destroy compat/obsidiax: that mod's heater, with its machine
-1 destroy crew/engineer_body: its own label and map marker
-2 destroy crew/marks: its own map tags
-3 destroy crew/roster: an engineer removed (things rescued first) and temporary items
-1 destroy crew/ship: the cargo pod it made, on giving up
-2 destroy crew/vehicle_route: the stand-in passenger it made
-1 destroy job/blueprint_place: ghosts it placed, on undo
-2 destroy job/build_site: the copy a mod dropped of what it took as it was built (the pack still holds the thing itself), and a lost part's ghost, once its settings are on one of the quality held
-1 destroy job/put_down: the item entity it just moved into the pack
-1 destroy job/kind_place: the drill it placed this tick when its chest can't go in; the item was not taken
-4 destroy job/travel_ride: its own copy rocket, and the pod on arrival
-2 destroy production/block_build: the block's own ghosts
-3 destroy production/block_parts: the block's own ghosts (others' are marked `theirs` and left)
-1 seat crew/ship: the engineer as a cargo pod's passenger
-1 seat job/travel_ride: leaves the pod on arrival
+3 blast combat/defense_artillery: stays, because it picks an artillery target and the spot to fire from, not a gun's shot
+2 blast combat/defense_vehicle: stays, because it loads near home with no target known, so what is by the vehicle stays out of its guns
+1 blast combat/wear: stays, because it is putting gear on, so what is by the engineer stays out of its own guns
+7 blast knowledge/arms: stays, because these are the question's own definition and the loading's uses of it where no target is known, not a shot's
+1 can-place core/walkable: stays, because it asks whether a character fits, not a building
+1 can-place crew/engineer_body: stays, because it asks where a character can stand
+1 can-place job/ground: stays, because it is the game's own yes, asked before what stands there is named
+1 can-place job/jobs_place_spot: stays, because it is the drill spot search (a manual-build check)
+2 can-place job/kind_place: stays, because it is the player's own build check, for the free spot a no names and for the drill's chest
+1 can-place job/shut_in: stays, because it is putting back its own part: the player's build check
+1 can-place production/bus_read: stays, because it reads whether a belt could stand there (the ground)
+1 can-place production/fluid_line_search: stays, because it looks for a pump spot, then checks warmth
+1 can-place production/fluid_line_sites: stays, because it looks for a pump spot, then checks warmth
+1 can-place production/pipe_net: stays, because it looks for a pipe spot, then at its neighbours
+2 coal job/feed_decide: stays, because it is the drill's rule, moved from goals_capabilities (which owns the row): a drill takes coal or the world's fuel, and coal is not held back like another kind of fuel
+1 coal job/jobs_making: stays, because it asks for a coal loop only where the starter fuel is coal
+1 create combat/defense_artillery: stays, because it is the artillery remote's flare (a character needs the remote in the pack to throw it)
+4 create compat/lignumis: stays, because it is Lignumis's rocket ride: the copy silo and its fire
+1 create compat/obsidiax: stays, because it is that mod's heater, as its own script makes it
+1 create crew/engineer_body: stays, because it is a new character, which no engine builds
+1 create crew/roster: stays, because it is the rescue chest of a removed player's engineer
+1 create job/blueprint_place: stays, because it makes a ghost, its spot checked by util.can_build
+1 create production/block_build: stays, because it makes a block's ghosts, their spots checked by util.can_build
+1 create production/block_parts: stays, because it makes a block's ghosts, their spots checked by util.can_build
+1 create ui/director: stays, because it makes a new body where the parked one was removed
+1 damage compat/lignumis: stays, because the launched silo dies, as in that mod
+2 destroy combat/defense_volley: stays, because they are its own flares
+3 destroy compat/lignumis: stays, because they are its copy silo, and the real one the launch replaces
+1 destroy compat/obsidiax: stays, because it is that mod's heater, gone with its machine
+1 destroy crew/engineer_body: stays, because they are its own label and map marker
+2 destroy crew/marks: stays, because they are its own map tags
+3 destroy crew/roster: stays, because it removes an engineer (things rescued first) and temporary items
+1 destroy crew/ship: stays, because it is the cargo pod it made, on giving up
+2 destroy crew/vehicle_route: stays, because it is the stand-in passenger it made
+1 destroy job/blueprint_place: stays, because they are ghosts it placed, on undo
+2 destroy job/build_site: stays, because they are the copy a mod dropped of what it took as it was built (the pack still holds the thing itself), and a lost part's ghost, once its settings are on one of the quality held
+1 destroy job/put_down: stays, because it is the item entity it just moved into the pack
+1 destroy job/kind_place: stays, because it is the drill it placed this tick when its chest can't go in; the item was not taken
+4 destroy job/travel_ride: stays, because they are its own copy rocket, and the pod on arrival
+2 destroy production/block_build: stays, because they are the block's own ghosts
+3 destroy production/block_parts: stays, because they are the block's own ghosts (others' are marked `theirs` and left)
+1 seat crew/ship: stays, because it seats the engineer as a cargo pod's passenger
+1 seat job/travel_ride: stays, because it leaves the pod on arrival
 1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
 2 enemy combat/clear_late: the order's own answer (clear_estimate.fired_at, above), so the last look takes what the order would have
 1 first-product core/group: stays, because what a recipe is for is core/proto.product's: the first product only names a fluid's recipe, which has no item
-2 first-product core/smelter: only a tie-break, the recipe named as its main product first
-1 first-product job/kind_mine: what an entity drops when mined, not a recipe's
-2 first-product knowledge/plan: only a score bonus on top of the named recipe's
-1 first-product knowledge/ways: `manufactured` wants a main maker or items brought in; uranium's qualifies by its items
-1 first-product production/block_facts: handcraft.product first; the first only for a recipe of fluids alone
-1 first-product production/goals_balance: every product is a fluid the plan holds; the first only labels the entry
+2 first-product core/smelter: stays, because it is only a tie-break, the recipe named as its main product first
+1 first-product job/kind_mine: stays, because it is what an entity drops when mined, not a recipe's product
+2 first-product knowledge/plan: stays, because it is only a score bonus on top of the named recipe's
+1 first-product knowledge/ways: stays, because `manufactured` wants a main maker or items brought in, and uranium's qualifies by its items
+1 first-product production/block_facts: stays, because handcraft.product is asked first; the first only for a recipe of fluids alone
+1 first-product production/goals_balance: stays, because every product is a fluid the plan holds; the first only labels the entry
 2 first-product production/goals_farms: stays, because these are a plant's mined products, not a recipe's main product
-1 first-product production/goals_rank: asks that there is one product only
-1 first-product knowledge/index: main_product tells the recipe's own product from what comes beside it
-2 first-product production/outpost_search: a resource's mined products; several are refused by name
-1 first-product tool/tools_action: a hint about plates waiting in furnaces; none without a main product
-1 first-product tool/tools_recipes: a hint about imports after a failed craft; none without a main product
-1 flags compat/lignumis: the copy silo is not the player's to open
-2 flags ui/director: the watched body kept safe, restored after
-1 free auto/autopilot: says there is work left to report, claims nothing
-1 free auto/autopilot_decide: keep-busy's own refuelling trip never holds an order something already waits on
-1 free combat/kit_stock: a pass that did nothing is remembered as such, claims nothing
-1 free job/tasks: says once that a task waits for another planet, claims nothing
-1 free tool/tools_deconstruct: a player's tool refusing over an order that runs
+1 first-product production/goals_rank: stays, because it asks that there is one product only
+1 first-product knowledge/index: stays, because main_product tells the recipe's own product from what comes beside it
+2 first-product production/outpost_search: stays, because these are a resource's mined products; several are refused by name
+1 first-product tool/tools_action: stays, because it is a hint about plates waiting in furnaces; none without a main product
+1 first-product tool/tools_recipes: stays, because it is a hint about imports after a failed craft; none without a main product
+1 flags compat/lignumis: stays, because the copy silo is not the player's to open
+2 flags ui/director: stays, because the watched body is kept safe, and restored after
+1 free auto/autopilot: stays, because it says there is work left to report, and claims nothing
+1 free auto/autopilot_decide: stays, because keep-busy's own refuelling trip never holds an order something already waits on
+1 free combat/kit_stock: stays, because a pass that did nothing is remembered as such, and claims nothing
+1 free job/tasks: stays, because it says once that a task waits for another planet, and claims nothing
+1 free tool/tools_deconstruct: stays, because it is a player's tool refusing over an order that runs
 2 guard combat/clear_walk: a sally's end writes `done` on the place it went to: waits for combat/sally's list to join the guard's record
 6 guard combat/sally: stays, because it is the list of places bitten lately, which combat/guards asks (sally.holds)
-5 guard knowledge/guard_places: an older save's per-engineer lists, taken in once
-1 item-recipe tool/tools_recipes: the last fallback, for a recipe's own name typed as an item
+5 guard knowledge/guard_places: stays, because these are an older save's per-engineer lists, taken in once
+1 item-recipe tool/tools_recipes: stays, because it is the last fallback, for a recipe's own name typed as an item
 2 job-chain combat/defense_reaction: the escape alone cuts a reload: that one slot is read
-1 job-chain job/tasks: mends a save from before 0.2.80, whose chain had that shape
-1 mods net/bridge_ops: its own version, told in the hello
-1 orders job/blueprint_place: takes back the marks this blueprint made, on undo
-1 platform compat/lignumis: that mod's ride
-1 powered auto/autopilot_science: groups its own poles by network
-1 powered core/smelter: by id on purpose: a network with nothing producing still counts
-1 powered knowledge/power: the power engine's own side
-3 powered production/cells_labs: its own column's labs and poles; unconnected means nothing powers it
+1 job-chain job/tasks: stays, because saves from before 0.2.80 still load, and their chain had that shape
+1 mods net/bridge_ops: stays, because it is its own version, told in the hello
+1 orders job/blueprint_place: stays, because it takes back the marks this blueprint made, on undo
+1 platform compat/lignumis: stays, because it is that mod's ride
+1 powered auto/autopilot_science: stays, because it groups its own poles by network
+1 powered core/smelter: stays, because it asks by id on purpose: a network with nothing producing still counts
+1 powered knowledge/power: stays, because it is the power engine's own side
+3 powered production/cells_labs: stays, because these are its own column's labs and poles; unconnected means nothing powers it
 1 put-down combat/clear_siege: walls put up in a fight, at once and within reach: no walk, no clearing
-1 put-down combat/fight_turret: a turret put up in a fight, at once and within reach
-1 put-down combat/storm: a rod put up in a storm, at once and within reach
-3 put-down production/block_taps: swaps a belt of a running bus, in one tick or not at all
-1 research production/cells_feed: reads the queue to stock packs
-2 research tool/tools_research: the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
-1 robots combat/defense_equipment: the grid owner's network (note only: the robots set is jobs_ghost_rules')
-1 robots events/events_build: hands the job engine the network that built
-1 robots job/jobs_walking: walking's own view of the personal network (note only)
-1 set-access net/bridge_chat: /ai help shows the setting as it stands
-1 set-cheats net/bridge_chat: /ai help shows the setting as it stands
-1 set-pollution net/bridge_chat: /ai help shows the setting as it stands
-1 set-recipe production/block_build: a ghost's recipe from a block plan, which keeps to surface_ok
-2 set-recipe production/block_parts: a part's recipe from a block plan, which keeps to surface_ok
-1 setting net/bridge_chat: /ai help shows the settings as they stand
-1 stock-key combat/defense_equipment: its own key for a grid's pieces, not the stock's
-1 stock-key job/jobs_ghost_rules: its own key for a robot network's ghosts, not the stock's
-9 stock-key job/kind_ghosts: its own keys for a ghost's part and the pack, not the stock's
-2 teleport crew/ship: out of a platform hub: the game gives a character no way to walk out
-1 teleport job/travel_ride: set down on arrival, as the cargo pod does
-2 teleport ui/director: the watcher's camera, not the engineer
-1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
-1 turret-ammo job/kind_insert: puts in what an insert step says
+1 put-down combat/fight_turret: stays, because it is a turret put up in a fight, at once and within reach
+1 put-down combat/storm: stays, because it is a rod put up in a storm, at once and within reach
+3 put-down production/block_taps: stays, because it swaps a belt of a running bus, in one tick or not at all
+1 research production/cells_feed: stays, because it reads the queue to stock packs
+2 research tool/tools_research: stays, because it is the one asked for, past research_own on purpose (research_own.theirs first); the force refuses a disabled tech
+1 robots combat/defense_equipment: stays, because it is the grid owner's network (a note only: the robots set is jobs_ghost_rules')
+1 robots events/events_build: stays, because it hands the job engine the network that built
+1 robots job/jobs_walking: stays, because it is walking's own view of the personal network (a note only)
+1 set-access net/bridge_chat: stays, because /ai help shows the setting as it stands
+1 set-cheats net/bridge_chat: stays, because /ai help shows the setting as it stands
+1 set-pollution net/bridge_chat: stays, because /ai help shows the setting as it stands
+1 set-recipe production/block_build: stays, because it is a ghost's recipe from a block plan, which keeps to surface_ok
+2 set-recipe production/block_parts: stays, because it is a part's recipe from a block plan, which keeps to surface_ok
+1 setting net/bridge_chat: stays, because /ai help shows the settings as they stand
+1 stock-key combat/defense_equipment: stays, because it is its own key for a grid's pieces, not the stock's
+1 stock-key job/jobs_ghost_rules: stays, because it is its own key for a robot network's ghosts, not the stock's
+9 stock-key job/kind_ghosts: stays, because these are its own keys for a ghost's part and the pack, not the stock's
+2 teleport crew/ship: stays, because the game gives a character no way to walk out of a platform hub
+1 teleport job/travel_ride: stays, because it is set down on arrival, as the cargo pod does
+2 teleport ui/director: stays, because it is the watcher's camera, not the engineer
+1 turret-ammo core/inventory: stays, because it is the move itself, from the pack or the gun; who and how many is the caller's
+1 turret-ammo job/kind_insert: stays, because it puts in what an insert step says
 1 where-from auto/autopilot: stays, because it asks supply's own before_drills and does what that says
-5 where-from auto/autopilot_acquire: open: to_hand's base count is a second count beside supply.have (row build); the others ask supply or chest_spare
-1 where-from auto/autopilot_from_base: stays, because it asks base_supply.find, supply's own choice (knowledge/supply_choice) over the force's production alone, for the first trip of an errand; get_items' own and given places are the row build's
+4 where-from auto/autopilot_acquire: stays, because they ask supply (can_gather, upto) and chest_spare, the engines of what they ask
 2 where-from auto/autopilot_actions: stays, because it asks supply, row far, before it digs: digging or walking for it is another question
 1 where-from auto/autopilot_hand: stays, because a recipe's hand machine and its first fuel may lie only in the map's own chests, which are nobody's and no source of supply's
 1 where-from auto/autopilot_keep: stays, because it asks supply, row feed, for whose order it is
@@ -125,67 +125,67 @@
 1 where-from job/jobs_supply: stays, because the errand's next trip is asked of base_supply.find, supply's own choice over the force's production alone; the errand is the walk and the hand
 5 where-from job/kind_ghosts: stays, because it asks supply, row build, and before_drills
 1 where-from job/kind_steps: stays, because a list whose take came short asks supply again, by the row it was planned with
-1 where-from job/kind_take: another chest to name when a take is short; the take itself names its place
-1 where-from job/kind_travel: lists the chests it may leave things in: it fetches nothing
+1 where-from job/kind_take: stays, because it only names another chest when a take is short; the take itself names its place
+1 where-from job/kind_travel: stays, because it lists the chests it may leave things in: it fetches nothing
 3 where-from production/cells_build: stays, because these are named chests, not a search: the starter chests for a line's fuel, its suppliers' output chests for input
 5 where-from production/farm_run: stays, because starter chests are the map's own, which the supply row lists none of: a farm's seed, fuel and parts from them
 2 where-from production/cells_feed: stays, because it lists its own chests and takes its labs' packs by supply, row feed; how much a chest gives is supply's (chest_has)
 2 where-from production/goals_farms: stays, because it is starter_takes itself: the starter chests are the map's own, which the supply row lists none of
 4 where-from production/outside: stays, because it reads the landing pads for what comes in and what is locked, and asks supply.left only for its words
-2 gear-choice auto/autopilot_defend: one a turret's rounds, theirs; one which rounds the engineer's own gun wants (gun_ammo), which arming decides too: to arming
-1 gear-choice combat/ammo_upgrade: theirs: a turret's rounds, stays
-1 gear-choice combat/arm_better: which gun standing somewhere is worth more than the carried one, for the report; combat/gear says what is worn: stays
+2 gear-choice auto/autopilot_defend: stays, because one is a turret's rounds, and the other (gun_ammo) asks for enough of any kind that hurts what is coming, the soonest made; the better kind is the kit's, and both choose by the figures of knowledge/arms
+1 gear-choice combat/ammo_upgrade: stays, because these are a turret's rounds, not what it carries
+1 gear-choice combat/arm_better: stays, because it only tells the report which gun standing somewhere beats the carried one; combat/gear says what is worn
 5 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
 1 gear-choice combat/clear_support: theirs: the support turrets' rounds, stays
 5 gear-choice combat/defense_arm: stays, because it picks what to make and says why no ammo is loaded; whether a better gun is worn is gear's to say (would_wear)
-2 gear-choice combat/defense_artillery: theirs: a turret's and a vehicle's rounds, stays
-7 gear-choice combat/defense_fortify: theirs: a turret's rounds, stays
+2 gear-choice combat/defense_artillery: stays, because these are a turret's and a vehicle's rounds, not what it carries
+7 gear-choice combat/defense_fortify: stays, because these are a turret's rounds, not what it carries
 2 gear-choice combat/defense_reaction: theirs: a turret's rounds, stays
-5 gear-choice combat/defense_upkeep: theirs: a turret's rounds, stays
-4 gear-choice combat/defense_vehicle: theirs: a vehicle's rounds, stays
-1 gear-choice combat/guards: theirs: a turret's rounds, stays
-3 gear-choice combat/kit_fetch: theirs: a turret's rounds, stays
-1 gear-choice combat/kit_stock: theirs: a turret's rounds, stays
-1 gear-choice combat/vehicle: theirs: a vehicle's rounds, stays
-1 gear-choice crew/shot: which loaded gun fires at this target now is the shot's (gear says what is worn), asked of the common figure, arms.gun_value: stays
-2 gear-choice crew/gear_swap: whether what a craft makes is better than the gun it takes off: the swap's own, stays
+5 gear-choice combat/defense_upkeep: stays, because these are a turret's rounds, not what it carries
+4 gear-choice combat/defense_vehicle: stays, because these are a vehicle's rounds, not what it carries
+1 gear-choice combat/guards: stays, because these are a turret's rounds, not what it carries
+3 gear-choice combat/kit_fetch: stays, because these are a turret's rounds, not what it carries
+1 gear-choice combat/kit_stock: stays, because these are a turret's rounds, not what it carries
+1 gear-choice combat/vehicle: stays, because these are a vehicle's rounds, not what it carries
+1 gear-choice crew/shot: stays, because which loaded gun fires at this target now is the shot's to say (gear says what is worn), asked of the common figure, arms.gun_value
+2 gear-choice crew/gear_swap: stays, because whether what a craft makes beats the gun it takes off is the swap's own question
 4 feed-trip auto/autopilot_acquire: stays, because it is one batch smelted by hand for what is being got, with the fuel that batch takes: no round
 6 feed-trip auto/autopilot_build: stays, because the first fuel goes in by the list that places the building
-1 feed-trip auto/autopilot_defend: a new turret's first rounds, the turrets', stays
+1 feed-trip auto/autopilot_defend: stays, because these are a new turret's first rounds, the turrets', not a machine's feed
 1 feed-trip auto/autopilot_electric: stays, because the first fuel goes in by the list that places the furnace
 3 feed-trip auto/autopilot_hand: stays, because the first fuel goes in by the list that places the furnace, and the rest is one batch smelted by hand
 2 feed-trip auto/autopilot_steam: stays, because the first fuel goes in by the list that places the boiler
-1 feed-trip combat/ammo_upgrade: the turrets' rounds, the upkeep's, stays
-3 feed-trip combat/defense_artillery: the artillery's shells, stays
-2 feed-trip combat/defense_fortify: the turrets' rounds, fortify's, stays
-3 feed-trip combat/defense_upkeep: the turrets' rounds, the upkeep's, stays
+1 feed-trip combat/ammo_upgrade: stays, because these are the turrets' rounds, the upkeep's, not a machine's feed
+3 feed-trip combat/defense_artillery: stays, because these are the artillery's shells, not a machine's feed
+2 feed-trip combat/defense_fortify: stays, because these are the turrets' rounds, fortify's, not a machine's feed
+3 feed-trip combat/defense_upkeep: stays, because these are the turrets' rounds, the upkeep's, not a machine's feed
 3 feed-trip combat/kit_stock: stays, because it puts gear into chests and feeds no machine
 2 feed-trip job/jobs_making: stays, because it is a batch smelted for an order, with the fuel that batch takes: no round
 4 feed-trip production/cells_build: stays, because none is a round of standing machines: chests stocked, a new machine's first fill, output carried to its chest
 1 feed-trip production/cells_labs: stays, because the first fuel goes in by the list that places the lab
 4 feed-trip production/farm_run: stays, because none is a round of standing machines: fuel chests stocked, a surplus stored, a new tower primed
 1 feed-trip production/outpost_run: stays, because it stocks an outpost's fuel chests, not machines
-1 feed-trip production/stash: puts away into storage chests, feeds nothing, stays
+1 feed-trip production/stash: stays, because it puts away into storage chests and feeds nothing
 1 fuel-choice production/goals_capabilities: stays, because it asks feed.choose, and burner_fuel when that has none
 2 fuel-choice auto/autopilot_steam: stays, because it asks carried_fuel, which asks feed.choose
 1 fuel-choice auto/autopilot_electric: stays, because it asks carried_fuel, which asks feed.choose
 6 fuel-choice combat/vehicle: stays, because a vehicle gets the fuel with the most energy on purpose; supply, row supplies, brings it
 1 fuel-choice combat/kit_fetch: stays, because it asks which fuel the armour's own generator burns best, out of pack and chests: no machine's
 1 fuel-choice core/grid: stays, because it is an armour's or a vehicle's own generator, filled out of the pack: no machine's
-3 fuel-choice knowledge/fuel: what stands in where the world has nothing to burn: a fact of the world
-3 fuel-choice core/proto: the choice by energy itself, which FEED, a vehicle, a grid and the kit ask
-2 fuel-choice knowledge/reach: the best held of what burns in a burner, which FEED and a plan ask
-3 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
+3 fuel-choice knowledge/fuel: stays, because it is what stands in where the world has nothing to burn: a fact of the world
+3 fuel-choice core/proto: stays, because it is the choice by energy itself, which FEED, a vehicle, a grid and the kit ask
+2 fuel-choice knowledge/reach: stays, because it is the best held of what burns in a burner, which FEED and a plan ask
+2 raw-count auto/autopilot_acquire: stays, because to_hand is supply.have asked of the take's row (it says while unread); every asker of it is a line here
 1 raw-count auto/autopilot_upkeep: stays, because it only picks the fuel to ask for first, the index added while unread; when no trip brings it the world's own is next
 1 raw-count auto/replace: stays, because it is to_hand's count, with the index added while the base is unread
 7 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
 3 raw-count job/jobs_making: stays, because obtain has waited for the look before it counts
 1 raw-count job/kind_ghosts: stays, because it is to_hand's count, asked once the look is over
 1 raw-count production/block_parts: stays, because it is to_hand's count and only says whether the next pass has the part
-1 raw-count production/cells_feed: a trip's size, to_hand's count
+1 raw-count production/cells_feed: stays, because it sizes a trip by to_hand's count
 1 raw-count tool/tools_action: stays, because it hands to_hand to the job engine and counts nothing
 2 look-clock combat/clear_stages: stays, because a gather brings nothing to make from an unread base: at the one clock's 10 s the clear would be refused for parts lying unread, so it waits a minute, then says gather_unseen
-1 look-clock combat/door: asks whether it was all read, to say so
+1 look-clock combat/door: stays, because it asks whether it was all read, to say so
 1 look-clock job/obtain: stays, because it only asks whether the base is read
 1 count auto/autopilot_keep: part: keeping labs fed says it is still looking
 1 count auto/autopilot_upkeep: part: keep-fed's fuel: the round goes on to what it gets for itself, and the next one asks again
@@ -197,26 +197,26 @@
 1 count combat/kit_stock: pass: the restock ends without resting while unread
 1 count job/craft_gather: part: the craft's asker goes on with what is still looked for
 2 count job/kind_ghosts: part: a ghost of another quality waits while it is still looked for; the preflight runs only once it is (look_over)
-1 so-far auto/autopilot_keep: a pass that must not stop on labs
-1 so-far auto/autopilot_upkeep: a fuel round must not stop on the look: it goes on to what it gets for itself, and the next one asks again
-1 so-far combat/kit_fetch: who may not wait: an urgent fortify, the upkeep, a report
-1 so-far job/craft_gather: it tells its asker what is still being looked for
-2 so-far job/kind_ghosts: what shows is taken, else it waits for the look before it says none is held; the preflight waited for the look
-1 so-far combat/vehicle: only the item names it then asks the engine about; with no fuel found it waits for the look before saying none
-1 so-far core/kept: a local named part, not the flag
-1 look-clock job/look: the door's own wait for the clock's answer
-2 look-clock job/supply_count: the counts' own "is it read", handed on as "still looking"
-2 raw-count job/jobs_own_stock: defines stocked, which counts what the engineer has set up
-4 raw-count job/supply: supply's own facts for a list's next step: obtain waits for the look before them
-1 so-far job/supply: its own early drills go on with what shows
-2 so-far job/supply_count: defines so_far; have asks the take what shows, the index added while unread
+1 so-far auto/autopilot_keep: stays, because this pass must not stop on labs
+1 so-far auto/autopilot_upkeep: stays, because a fuel round must not stop on the look: it goes on to what it gets for itself, and the next one asks again
+1 so-far combat/kit_fetch: stays, because its askers may not wait: an urgent fortify, the upkeep, a report
+1 so-far job/craft_gather: stays, because it tells its asker what is still being looked for
+2 so-far job/kind_ghosts: stays, because what shows is taken, else it waits for the look before it says none is held; the preflight waited for the look
+1 so-far combat/vehicle: stays, because it takes only the item names it then asks the engine about; with no fuel found it waits for the look before saying none
+1 so-far core/kept: stays, because it is a local named part, not the flag
+1 look-clock job/look: stays, because it is the door's own wait for the clock's answer
+2 look-clock job/supply_count: stays, because these are the counts' own "is it read", handed on as "still looking"
+2 raw-count job/jobs_own_stock: stays, because it defines stocked, which counts what the engineer has set up
+4 raw-count job/supply: stays, because these are supply's own facts for a list's next step: obtain waits for the look before them
+1 so-far job/supply: stays, because its own early drills go on with what shows
+2 so-far job/supply_count: stays, because it defines so_far; have asks the take what shows, the index added while unread
 1 count job/kind_steps: part: an older step asks again under the take's other name, and waits while it looks
-1 so-far job/kind_steps: a list on its way waits while it looks, then goes on with what shows
-1 raw-count job/supply_given: what is left of a better quality: it says only what there is, as far as looked through
-1 fuel-choice knowledge/world_facts: what the worlds burn: a fact of the world
+1 so-far job/kind_steps: stays, because a list on its way waits while it looks, then goes on with what shows
+1 raw-count job/supply_given: stays, because it says only what is left of a better quality, as far as looked through
+1 fuel-choice knowledge/world_facts: stays, because it is what the worlds burn: a fact of the world
 1 fuel-choice production/goals_farms: stays, because it asks what a farm's own seed loop can burn, not what a machine is given
 2 fuel-choice production/goals_fixture: stays, because it asks what a plan may research or ask its owner for: nothing goes into a machine
-1 fuel-choice production/outside: what may be brought from another planet: planning's
+1 fuel-choice production/outside: stays, because what may be brought from another planet is planning's to say
 1 count production/cells_feed: part: a lab is filled from what shows, the next trip brings the rest
-1 so-far production/cells_feed: a lab is filled from what shows, the next trip brings the rest
-1 walking ui/director: parks the owner's own character while they watch, not an engineer
+1 so-far production/cells_feed: stays, because a lab is filled from what shows, the next trip brings the rest
+1 walking ui/director: stays, because it parks the owner's own character while they watch, not an engineer

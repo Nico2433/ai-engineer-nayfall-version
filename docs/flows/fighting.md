@@ -98,6 +98,8 @@ flowchart TD
   classDef bad fill:#f8cfcf,stroke:#c03a3a,color:#111
 ```
 
+While the engineer is dead, bites are still counted (where, and how many) and a destroyed chest with a role is still noted in its window; the AI isn't told of the attack.
+
 | Box | Code | Case |
 |---|---|---|
 | `bite`, `told` | `combat/defense_attack.lua` `note_attack`; `combat/sally.lua` `on_bite` | `defense/sally`, `defense/attack-note` |

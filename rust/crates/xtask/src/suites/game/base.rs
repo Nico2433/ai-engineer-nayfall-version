@@ -296,7 +296,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     let off_get = parse(&cmd(r###"local ok, a = pcall(A.H.get_items, rec, A.survey(rec), {{"inserter", 1}}, "test", {no_harvest = true}) rcon.print(helpers.table_to_json({kind = ok and (a and a.kind or "none") or tostring(a)}))"###).await?)?;
     check!(
         "game/base",
-        off_get["kind"] != "supply",
+        off_get["kind"] == "none",
         "{}",
         "off: get_items never takes from the base"
     );
@@ -305,10 +305,10 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         true
     ))
     .await?;
-    let get_items = warm(c,r###"e.teleport({240.5, 0.5}) local ok, a, w = pcall(A.H.get_items, rec, A.survey(rec), {{"inserter", 1}}, "test", {no_harvest = true}) if not ok then rcon.print(helpers.table_to_json({error = tostring(a)})) return end w = w and mod('words.init').say(w) if not a and w and w:find("looking through") then rcon.print("scanning") return end rcon.print(helpers.table_to_json({kind = a and a.kind or "none", item = a and a.args and a.args.item, why = w}))"###,50).await?;
+    let get_items = warm(c,r###"e.teleport({240.5, 0.5}) local ok, a, w = pcall(A.H.get_items, rec, A.survey(rec), {{"inserter", 1}}, "test", {no_harvest = true}) if not ok then rcon.print(helpers.table_to_json({error = tostring(a)})) return end w = w and mod('words.init').say(w) if not a and w and w:find("looking through") then rcon.print("scanning") return end rcon.print(helpers.table_to_json({kind = a and a.kind or "none", item = a and a.args and a.args.steps and a.args.steps[1].item, why = w}))"###,50).await?;
     check!(
         "game/base",
-        json!([get_items["kind"], get_items["item"]]) == json!(["supply", "iron-gear-wheel"]),
+        json!([get_items["kind"], get_items["item"]]) == json!(["steps", "iron-gear-wheel"]),
         "{}",
         get_items.to_string()
     );

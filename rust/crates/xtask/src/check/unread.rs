@@ -169,7 +169,11 @@ pub fn check() -> R<()> {
     if bad.is_empty() {
         Ok(())
     } else {
-        Err(format!("unread: {} problem(s)\n  {}", bad.len(), bad.join("\n  ")).into())
+        Err(format!(
+            "unread: {} problem(s)\n  {}",
+            bad.len(),
+            bad.join("\n  ")
+        ))
     }
 }
 

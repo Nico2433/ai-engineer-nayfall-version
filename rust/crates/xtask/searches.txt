@@ -1,5 +1,6 @@
 # Searches of the world outside their engines (check/searches.rs), a file a line: <times> <G or N> <file under mod/scripts>: <why>.
-# G: the geometry of its own layout or parts, or a question of its own. N: no engine answers it: "no engine", and what it asks.
+# Every G line stays, because it is the geometry of its own layout or parts, or a question of its own. Every N line stays,
+# because no engine answers what it asks. The why says which.
 # It may only shrink: `cargo xtask searches --write` lowers the numbers; raising one is done by hand.
 3 G auto/autopilot_belts: what its own belt can't cross
 4 G auto/autopilot_coal: ground of the coal belt it is laying, beside the engine

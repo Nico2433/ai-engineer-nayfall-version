@@ -98,7 +98,7 @@ flowchart TD
   fail([Something stops it]):::start --> code{What?}:::ask
   code -->|its jobs failed three times| later[Taken up after 5 minutes, three times]:::act
   code -->|"parts, power, or another force's turret"| there[Taken up once that is had, or gone]:::act
-  code -->|"fuel, a source, an import, a nest"| again[Looked at every 5 minutes and after research; planned anew once it can be]:::act
+  code -->|"fuel, a source, an import, a nest"| again[Looked at every 5 minutes and after research changes; planned anew once it can be]:::act
   code -->|no room| room[Looked for again after a change there, less often each time]:::act
   code -->|"only a space trip, or a part that never stays"| owner([Waits for the owner to resume it]):::bad
   later --> stands

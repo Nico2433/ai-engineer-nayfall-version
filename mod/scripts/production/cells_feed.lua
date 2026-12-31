@@ -406,7 +406,7 @@ function P.init(M, shared)
         local ready = h.to_hand(rec)
         for _, x in ipairs(gather) do
           -- (On top of what is carried but set aside: get_items counts that as held.)
-          x[2] = math.max(math.min(x[2], made_any and 50 or first[x[1]] or 50), math.min(x[2], ready(x[1]))) + e.get_item_count(x[1]) - free(x[1])
+          x[2] = math.max(math.min(x[2], made_any and 50 or first[x[1]] or 50), math.min(x[2], ready(x[1], false, x[2]))) + e.get_item_count(x[1]) - free(x[1])
         end
         local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines", {counted = goal.counts_on})
         -- (One round of the sources, not a walk there and back for the three plates each furnace holds.)

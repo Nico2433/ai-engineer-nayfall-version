@@ -1,25 +1,24 @@
 # An engine (a file that owns a row) or Knowledge that tells, starts or ends a job, orders a craft or judges a goal
-# (check/one_matter.rs): <times> <what> <file under mod/scripts>: <why: whose the call is, and the design that takes it out>.
-# It may only shrink.
-2 tell combat/defense_upkeep: only it knows the rounds can't be had: once, until they can
+# (check/one_matter.rs): <times> <what> <file under mod/scripts>: <why it stays: whose the call is>. It may only shrink.
+2 tell combat/defense_upkeep: stays, because only it knows the rounds can't be had: once, until they can
 3 job combat/defense_upkeep: stays, because loading the turrets is its own round; what it fetches is supply's answer
 3 tell combat/defense_reaction: it says what the body does about the bite, whether it is said being crew/deaths'; and that a turret went onto claimed ground (claims.say_taken, which also marks it for the status)
-1 tell combat/defense_artillery: a gun that found no room off claimed ground is said, and marked for the status (claims.say_taken): into its answer, the asker to tell
-1 tell combat/mend: the missing pack is its own answer: once, until there is one
-3 tell combat/kit_stock: only it knows what found no chest, and what its own pass swapped
+1 tell combat/defense_artillery: stays, because the ground claimed is its owner's to hear about, whoever ordered the gun (claims.say_taken, which also marks it for the status)
+1 tell combat/mend: stays, because the missing pack is its own answer: once, until there is one
+3 tell combat/kit_stock: stays, because only it knows what found no chest, and what its own pass swapped
 4 job combat/kit_stock: stays, because putting gear away and restocking are the kit's own errands; where from is supply's answer
-4 tell crew/engineer_body: a body's end and return happen here
+4 tell crew/engineer_body: stays, because a body's end and return happen here
 4 job combat/defense_artillery: stays, because an artillery order is a procedure of its own, its shells supply's answer; it takes over the ring fortify started, so its guns fire once that stands
-1 tell crew/roster: it opens a new conversation: it is no event
-1 job crew/roster: removing an engineer is a procedure
-1 craft crew/roster: emptying a pack for good is its procedure, and what the queue holds must be back in it first
-3 tell crew/crafts: the end of the queue answers whoever ordered; quiet orders say nothing
-2 tell crew/ship: one loss is two facts, the job and the body, read in one turn
-2 tell job/kind_travel: the wait is the trip's own answer, once a trip
-1 craft job/kind_travel: emptying a pack for good is its procedure, and what the queue holds must be back in it first
+1 tell crew/roster: stays, because it opens a new conversation: it is no event
+1 job crew/roster: stays, because removing an engineer is a procedure
+1 craft crew/roster: stays, because emptying a pack for good is its procedure, and what the queue holds must be back in it first
+3 tell crew/crafts: stays, because the end of the queue answers whoever ordered; quiet orders say nothing
+2 tell crew/ship: stays, because one loss is two facts, the job and the body, read in one turn
+2 tell job/kind_travel: stays, because the wait is the trip's own answer, once a trip
+1 craft job/kind_travel: stays, because emptying a pack for good is its procedure, and what the queue holds must be back in it first
 6 job combat/defense_reaction: stays, because danger starts these, no order; whether a job may be broken is jobs.may_break's
-1 tell job/jobs_ghost_rules: it says what it leaves to the robots, once until they are done
+1 tell job/jobs_ghost_rules: stays, because it says what it leaves to the robots, once until they are done
 1 craft job/jobs_ghost_rules: stays, because crafts says which craft gives way; it is asked only when the part can't be had otherwise
 1 job combat/defense_status: stays, because arming is this job; what it fetches is the kit's and supply's answer
-1 tell job/jobs_walking: a build order's job that skips a step for a gun still ends well, so its asker never sees the no: waits for the asker to read the skipped steps
-1 tell production/research_own: it takes back only what it queued, and only it knows why
+1 tell job/jobs_walking: stays, because a build order that skips a step for a gun still ends well, so its asker sees no failure to tell
+1 tell production/research_own: stays, because it takes back only what it queued, and only it knows why

@@ -1,6 +1,6 @@
 # Calls that don't take supply's "not read yet" (check/unread.rs): `<file> <call> <count> <why>`. May only shrink.
 auto/autopilot_acquire supply.find 1 stays, because "scanning" counts as a way to get it, and whoever goes for it says base_unread and waits
-auto/autopilot_acquire supply.where 2 stays, because to_hand adds the index for what isn't read, and get_items takes only its own and given here, read as they stand
+auto/autopilot_acquire supply.have 2 stays, because to_hand is a count for a bill, and have adds the index's reading while the base is not read; who must not go by that waits by supply.look_over, and get_items reads where's own state
 combat/clear_estimate defense.supplies 1 stays, because clear_stages.pick reads the base first where that can be waited for, and says clear_unread where it can't
 combat/clear_estimate supply.have 1 stays, because clear_stages.pick reads the base first where that can be waited for, and says clear_unread where it can't
 combat/clear_support supply.where 1 stays, because siege-far waits for the look and says support_unread, and clear_stages.pick says clear_unread where it can't wait
@@ -13,7 +13,7 @@ combat/vehicle defense.supplies 2 stays, because an empty gun takes rounds from 
 combat/vehicle supply.so_far 1 stays, because the dry tank that goes by these names returns unread until supply.look_over
 job/kind_ghosts M.fetch_steps 1 stays, because ghost_preflight runs only once supply.look_over
 job/obtain supply.where 1 stays, because the line above answers yes while the base isn't ready
-job/supply P.take_steps 1 open: the lines lane (before_drills drops it: the starter's give_up asks without a wait of its own)
+job/supply P.take_steps 1 stays, because before_drills' row asks far places alone, read from the chests themselves (base_supply.far), so the take never says it is still looking
 job/supply P.where 2 stays, because supply_decide.long reads the state of both
 job/supply_count M.plan 1 stays, because stock() says `looking` itself, to who asks count and so_far
 job/supply_count M.where 1 stays, because this is what shows so far, inside `have`'s own `looking`

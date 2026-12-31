@@ -434,8 +434,8 @@ end
 -- away from what is left; nil: nothing burns there.
 local function off_fire(rec, job, left, range)
   local e, hold = rec.entity, job.burnt
-  local fires = H.hazards_at(e.surface, e.position, siege_spot.OFF_FIRE + 2)
-  local function burns(p) return H.burning(fires, p, 1.6) > 0 end
+  local fires = H.hazards_at(e.surface, e.position, siege_spot.OFF_FIRE + 2, job.pool_reach)
+  local function burns(p) return H.burning(fires, p) > 0 end
   if not burns(e.position) then job.burnt = nil return nil end
   local spot = hold.spot
   -- (Asked again once it is there or that burns too; with none, not on every tick.)
@@ -445,7 +445,7 @@ local function off_fire(rec, job, left, range)
   end
   -- (Straight for it: weighed against the fires on the way, a step turned back.)
   if spot then return H.step_toward(e, spot.x - e.position.x, spot.y - e.position.y, {}) end
-  return H.way_out(e, hold, e.position.x - left[1].position.x, e.position.y - left[1].position.y)
+  return H.way_out(e, hold, e.position.x - left[1].position.x, e.position.y - left[1].position.y, job.pool_reach)
 end
 -- What comes near a siege with nothing else to fire at.
 local function meet(rec, job, coming)

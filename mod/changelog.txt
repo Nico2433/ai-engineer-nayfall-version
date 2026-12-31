@@ -147,6 +147,7 @@ Date: 26. 12. 2026
     - A car it put up no longer passes for the new tank you ordered (or the other way about), and nor does one built on another planet than the lost one's.
     - A farm whose harvest chest filled up with what the harvest spoils into no longer stays stopped: it carries that to storage.
     - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
+    - Stepping out of acid, it no longer stops while the pool still reaches it: a pool that later spits fed reaches farther.
     - A siege no longer walks into a roused nest with its turrets in the pack: it holds its fire on the way in, and puts them up where it stands when something it can't meet comes.
     - A siege now takes its stand out of reach of other groups' worms whenever there is such a spot.
     - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.

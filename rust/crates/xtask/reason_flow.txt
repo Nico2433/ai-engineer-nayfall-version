@@ -1,5 +1,6 @@
 # Uses of a name that could be a reason table (check/reasons/flow.rs), each looked at: it is text. A line: `<file> <what>: <why>`.
 # A line with nothing left is taken out. A new use of a table is mended (words.say, words.wrap), not listed.
+# Every line stays, because the name there holds no reason table: after the colon, what it holds.
 auto/autopilot_core entry.why: a tally keeps tostring(result)
 auto/autopilot_decide goal.reason: goal.reason is a goal's status words (goals.block says them)
 auto/autopilot_rebuild_decide danger: 'roams' or 'stays', a tag for what is there, never said

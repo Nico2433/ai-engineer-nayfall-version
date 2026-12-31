@@ -247,7 +247,6 @@
     "UPKEEP_HOLD": "number",
     "WORKING_TYPES": "table",
     "active": "function",
-    "apart": "function",
     "attacked": "function",
     "autonomous_rate": "function",
     "autonomous_total": "function",
@@ -270,7 +269,6 @@
     "forget_missing": "function",
     "forget_surface": "function",
     "free_for": "function",
-    "from_base": "function",
     "from_drills": "function",
     "fuel_drill": "function",
     "fuel_order": "function",
@@ -363,7 +361,6 @@
   },
   "autopilot_acquire": {
     "ORE_OF": "table",
-    "apart": "function",
     "can_gather": "function",
     "craft": "function",
     "get_items": "function",
@@ -441,6 +438,7 @@
     "MAX_BELTS": "number",
     "MIN_COAL": "number",
     "TURN": "number",
+    "block": "function",
     "coal_belt": "function",
     "coal_places": "function",
     "init": "function"
@@ -541,10 +539,6 @@
     "pole_swap": "function",
     "snap": "function",
     "spent_poles": "function"
-  },
-  "autopilot_from_base": {
-    "from_base": "function",
-    "init": "function"
   },
   "autopilot_hand": {
     "FUEL_START": "number",
@@ -3515,6 +3509,7 @@
     "engineer_dead": "function",
     "engineer_elsewhere": "function",
     "engineer_gone": "function",
+    "far": "function",
     "few_for_nests": "function",
     "few_ore_tiles": "function",
     "follow_barred": "function",
@@ -4109,9 +4104,11 @@
   },
   "layout": {
     "bounded": "function",
+    "corner": "function",
     "entity_of": "function",
     "inserter_toward": "function",
     "item_for": "function",
+    "row_middle": "function",
     "tiles_of": "function"
   },
   "left_pack": {
@@ -5493,6 +5490,7 @@
   },
   "travel_ride": {
     "init": "function",
+    "landing_danger": "function",
     "start": "function",
     "sweep": "function",
     "tick": "function"

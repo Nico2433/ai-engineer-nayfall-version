@@ -32,18 +32,21 @@ function M.init(facade) F = facade end
 
 local build
 
--- The open panel, or nil. A panel saved open by an older mod version is rebuilt in place,
--- keeping its place on the screen and any message the player hadn't sent yet.
+-- `frame` drawn again for `player`: its place on the screen and any message not sent yet are kept.
+local function redrawn(player, frame)
+  local location = frame.location
+  local field = old_field_of(frame)
+  local draft = field and field.text or ""
+  frame.destroy()
+  frame = build(player, location)
+  if draft ~= "" then field_of(frame).text = draft end
+  return frame
+end
+
+-- The open panel, or nil. A panel saved open by an older mod version is rebuilt in place.
 local function panel(player)
   local frame = player.gui.screen[PANEL]
-  if frame and frame.tags.layout ~= LAYOUT then
-    local location = frame.location
-    local field = old_field_of(frame)
-    local draft = field and field.text or ""
-    frame.destroy()
-    frame = build(player, location)
-    if draft ~= "" then field_of(frame).text = draft end
-  end
+  if frame and frame.tags.layout ~= LAYOUT then frame = redrawn(player, frame) end
   -- A guest who may no longer talk to the engineer (settings changed, it's gone, the assignment was taken back) loses the window.
   if frame and frame.tags.guest and not allowed(player, frame.tags.guest) then
     frame.destroy()
@@ -340,13 +343,7 @@ function M.rebuild(player)
   if not (screen and screen[PANEL] and screen[PANEL].valid) then return end
   -- (The window's own checks first: a guest who may no longer use the engineer loses it instead of being drawn again.)
   local frame = panel(player)
-  if not (frame and frame.valid) then return end
-  local location = frame.location
-  local field = old_field_of(frame)
-  local draft = field and field.text or ""
-  frame.destroy()
-  frame = build(player, location)
-  if draft ~= "" then field_of(frame).text = draft end
+  if frame and frame.valid then redrawn(player, frame) end
 end
 
 function M.rebuild_all()

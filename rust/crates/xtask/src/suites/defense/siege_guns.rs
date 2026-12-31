@@ -34,12 +34,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("siegeshut") {
         session.server(options(), siege_shut).await?;
     }
-    if wanted("siegeacid") {
-        session.server(options(), siege_acid).await?;
-    }
-    if wanted("guardacid") {
-        session.server(options(), guard_acid).await?;
-    }
+    super::siege_acid::cases(session, options).await?;
     if wanted("siegeunder") {
         session.server(options(), siege_under).await?;
     }

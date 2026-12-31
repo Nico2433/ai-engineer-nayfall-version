@@ -1,11 +1,11 @@
 # Prototype names written into the mod that stand already (names.rs): <times> <name> <file under mod/scripts>. It may only shrink.
-# Each line says after a `#` why it may stay ("open": not mended yet).
+# Each line says after a `#` why it stays.
 1 stone auto/autopilot_acquire # stays, because stone has its own order of ways (what the chests have to spare, its drills, the pick), and the branch names it
-1 underground-belt auto/autopilot_belts # stays, because it is the opening's, which is retired after 0.3.0
-1 iron-plate auto/autopilot_build_order # stays, because it is the opening's, which is retired after 0.3.0
-1 coal auto/autopilot_coal # stays, because it is the opening's, which is retired after 0.3.0
-1 wood auto/autopilot_decide # stays, because it is the opening's, which is retired after 0.3.0
-1 coal auto/autopilot_ore_growth # stays, because it is the opening's, which is retired after 0.3.0
-1 firearm-magazine crew/engineer_body # a new body's gun and rounds, only where the game has them
-1 pistol crew/engineer_body # a new body's gun and rounds, only where the game has them
-2 scrap production/salvage_sort # Fulgora's scrap sorting, asked only where scrap is
+1 underground-belt auto/autopilot_belts # stays, because it is the fixed Nauvis opening's, which is written with these names and not taken where the game lacks one (autopilot_steps.lacking_prototype)
+1 iron-plate auto/autopilot_build_order # stays, because it is the fixed Nauvis opening's, which is written with these names and not taken where the game lacks one (autopilot_steps.lacking_prototype)
+1 coal auto/autopilot_coal # stays, because it is the fixed Nauvis opening's, which is written with these names and not taken where the game lacks one (autopilot_steps.lacking_prototype)
+1 wood auto/autopilot_decide # stays, because it is the fixed Nauvis opening's, which is written with these names and not taken where the game lacks one (autopilot_steps.lacking_prototype)
+1 coal auto/autopilot_ore_growth # stays, because it is the fixed Nauvis opening's, which is written with these names and not taken where the game lacks one (autopilot_steps.lacking_prototype)
+1 firearm-magazine crew/engineer_body # stays, because it is a new body's gun and rounds, given only where the game has them
+1 pistol crew/engineer_body # stays, because it is a new body's gun and rounds, given only where the game has them
+2 scrap production/salvage_sort # stays, because it is Fulgora's scrap sorting, asked only where scrap is

@@ -11,7 +11,6 @@ local memory = require("scripts.crew.memory")
 local left_pack = require("scripts.crew.left_pack")
 local ship = require("scripts.crew.ship")
 local crafts = require("scripts.crew.crafts")
-local danger = require("scripts.knowledge.danger")
 local compat = require("scripts.compat.loader")
 local travel_ride = require("scripts.job.travel_ride")
 local shared = require("scripts.job.jobs_shared")
@@ -372,10 +371,9 @@ local kind_travel = {
       local landing = pad and {type = defines.cargo_destination.station, station = pad} or nil
       local spot = landing and pad.position or spawn
       if surface and not job.dangers_seen then
-        local a = danger.assess(surface, spot, e.force)
-        if a.level == "deadly" or (a.level == "risky" and not job.force) then
-          util.fail("Not going down: where I would land (" .. (landing and "the cargo landing pad" or "the spawn of " .. job.planet) .. " at " .. serpent.line(util.pos(spot)) .. ") is " ..
-            danger.describe(a) .. (a.level == "deadly" and "" or ". Tell me to go anyway (travel again with force true) only if your owner says so"))
+        local why = travel_ride.landing_danger(rec, surface, spot, job.force)
+        if why then
+          util.fail("Not going down: where I would land (" .. (landing and "the cargo landing pad" or "the spawn of " .. job.planet) .. " at " .. serpent.line(util.pos(spot)) .. ") is " .. why)
         end
         job.dangers_seen = true
       end
