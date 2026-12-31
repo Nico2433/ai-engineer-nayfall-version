@@ -1597,6 +1597,7 @@
     "fortify_turret_there": "function",
     "gather_short": "function",
     "gather_unseen": "function",
+    "gear_swapped": "function",
     "grid_left_out": "function",
     "grid_roboport_idle": "function",
     "guards_barred": "function",
