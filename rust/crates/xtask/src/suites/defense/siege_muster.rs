@@ -54,6 +54,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(o, leaps).await?;
         session.server(options(), topped).await?;
         siege_stand::by_reach(session, options()).await?;
+        session
+            .server(options(), siege_stand::leaves_loaded)
+            .await?;
         session.server(options(), siege_stand::keeps_off).await?;
         session
             .server(options(), siege_stand::not_back_near)

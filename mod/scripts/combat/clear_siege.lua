@@ -140,7 +140,8 @@ function stages.siege_prepare(rec, job)
   if #left == 0 then next_stage(job, "pick") return end -- (the last fell while it picked its turrets up)
   job.siege = job.siege or {moves = 0}
   local s = job.siege
-  local pos = siege_positions(e, left, {proto = plan.proto, bad = s.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range, again = s.again, from = job.judged_from, leap = true, hold = plan.hold,
+  -- (By leaps the next stand is asked from the last one, wherever it went for turrets in between.)
+  local pos = siege_positions(e, left, {proto = plan.proto, bad = s.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range, again = s.again, from = job.judged_from or s.leaps and job.stand or nil, leap = true, hold = plan.hold,
     rounds_spare = e.get_item_count(plan.ammo) * math.max(prototypes.item[plan.ammo].magazine_size or 1, 1) - (plan.rounds - plan.blocked)})
   s.again, job.judged_from = nil, nil
   if not (pos and pos.reached) then return finish(rec, job, s.tries and no_way(s) or "no turret could be placed at any spot round the nest") end
@@ -465,7 +466,6 @@ local function go_on(rec, job, left)
   local s = job.siege
   s.closing, s.straight, s.target, s.anchor, s.early, job.shut = nil, nil, nil, nil, nil, nil
   if why == "back" then next_stage(job, "siege_back") return true end
-  leap.bring(rec, job, left)
   s.next = {stand = ground(rec.entity, to.stand), at = to.at, kind = "leap"}
   s.first, job.first = to.first, to.first -- (the nearest left now: what the new stand is laid facing, the one before may be gone)
   next_stage(job, "siege_approach")

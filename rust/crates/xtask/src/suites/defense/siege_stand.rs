@@ -195,3 +195,56 @@ pub(super) async fn by_reach(session: &Session, options: StartOptions) -> R<()> 
     }
     Ok(())
 }
+
+/// Before a leap the support that goes along is taken up, and only then what stays is filled, at every stand in reach: none that
+/// stays is left dry for rounds poured into one that doesn't. And the next stand is asked from the last one, wherever it stands.
+pub(super) async fn leaves_loaded(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let _feed = kitnext::world(server).await?;
+    let got = modl(server, "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.job=nil r.defense={kit_on=false} e.teleport({0,0}) \
+        s.request_to_generate_chunks({100,0},8) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{area={{-60,-200},{260,60}}}) do if v~=e then v.destroy() end end \
+        local tiles={} for x=-60,260 do for y=-200,60 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        local nest=s.create_entity{name='biter-spawner',position={74,0},force='enemy'} \
+        local AMMO='piercing-rounds-magazine' local L=mod('clear_siege_leap') \
+        local function filled(pack) \
+          for _,t in pairs(s.find_entities_filtered{name='gun-turret'}) do t.destroy() end \
+          e.clear_items_inside() e.insert{name='gun-turret',count=5} e.insert{name=AMMO,count=pack} \
+          local job={turrets={},loads={},recovered=0,placed=0,describe='x',stand={x=0,y=0}} \
+          local function put(x,y) local t=s.create_entity{name='gun-turret',position={x,y},force=e.force} \
+            job.turrets[#job.turrets+1]=t job.loads[t.unit_number]={ammo=AMMO,each=10} return t end \
+          local older,goes,stays=put(0,8),put(-8,0),put(0,-8) \
+          job.plan={turret='gun-turret',proto='gun-turret',tammo=AMMO,n=3,each=10,range=70,support={range=78}} \
+          job.siege={leaps=true,support={goes,stays},stands={{at={x=0,y=8},turrets={older}},{at={x=0,y=0},turrets={goes,stays}}}} \
+          local to=L.ready(r,job,{nest},false) \
+          local function n(t) return t.valid and t.get_inventory(defines.inventory.turret_ammo).get_item_count() or -1 end \
+          return {leaps=to~=nil,goes=goes.valid,stays=n(stays),older=n(older)} end \
+        local little,enough=filled(10),filled(30) \
+        for _,t in pairs(s.find_entities_filtered{name='gun-turret'}) do t.destroy() end \
+        e.clear_items_inside() e.insert{name='gun-turret',count=3} e.insert{name=AMMO,count=40} e.insert{name='rocket',count=100} e.teleport({74,-120}) \
+        local job={group={nest},describe='x',stand={x=8,y=0},turrets={},placed=0, \
+          plan={turret='gun-turret',proto='gun-turret',tammo=AMMO,ammo='rocket',gun_name='rocket-launcher',n=3,each=10,mags=1,range=70,rounds=1,blocked=0}, \
+          siege={moves=1,leaps=true}} \
+        mod('clear_walk').stages.siege_prepare(r,job) \
+        local at=job.siege.at \
+        rcon.print(helpers.table_to_json{little=little,enough=enough,at=at})").await?;
+    let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
+    println!("{case}: before a leap {v}");
+    check!(
+        case,
+        v["little"]["goes"] == false && v["little"]["stays"] == 10,
+        "what goes along is taken up first, and its rounds are for the one that stays: {v}"
+    );
+    check!(
+        case,
+        v["enough"]["leaps"] == true && v["enough"]["stays"] == 10 && v["enough"]["older"] == 10,
+        "a stand behind the last is filled too, as far as its hands reach: {v}"
+    );
+    let at = |k: &str| v["at"][k].as_f64().unwrap_or(1e9);
+    check!(
+        case,
+        at("x") < 40.0 && at("y").abs() < 30.0,
+        "the next stand is asked from the last one (west of the nest), not from where it went for turrets (north): {v}"
+    );
+    Ok(())
+}
