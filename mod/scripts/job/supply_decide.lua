@@ -23,6 +23,9 @@ D.ROWS = {
   -- the same for a clear somebody asked for: the kit chest after all else, as for their crafts
   gear_order = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true, kit = "last"},
   gear_near = {own = true, given = true, force = true, keeps = "left", put_away = "left"}, -- the same: how much is about
+  -- a siege's support turrets and their rounds: `unweighed`, the walk is the asker's to judge (the siege's length, clear_support)
+  support = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true, unweighed = true},
+  support_order = {own = true, given = true, force = true, far = "part", keeps = "left", put_away = "left", calm = true, unweighed = true, kit = "last"},
   -- What the next pieces turn, a cell at a time, each set to what its askers get today:
   craft = {own = true, given = true, force = true, far = true, keeps = "left", calm = true}, -- its own crafts' parts
   -- a craft somebody asked for: a given chest at any distance, what a chest keeps for what it feeds taken and the machine named (`says`),
@@ -109,7 +112,7 @@ function D.decide(ask, facts)
     local anywhere = row.given == "anywhere" and p.whose == "given"
     if not anywhere and (p.whose ~= "force" or p.far and facts.made) then
       local d = choice.between(p, facts.here)
-      if d > choice.WALK and not choice.worth(need, n, d, facts.made and 1 or facts.stack, facts.raw) then
+      if d > choice.WALK and not row.unweighed and not choice.worth(need, n, d, facts.made and 1 or facts.stack, facts.raw) then
         passed = passed or p
         return
       end

@@ -176,6 +176,9 @@ async fn fetch(
     Ok(got)
 }
 
+/// Twelve more nests behind the others: a siege that lasts.
+const MORE_NESTS: &str = "for i=0,11 do s.create_entity{name='biter-spawner',position={124+6*(i%4),-12+9*math.floor(i/4)},force='enemy'} end";
+
 /// A mod that takes away what is built within 55 of a nest: past the mortar's 50, so no ground for it is left.
 const NO_GROUND: &str = "local c=mod('compat.loader') KEPT_KEEP_OUT=KEPT_KEEP_OUT or c.keep_out c.keep_out=function() return 55,{'turret','unit-spawner'} end";
 
@@ -418,7 +421,7 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
     let lent = fetch(server, &mut feed, 20, "", (20.5, 12.5), "").await?;
     let dry = fetch(server, &mut feed, 0, "", (20.5, 12.5), "").await?;
     let gone = fetch(server, &mut feed, 20, EMPTIED, (20.5, 12.5), "").await?;
-    let far = fetch(server, &mut feed, 20, "", (-30.5, 0.5), "").await?;
+    let far = fetch(server, &mut feed, 20, "", (-270.5, 0.5), "").await?;
     println!("{case}: too far {far}");
     let failed = fetch(server, &mut feed, 20, DRY_ALL, (20.5, 12.5), "").await?;
     let beset = fetch(server, &mut feed, 20, "", (20.5, 12.5), PACK).await?;
@@ -436,6 +439,14 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
             && nowhere["cleared"] == json!(true)
             && kept_back(&nowhere, "no ground"),
         "a mortar with no ground to shoot from stays in its chest, and the estimate says why: {nowhere}"
+    );
+    // (Past the walk supply weighs by the item, and a nest long enough to be worth it: the trip is the siege's to judge.)
+    let walk = fetch(server, &mut feed, 20, "", (-115.5, 0.5), MORE_NESTS).await?;
+    println!("{case}: far chest {walk}");
+    check!(
+        case,
+        walk["fetched"] == json!(true) && walk["cleared"] == json!(true),
+        "a mortar in a chest 115 tiles off is gone for when the trip is shorter than the siege: {walk}"
     );
     println!("{case}: failed half way {failed}");
     println!("{case}: fetched {lent}\n{case}: no rounds {dry}\n{case}: emptied {gone}");
@@ -497,7 +508,7 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
         far["fetched"] == json!(false)
             && far["turrets"] == json!(1)
             && far["cleared"] == json!(true)
-            && kept_back(&far, "longer than it saves"),
+            && kept_back(&far, "longer than the siege"),
         "a mortar whose trip costs more than it saves stays in its chest, and the estimate says why: {far}"
     );
     check!(

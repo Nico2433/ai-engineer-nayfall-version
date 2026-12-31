@@ -31,8 +31,8 @@ local function kinds(front)
 end
 
 -- How many of `item` the base gives by the gear's row (never made), the first place, and supply's answer.
-local function base_holds(rec, item, need, by)
-  local a = supply.where(rec, {item = item, need = need, row = "gear", by = by})
+local function base_holds(rec, item, need, by, row)
+  local a = supply.where(rec, {item = item, need = need, row = row or "gear", by = by})
   local n = 0
   for _, line in ipairs(a.lines) do n = n + line.avail end
   local first = a.lines[1]
@@ -127,14 +127,14 @@ function M.support(rec, ask)
     local held = e.get_item_count(item)
     local stock, place, answer = 0, nil, nil
     if may_go then
-      stock, place, answer = base_holds(rec, item, math.max(clear_scan.SUPPORT_MOST - held, 1), ask.by)
+      stock, place, answer = base_holds(rec, item, math.max(clear_scan.SUPPORT_MOST - held, 1), ask.by, "support")
       unread = unread or answer.state == "wait"
     end
     local rounds, unseen = {}, false  -- (by ammo: {stock, place}; whether any of them isn't read yet)
     local ammo = ap and arms.pick{holder = {get_item_count = function(name)
       local spare = util.turret_spare(e, name)
       if may_go and not rounds[name] then
-        local n, at, a = base_holds(rec, name, clear_scan.SUPPORT_MOST * EACH, ask.by)
+        local n, at, a = base_holds(rec, name, clear_scan.SUPPORT_MOST * EACH, ask.by, "support")
         unseen = unseen or a.state == "wait"
         unread = unread or unseen
         rounds[name] = {n = n, place = at}
@@ -168,12 +168,12 @@ function M.support(rec, ask)
       if with then
         local each = math.max(math.min(math.floor((spare + got.n) / with), EACH), 1)
         local want = {}
-        if with > held then want[#want + 1] = {item = item, count = with - held, x = place.x, y = place.y, chest = place.chest} end
-        if with * each > spare and got.n > 0 then want[#want + 1] = {item = ammo, count = math.min(with * each - spare, got.n), x = got.place.x, y = got.place.y, chest = got.place.chest} end
+        if with > held then want[#want + 1] = {item = item, count = with - held, x = place.x, y = place.y, chest = place.chest, row = "support"} end
+        if with * each > spare and got.n > 0 then want[#want + 1] = {item = ammo, count = math.min(with * each - spare, got.n), x = got.place.x, y = got.place.y, chest = got.place.chest, row = "support"} end
         if want[1] then
           local way = trip(e, want, spot.stand)
-          local gains = saved(targets, ask.seconds, with) - saved(targets, ask.seconds, own or 0)
-          if way and (way < gains or ask.short) then n, fetch = with, want
+          -- (The kind chosen is used: gone for when the trip is shorter than the siege itself.)
+          if way and (way < ask.seconds or ask.short) then n, fetch = with, want
           else
             stays = stays or way and {code = "support_trip_long", item = item} or {code = "support_trip_unquiet", item = item}
           end

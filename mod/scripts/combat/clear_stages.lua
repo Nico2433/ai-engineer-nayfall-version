@@ -331,7 +331,7 @@ function stages.siege_fetch(rec, job)
     return next_stage(job, "siege_prepare")
   end
   defense.kit.lend(rec, want.item, want.count, want.chest)
-  obtain.start(rec, job, {item = want.item, need = want.count, row = "gear"})
+  obtain.start(rec, job, {item = want.item, need = want.count, row = want.row or "gear"})
 end
 function stages.flee(rec, job)
   engineer.running(rec, job, job.to_turrets and job.safe or nil)

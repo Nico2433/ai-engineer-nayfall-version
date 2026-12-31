@@ -388,7 +388,7 @@ function P.where(rec, ask)
       local far, why, no
       if row.far then
         -- (`ours`: kept apart from the take's look, which has the near ones too.)
-        far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm" or ask.ours and "|ours" or nil, not row.force or ask.ours)
+        far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm" or ask.ours and "|ours" or nil, not row.force or ask.ours, row.unweighed)
         refused = no
         for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
       end

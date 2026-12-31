@@ -272,7 +272,7 @@ return {
     return "the " .. r.item .. " is left out: it reaches " .. r.range .. " tiles, and with the " .. r.gun .. " (" .. r.reach .. " tiles) I stand farther from the nests than that"
   end,
   support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
-  support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than it saves" end,
+  support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than the siege" end,
   support_trip_unquiet = function(r) return "the " .. r.item .. " is left out: with enemies about me or on the way, I don't go for it" end,
   grid_roboport_idle = function() return "a roboport with no construction robots to charge stays out" end,
   grid_left_out = function() return "the grid's plan left it out" end,
