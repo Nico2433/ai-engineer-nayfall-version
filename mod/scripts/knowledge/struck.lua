@@ -45,20 +45,38 @@ local function hitters(cause)
   return out
 end
 
+-- Lets go of whoever hit nothing for KEPT ticks (a body that died among them), with what was last read of them.
+local function forget(all)
+  for _, who in ipairs(sorted.keys(all.hits)) do
+    local fresh = false
+    for _, hit in pairs(all.hits[who]) do fresh = fresh or game.tick - hit.tick <= KEPT end -- (yes or no)
+    if not fresh then all.hits[who] = nil end
+  end
+  for _, who in ipairs(sorted.keys(all.read)) do
+    if game.tick - all.read[who].tick > KEPT then all.read[who] = nil end
+  end
+end
+
 -- A nest or worm `entity` was damaged by `cause`. With nobody following anybody, nothing is kept.
 function M.note(entity, cause)
-  if not (HIT[entity.type] and cause and cause.valid and anybody_follows()) then return end
+  if not (HIT[entity.type] and cause and cause.valid) then return end
+  if not anybody_follows() then storage.struck = nil return end
   local all = storage.struck or {seq = 0, hits = {}, read = {}}
   storage.struck = all
   for _, who in ipairs(hitters(cause)) do
-    local of = all.hits[who] or {}
-    all.hits[who] = of
-    if not of[entity.unit_number] then
+    local kept = (all.hits[who] or {})[entity.unit_number]
+    if not kept then
+      forget(all)
       all.seq = all.seq + 1
+      local of = all.hits[who] or {}
+      all.hits[who] = of
       for unit, hit in pairs(of) do if game.tick - hit.tick > KEPT then of[unit] = nil end end -- (each on its own)
+      kept = {}
+      of[entity.unit_number] = kept
     end
+    -- (Written over, not replaced: a reading holds this same table.)
     local p = entity.position
-    of[entity.unit_number] = {tick = game.tick, x = p.x, y = p.y, surface = entity.surface.index}
+    kept.tick, kept.x, kept.y, kept.surface = game.tick, p.x, p.y, entity.surface.index
   end
 end
 
@@ -78,13 +96,12 @@ function M.by(body, ticks)
   if not mine then return nil end
   local read = all.read[mine]
   if not (read and read.seq == all.seq and game.tick - read.tick < LOOK) then
-    read = {seq = all.seq, tick = game.tick, group = {}, hits = {}}
+    read = {seq = all.seq, tick = game.tick, group = {}}
     local seen = {}
     for _, who in ipairs(keys) do
       for _, unit in ipairs(sorted.keys(all.hits[who] or {})) do
         local hit = all.hits[who][unit]
         if hit.surface == body.surface.index then
-          read.hits[#read.hits + 1] = hit
           for _, e in ipairs(enemies.near(body.surface, body.force, hit, NEAR, GROUP)) do
             if not seen[e.unit_number] then
               seen[e.unit_number] = true

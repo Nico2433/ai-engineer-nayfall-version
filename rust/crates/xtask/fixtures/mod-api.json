@@ -738,6 +738,14 @@
     "maintenance": "function",
     "report_stuck_drills": "function"
   },
+  "barred": {
+    "during": "function",
+    "has": "function",
+    "list": "function",
+    "note_way": "function",
+    "of": "function",
+    "on_body": "function"
+  },
   "base_supply": {
     "ASKED_TICKS": "number",
     "CELL": "number",

@@ -62,6 +62,15 @@ pub(super) async fn struck(server: &Server) -> R<()> {
     }
     let got = modl(server, &look("worm.damage(1,'player','physical',f,f)", "f")).await?;
     check_eq!("defense/struck", got.trim(), both, "hit again");
+    // A hit on what was hit already counts from now, in the reading made before it too.
+    wait_ticks(server, 30).await?;
+    let got = modl(server, "local f=storage.engineers[1].entity storage.worm.damage(1,'player','physical',f,f) rcon.print(mod('struck').by(f,10) and 'some' or 'none')").await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        "some",
+        "hit again within one reading"
+    );
     wait_ticks(server, 601).await?;
     let got = modl(server, "local o=storage.engineers[1] rcon.print(mod('struck').by(o.entity,600) and 'some' or 'none')").await?;
     check_eq!(
@@ -70,7 +79,16 @@ pub(super) async fn struck(server: &Server) -> R<()> {
         "none",
         "601 ticks without a hit of theirs"
     );
-    let got = modl(server, "local r,o=storage.engineers[0],storage.engineers[1] mod('jobs').cancel(r) r.job=nil storage.struck=nil \
+    // Who hit nothing for that long is let go of, his reading with him, where another's new hit is told.
+    let got = modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity storage.far.damage(1,'player','physical',e,e) \
+        local k='body:'..f.unit_number rcon.print((storage.struck.hits[k] or storage.struck.read[k]) and 'kept' or 'gone')").await?;
+    check_eq!(
+        "defense/struck",
+        got.trim(),
+        "gone",
+        "stale hits of another"
+    );
+    let got = modl(server, "local r,o=storage.engineers[0],storage.engineers[1] mod('jobs').cancel(r) r.job=nil \
         storage.worm.damage(1,'player','physical',o.entity,o.entity) rcon.print(storage.struck and 'kept' or 'nothing')").await?;
     check_eq!(
         "defense/struck",
