@@ -1,5 +1,5 @@
 -- What it fires at and with which gun (`engineer.choose`, one row an asker: by itself on foot and from a seat, in an escape,
--- cutting into a job's shot, a siege, a rocket waiting, a clear); and the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
+-- cutting into a job's shot, a siege, a rocket waiting, a clear, a hunt); and the engineer's own gun holds fire when its shot would reach own things (`engineer.shoot_guard`).
 local util = require("scripts.core.util")
 local enemies = require("scripts.core.enemies")
 local geometry = require("scripts.core.geometry")
@@ -377,6 +377,13 @@ local function priority_or_nearest(rec, row, ask)
   end
   return unit or geometry.nearest(ask.group, from), foe
 end
+-- The nearest of those near at the last look (`ask.about`, only on a look; else the one held), else the nearest of the hunted.
+-- (What roams near is a fact of the hunt, which keeps off the same ones: which is shot is said here.)
+local function biting_or_hunted(rec, row, ask)
+  local at, held = rec.entity.position, ask.held
+  if ask.about then held = geometry.nearest(row.who(rec, ask.from, ask.range, ask), at) end
+  return held and held.valid and held or geometry.nearest(ask.group, at), held
+end
 -- The first of the list, not the nearest.
 local function first(rec, row, ask) return row.who(rec, ask.from, ask.range, ask)[1] end
 -- The plan's gun (`ask.slot`): only what to fire at.
@@ -408,6 +415,7 @@ local ROWS = {
   stand_by = {gun = spare}, -- the atomic rocket waiting to leave
   clear = {who = scanned, order = priority_or_nearest, gun = given}, -- a clear, on foot or from a vehicle
   too_close = {who = walking, gun = alternate}, -- a clear on foot with an area gun
+  hunt = {who = about, order = biting_or_hunted, gun = given}, -- a hunt of loose units, with the gun in hand
 }
 -- {target, slot, range, held} for `purpose` (a row of ROWS); `target` nil: nothing to fire at. `ask`: facts and the plan's gun
 -- (from, range, slot), never an order. `held`: what was chosen last; it goes in and comes back, and the asker keeps it (on foot

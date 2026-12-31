@@ -347,25 +347,27 @@ function stages.hunt(rec, job)
     local d = util.distance(e.position, u.position)
     if not nd or d < nd then nearest, nd = u, d end
   end
+  local roaming -- (only on a look)
   if game.tick % 5 == 0 then
-    -- (What is shot at is the nearest that roams, whether or not it is one of the hunted: the survivors still on their way to the guns
-    -- are not, and biting they were never fired at.)
-    local list, biting, bd = {}, nil, nil
+    -- (What is shot at may be any that roams, not only the hunted: the survivors still on their way to the guns are not, and biting
+    -- they were never fired at.)
+    local list = {}
+    roaming = {}
     for _, u in ipairs(defense.hostile_near(e, math.max(range, 14))) do
       if enemies.is_roaming(u.type) then
-        local d = util.distance(e.position, u.position)
-        if d <= 14 then list[#list + 1] = u end
-        if not bd or d < bd then biting, bd = u, d end
+        roaming[#roaming + 1] = u
+        if util.distance(e.position, u.position) <= 14 then list[#list + 1] = u end
       end
     end
-    job.biting = biting
     rec.defense = rec.defense or {}
     if #list > 0 then job.move = defense.kite(rec, list)
     elseif nd > range - 2 and not job.holding then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
     else job.move = nil end
   end
   motion.step(rec, job.move)
-  shoot(rec, job.biting and job.biting.valid and job.biting or nearest, e.position, range)
+  local shot = engineer.choose(rec, "hunt", {about = roaming, group = units, held = job.biting})
+  job.biting = shot.held
+  shoot(rec, shot.target, e.position, range)
 end
 -- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
 -- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it. Shelling from among
