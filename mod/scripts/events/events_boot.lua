@@ -95,6 +95,7 @@ guard.on_configuration_changed(function(data)
   gone.drop_buildings(storage) -- (buildings kept by `name`, whoever keeps them: ahead of the owners, who ask the game about them)
   for _, owner in ipairs(KEEP_NAMES) do owner.forget_missing() end
   goals.migrate_pauses()
+  goals.unstop_columns()
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style. (Armed only in a save
   -- that old: this runs with every new build, and a later engineer's empty gun slots are its own affair, a craft's included.)
   for _, id in ipairs(util.engineer_order()) do

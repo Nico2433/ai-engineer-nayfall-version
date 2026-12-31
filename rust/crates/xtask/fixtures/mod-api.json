@@ -2868,7 +2868,6 @@
     "go_on": "function",
     "graph_summary": "function",
     "graph_text": "function",
-    "ground_blocks": "function",
     "ground_free": "function",
     "ground_taken": "function",
     "ground_words": "function",
