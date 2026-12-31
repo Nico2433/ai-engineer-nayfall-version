@@ -426,7 +426,7 @@ local function run(rec, job)
     local why = roamer_alarm(rec, job)
     if why then return clear_walk.fall_back(rec, job, why) end
   end
-  if job.turrets then clear_walk.tally(job) end
+  if job.turrets then clear_walk.tally(job) clear_walk.retake(rec, job) end
   -- (Over and fetching its turrets: the reflex's trigger, held as in an escape - a character doesn't keep it by itself.)
   if job.over and rec.shooting and rec.aim then engineer.aim(rec, {at = rec.aim}) end
   return stages[job.stage](rec, job)

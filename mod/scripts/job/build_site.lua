@@ -86,8 +86,31 @@ end
 
 -- Builds on `ghost` as a player's hand does (its recipe, filters and limits come with it; what lay there goes to the pack):
 -- the game's three answers, the first nil when it can't stand there. `raise`: publish the revive.
+-- A mod can swap what was just built for another entity on the build event (the mortar mod does with a turret that faces a
+-- diagonal): what stands on the spot that didn't (`was`), of the same force and had from the same item (what places it, or
+-- what mining it gives), is what was built.
+local function on_spot(surface, force, position) return surface.find_entities_filtered{position = position, force = force} end
+local function had_from(proto, item)
+  for _, s in ipairs(proto.items_to_place_this or {}) do if s.name == item then return true end end
+  for _, p in ipairs(proto.mineable_properties.products or {}) do if p.name == item then return true end end
+  return false
+end
+M.had_from = had_from
+local function successor(surface, force, position, item, was)
+  for _, o in ipairs(on_spot(surface, force, position)) do
+    local before = o.type == "entity-ghost"
+    for _, w in ipairs(was) do before = before or w == o end
+    if not before and had_from(o.prototype, item) then return o end
+  end
+end
+
 function M.revive(e, ghost, raise)
-  return ghost.revive{raise_revive = raise, overflow = e.get_main_inventory()}
+  local surface, force, position = ghost.surface, ghost.force, ghost.position
+  local items = raise and ghost.ghost_prototype.items_to_place_this
+  local was = items and on_spot(surface, force, position)
+  local collided, entity, proxy = ghost.revive{raise_revive = raise, overflow = e.get_main_inventory()}
+  if was and collided and not (entity and entity.valid) then entity = successor(surface, force, position, items[1].name, was) or entity end
+  return collided, entity, proxy
 end
 
 -- A lost part's ghost, of the quality the hand holds (a player who builds on it gets its settings too): one of `spec`'s name,
@@ -147,9 +170,11 @@ function M.create(e, spec, item, opts)
     end
   end
   local lay = lying(e.surface, {position = spec.position, radius = 3})
+  local was = spec.raise_built and on_spot(e.surface, spec.force, spec.position)
   local placed = e.surface.create_entity(spec)
   -- (`item` is only a source of stored values; the entity doesn't keep the stack.)
   spec.item = nil
+  if was and not (placed and placed.valid) then placed = successor(e.surface, spec.force, spec.position, item or spec.name, was) end
   if not (placed and placed.valid) then
     -- (Taken by a mod as it was built: its copy on the ground goes, the pack still holds ours - `finish` never ran.)
     -- (Compared with `==`: each search hands out new objects, so none is found again as a table's key.)

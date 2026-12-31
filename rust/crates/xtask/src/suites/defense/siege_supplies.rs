@@ -34,6 +34,14 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         o.fixture_mods = vec![creep_fixture()];
         session.server(o, siege_creep).await?;
     }
+    if wanted("gunswap") {
+        let mut o = options();
+        o.fixture_mods = vec![swap_fixture()];
+        session.server(o, siege_swap).await?;
+    }
+    if wanted("gunagain") {
+        session.server(options(), siege_again).await?;
+    }
     if wanted("gunfollow") {
         let mut o = options();
         o.fixture_mods = vec![creep_fixture()];
@@ -531,6 +539,130 @@ async fn siege_creep(server: &Server) -> R<()> {
         feed.of("job_failed")
             .last()
             .map_or(String::new(), |e| e["data"].to_string())
+    );
+    Ok(())
+}
+
+/// A mod that puts another entity, given by the same item, in the place of every turret a script builds (as the mortar mod
+/// does with one that faces a diagonal).
+fn swap_fixture() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"aie-swap-fixture","version":"1.0.0","title":"turret swap fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local t = table.deepcopy(data.raw["ammo-turret"]["gun-turret"])
+t.name, t.placeable_by, t.hidden = "swapped-gun-turret", {item = "gun-turret", count = 1}, true
+data:extend{t}"#;
+    let control = r#"script.on_event(defines.events.script_raised_built, function(event)
+  local t = event.entity
+  if not (t and t.valid and t.name == "gun-turret") then return end
+  t.surface.create_entity{name = "swapped-gun-turret", position = t.position, direction = t.direction, quality = t.quality, force = t.force}
+  t.destroy()
+end)"#;
+    (
+        "aie-swap-fixture".into(),
+        vec![
+            ("info.json".into(), info.into()),
+            ("data.lua".into(), data.into()),
+            ("control.lua".into(), control.into()),
+        ],
+    )
+}
+
+/// A turret a mod swaps as it is built is the one the engineer put down: paid for, loaded, counted and taken back.
+async fn siege_swap(server: &Server) -> R<()> {
+    laid_siege(server, "defense/gunswap", false).await
+}
+
+/// One of its turrets destroyed and put up again where it stood, from the ghost it left and with a turret out of the pack (as
+/// its own roboport's robots do), is the siege's again: loaded, counted and taken back.
+async fn siege_again(server: &Server) -> R<()> {
+    laid_siege(server, "defense/gunagain", true).await
+}
+
+/// A whole siege, and what became of the turrets it laid. `again`: one is destroyed while it fires and revived.
+async fn laid_siege(server: &Server, case: &str, again: bool) -> R<()> {
+    let mut feed = kitnext::world(server).await?;
+    siege_guns::gear(server, 60, 100).await?;
+    // (A siege long enough for one that stands again to be seen to while it fires.)
+    let more = if again { 12 } else { 0 };
+    modl(server, &format!(
+        "local e={E} local s=e.surface e.insert{{name='gun-turret',count=6}} e.insert{{name='piercing-rounds-magazine',count=100}} \
+         for _,n in ipairs({{{{'small-worm-turret',80,0}},{{'biter-spawner',84,6}},{{'biter-spawner',84,-6}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
+         for i=1,{more} do s.create_entity{{name='biter-spawner',position={{86+5*(i%4),-14+8*math.floor(i/4)}},force='enemy'}} end \
+         storage.swap={{had=e.get_item_count('gun-turret'),most={{}},laid=0,paid=0}} rcon.print(1)"
+    ))
+    .await?;
+    feed.poll().await?;
+    let done = feed.count("job_done");
+    let failed = feed.count("job_failed");
+    tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    server.lua("game.speed=2 rcon.print(1)").await?;
+    let look = format!(
+        "local e={E} local o=storage.swap local n=0 \
+         for _,t in ipairs(e.surface.find_entities_filtered{{type='ammo-turret',force='player'}}) do n=n+1 local k=tostring(t.unit_number) \
+           o.most[k]=math.max(o.most[k] or 0,t.get_inventory(defines.inventory.turret_ammo).get_item_count()) end \
+         if n>o.laid then o.laid=n o.paid=o.had-e.get_item_count('gun-turret') end \
+         local dry,all=0,0 for _,m in pairs(o.most) do all=all+1 if m==0 then dry=dry+1 end end \
+         rcon.print(helpers.table_to_json{{laid=o.laid,paid=o.paid,had=o.had,all=all,dry=dry,standing=n,back=e.get_item_count('gun-turret')}})"
+    );
+    let begin = std::time::Instant::now();
+    let mut got = json!(null);
+    // (The one that falls, told where it stood; and the number of the one that stands there afterwards.)
+    let (mut fell, mut back) = (again, json!(null));
+    while begin.elapsed().as_secs() < 180 {
+        feed.poll().await?;
+        got = serde_json::from_str(modl(server, &look).await?.trim()).map_err(|e| e.to_string())?;
+        if feed.count("job_done") > done || feed.count("job_failed") > failed {
+            break;
+        }
+        if fell && got["laid"].as_u64() > Some(1) {
+            let at = modl(server, &format!(
+                "local e={E} local j=storage.engineers[0].job if not (j and j.stage=='siege_fire') then rcon.print('') return end \
+                 local t=j.turrets[1] storage.fell={{x=t.position.x,y=t.position.y}} t.destroy() rcon.print('gone')"
+            ))
+            .await?;
+            if at.trim() == "gone" {
+                fell = false;
+                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+                back = serde_json::from_str(modl(server, &format!(
+                    "local e={E} local g=e.surface.create_entity{{name='entity-ghost',inner_name='gun-turret',position=storage.fell,force=e.force}} \
+                     local _,t=g.revive{{raise_revive=true}} e.remove_item{{name='gun-turret',count=1}} storage.again=t \
+                     rcon.print(helpers.table_to_json{{unit=t.unit_number,rounds=0}})"
+                ))
+                .await?
+                .trim())
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if back != json!(null) && back["rounds"] == json!(0) {
+            let n = modl(server, "local t=storage.again rcon.print(t.valid and t.get_inventory(defines.inventory.turret_ammo).get_item_count() or 0)").await?;
+            back["rounds"] = json!(n.trim().parse::<u64>().unwrap_or(0));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    let end = feed.of("job_done")[done..]
+        .last()
+        .map_or(json!(null), |e| e["data"]["result"].clone());
+    println!("{case}: {got} again {back} {end}");
+    check!(
+        case,
+        !again || back["rounds"].as_u64().is_some_and(|n| n > 0),
+        "the one put up again is loaded: {back} {got}"
+    );
+    check!(
+        case,
+        got["laid"].as_u64().is_some_and(|n| n > 0)
+            && got["paid"] == got["laid"]
+            && got["dry"] == json!(0),
+        "what was laid is paid for and every one is loaded: {got}"
+    );
+    check!(
+        case,
+        end["turrets_placed"].as_u64() == got["laid"].as_u64().map(|n| n + u64::from(again))
+            && end["turrets_recovered"] == got["laid"]
+            && got["standing"] == json!(0)
+            // (The one destroyed is gone; the one that stands again came out of the pack.)
+            && got["back"].as_u64() == got["had"].as_u64().map(|n| n - u64::from(again))
+            && end["turrets_lost"] == json!(u64::from(again)),
+        "and it is counted and taken back: {got} {end}"
     );
     Ok(())
 }
