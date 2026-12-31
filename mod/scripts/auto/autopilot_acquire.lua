@@ -481,8 +481,11 @@ function P.to_hand(rec, by)
     end
     local out = setmetatable(taken, {__index = apart(item)})
     n = n + M.base.available(rec, item, "normal", out) + supply.by_index(rec, item, "normal", out)
-    if whole and n < whole and supply.where(rec, {item = item, need = whole - n, row = "build", by = by, exclude = mine, ours = true, look = look, made_of = material}).state == "done" then
-      return whole
+    if whole and n < whole then
+      local rest = supply.where(rec, {item = item, need = whole - n, row = "build", by = by, exclude = mine, ours = true, look = look, made_of = material})
+      for _, line in ipairs(rest.state == "done" and rest.lines or {}) do
+        if line.whose == "force" then n = n + line.avail end
+      end
     end
     return n
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
@@ -612,9 +615,12 @@ local function get_items(rec, w, list, label, opts)
   if next(short.raw) and not short.unknown then
     -- (What is listed comes out of its own buildings above or not at all: the walk there was weighed there.)
     local function may(line, name) return not (parts[name] and line.whose == "own") end
-    local function stock(name, n)
-      local sum, got = 0, taking[name] or 0
-      for _, line in ipairs(places(name, n and n + got or PLENTY, not n or parts[name])) do
+    -- (Counted and taken by the same ask: what the whole list takes of the item, past what was to be fetched before the count.)
+    local before = {}
+    local function stock(name, n, whole)
+      if not n then before[name] = taking[name] or 0 end
+      local sum = 0
+      for _, line in ipairs(places(name, whole + before[name], parts[name])) do
         local k = may(line, name) and free(line, name) or 0
         if n then
           k = math.min(k, n - sum)
@@ -626,7 +632,7 @@ local function get_items(rec, w, list, label, opts)
     end
     local want, avail = rest, {}
     for _ = 1, 3 do
-      local raw = looks(handcraft.expand, e, want, {stock = stock, avail = avail}).raw
+      local raw = looks(handcraft.expand, e, want, {stock = stock, avail = avail, totals = true}).raw
       want = {}
       for _, name in ipairs(sorted.keys(raw)) do
         local recipe = looks(M.smelt_recipe, rec, name, 0, true)

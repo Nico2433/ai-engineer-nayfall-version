@@ -259,9 +259,29 @@ end
 -- what they go into), mid = {{item, n}, ...} (hand-craftable intermediates, as met), used = {[item] = n} (from stock)}.
 -- opts: avail (what is held, kept across calls), stock(item) -> how many, stock(item, n) takes them, leaf(item, n, depth) ->
 -- true ends a branch its own way, fresh (ignore what is held and left over), depth (deeper is raw), at (depth of `list`),
--- crafts (a list to add to).
+-- crafts (a list to add to). `totals`: stock is told a third thing, how many of the item the whole list asks of it (not the branch met
+-- first), for who weighs a walk by that; `count` (a table) is filled with those numbers.
+local function totals(e, list, opts)
+  -- (First with nothing had: all that could be asked. Then with what stock says of that had, so a part had ready asks nothing of what it
+  -- is made of; until the numbers hold.)
+  local last
+  for _ = 1, 4 do
+    local count, avail = {}, {}
+    for name, n in pairs(opts.avail or {}) do avail[name] = n end -- (a copy: the order is no matter)
+    M.expand(e, list, {avail = avail, depth = opts.depth, at = opts.at, fresh = opts.fresh, count = count, stock = last and function(name, used)
+      if not used then return opts.stock(name, nil, last[name] or 0) end
+    end})
+    local same = last ~= nil
+    for name, n in pairs(count) do same = same and last[name] == n end -- (all of them, so in no order)
+    last = count
+    if same then break end
+  end
+  return last
+end
+
 function M.expand(e, list, opts)
   opts = opts or {}
+  local total = opts.totals and opts.stock and totals(e, list, opts)
   local out = {raw = {}, crafts = opts.crafts or {}, mid = {}, used = {}}
   local avail, extra, path = opts.avail or {}, {}, {}
   local limit = opts.depth or DEPTH
@@ -277,13 +297,15 @@ function M.expand(e, list, opts)
       local use = math.min(lends[name], n)
       lends[name], n = lends[name] - use, n - use
     end
+    if n > 0 and opts.count then opts.count[name] = (opts.count[name] or 0) + n end
     if n > 0 and opts.stock then
-      if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name, nil, n) or 0 end
+      local whole = total and math.max(total[name] or 0, n) or nil
+      if extra[name] == nil then extra[name] = prototypes.item[name] and opts.stock(name, nil, whole) or 0 end
       local take = math.min(extra[name], n)
       if take > 0 then
         extra[name], n = extra[name] - take, n - take
         out.used[name] = (out.used[name] or 0) + take
-        opts.stock(name, take)
+        opts.stock(name, take, whole)
       end
     end
     if n <= 0 or (opts.leaf and opts.leaf(name, n, depth)) then return end

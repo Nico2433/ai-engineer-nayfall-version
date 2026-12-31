@@ -92,7 +92,7 @@ end
 local function raw_for(e, item, count, stock, back)
   local avail = {}
   for name, k in pairs(back or {}) do avail[name] = e.get_item_count(name) + k end
-  local x = handcraft.expand(e, {{item, count}}, {stock = stock, avail = avail})
+  local x = handcraft.expand(e, {{item, count}}, {stock = stock, avail = avail, totals = true})
   local top = x.crafts[#x.crafts]
   local crafts = {} -- what is crafted by name: the item, and before it what the game wouldn't pick by itself
   for _, c in ipairs(x.crafts) do
