@@ -472,7 +472,7 @@ function P.to_hand(rec, by)
   local look, apart = {}, P.apart(rec, by)
   return function(item, material, need)
     local n = 0
-    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, look = look, made_of = material}).lines) do
+    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, ours = not need, look = look, made_of = material}).lines) do
       if line.whose ~= "force" then n = n + line.avail end
     end
     local out = apart(item)
@@ -539,7 +539,7 @@ local function get_items(rec, w, list, label, opts)
   local function places(name, need, most, exclude)
     local out = {}
     for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
-        look = look, made_of = not parts[name], own_part = true}).lines) do
+        ours = most, look = look, made_of = not parts[name], own_part = true}).lines) do
       if line.whose ~= "force" then out[#out + 1] = line end
     end
     return out
