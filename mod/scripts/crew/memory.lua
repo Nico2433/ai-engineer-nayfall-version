@@ -654,7 +654,7 @@ end
 function M.replaced(rec, order, entity)
   local old = order.pending
   order.pending = nil
-  local v = M.set_vehicle(rec, entity, old.label)
+  local v = M.set_vehicle(rec, entity, old.label, nil, true)
   order.vehicle = v.id
   changed(rec)
   gui.log(rec.id, rec.name or "Engineer", "I built a new " .. entity.name .. " in place of the one destroyed: it's " .. v.label .. ".")
