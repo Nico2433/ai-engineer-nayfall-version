@@ -69,6 +69,13 @@ local AUTO_RATE = 10
 -- Ticks between looks for a technology while there is none to research.
 local PICK_EVERY = 600
 
+-- Whether `goal` stood whole once, so that what is missing of it now is waited for. Not whether anything of it stands: one half
+-- built whose parts can't be had is blocked with its bill, for the player to bring it, and finished where it is. (A farm has no
+-- such mark, and its tower plants as soon as it stands: there it is whether anything does.)
+local function stood_once(goal)
+  return (goal.block and goal.block.placed) or (goal.outpost and (goal.outpost.drills_built or 0) > 0) or (goal.farm and parts.stands(goal))
+end
+
 -- The next job for goals from `origin`, or nil and what the first of them waits for.
 local function goal_work(rec, w, origin, keep_busy)
   local why
@@ -97,7 +104,7 @@ local function goal_work(rec, w, origin, keep_busy)
       local unmade = not action and rec.unmade
       -- (With a plan, what is asked is what still has to go up of it, as when it is taken up again: goals.take_again.)
       local bill = unmade and unmade.tick == game.tick and unmade.bill and (goals.parts_left(rec, goal) or unmade.bill)
-      if bill and goal.status == "ACTIVE" and not parts.stands(goal)
+      if bill and goal.status == "ACTIVE" and not stood_once(goal)
           and waiting and classes.mentions(waiting, unmade.text)
           and not goals.can_have(rec, bill, H.gathers, M.search_center(rec)) then
         goals.block_bill(rec, goal, waiting, bill)

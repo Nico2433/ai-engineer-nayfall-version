@@ -654,8 +654,8 @@ pub(super) async fn sent_for(server: &Server) -> R<()> {
     .await
 }
 
-/// A goal is blocked with the bill of what can't be had only while nothing of it stands, and what stands is its parts': a column
-/// half built waits, a farm with only its site chosen is blocked.
+/// A goal is blocked with the bill of what can't be had until it stood whole once: a column half built is, a finished one isn't,
+/// nor an outpost with drills or a farm with something standing. A farm with only its site chosen is.
 pub(super) async fn what_stands(server: &Server) -> R<()> {
     case(
         server,
@@ -672,8 +672,12 @@ pub(super) async fn what_stands(server: &Server) -> R<()> {
           local function asked(g) goal, blocked = g, false D.decide(rec, mod('autopilot').survey(rec), false) return blocked end
           local function g(more) local out = {id = "g1", item = "iron-plate", status = "ACTIVE", origin = "PLAYER", surface = s.name, parts = {}}
             for k, v in pairs(more) do out[k] = v end return out end
+          local one = {{name = "assembling-machine-1", unit = 1}}
           assert(asked(g({})), "a goal with nothing of it standing isn't blocked")
-          assert(not asked(g({parts = {{name = "assembling-machine-1", unit = 1}}, block = {}})), "a column half built is blocked as if nothing stood")
+          assert(asked(g({parts = one, block = {}})), "a column half built waits for ever")
+          assert(not asked(g({parts = one, block = {placed = true}})), "a column that stood is blocked over a part")
+          assert(not asked(g({outpost = {drills_built = 1}})), "an outpost with drills is blocked")
+          assert(not asked(g({parts = one, farm = {site = {}}})), "a farm with its tower is blocked")
           assert(asked(g({farm = {site = {}}})), "a farm with only its site waits as if something stood")
         end)
         C.decide, G.hurt, G.runnable, G.can_have, G.block_bill, G.parts_left, G.note_waiting, rec.auto, rec.starter = table.unpack(was, 1, 9)
