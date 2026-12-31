@@ -212,7 +212,7 @@ local function on_the_way(rec, job)
   local s, e = job.siege, rec.entity
   local list, met, reached = seen_by(rec, job)
   if not list[1] then
-    s.no_ground = nil
+    s.no_ground, s.out, s.stepping = nil, nil, nil -- (the next one that comes is stepped away from anew)
     engineer.aim(rec, {hold = true})
     return false
   end
@@ -249,7 +249,7 @@ local function on_the_way(rec, job)
       result = words.say({code = "siege_early", tiles = math.floor(util.distance(e.position, stand))})})
   end
   job.since, job.progress = game.tick, game.tick
-  s.target, s.seen = nil, nil
+  s.target, s.seen, s.out = nil, nil, nil
   clear_walk.settle(rec, job)
   job.rounds = clear_walk.stock(rec, job)
   next_stage(job, "siege_fire")
