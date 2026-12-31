@@ -47,6 +47,18 @@ function M.crafted_by(recipe, set)
   end
 end
 
+-- What the recipe prototype `recipe` is for, where one name is wanted: its main product, else the item it is named after,
+-- else the first item it gives.
+function M.product(recipe)
+  if recipe.main_product then return recipe.main_product.name end
+  local first
+  for _, p in ipairs(recipe.products) do
+    if p.name == recipe.name then return p.name end
+    if p.type == "item" then first = first or p.name end
+  end
+  return first
+end
+
 -- Why crafting machine prototype `p` can't be set to `recipe`, or nil when one of the recipe's categories is its own: the engine takes
 -- any other without a word, so this is asked first. The sentence names what does make it (by hand, and the machines).
 -- Nor does it hold a script to the recipe's surface conditions (the machine crafts it): those are asked here too, of `surface`.

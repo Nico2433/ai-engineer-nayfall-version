@@ -129,7 +129,7 @@ function P.init(M, shared)
     local surface = e.surface
     local fuel = goals.burner_fuel(proto, surface, e.force, home)
     if fuel then return fuel, true, {} end
-    local held = feed.choose(rec, proto, nil, feed.asked(rec, goals.work_fuel(e, 1), home))
+    local held = feed.choose(rec, proto, nil, feed.asked(rec, goals.work_fuel(e, 1), home, goals.outside))
     if held and e.get_item_count({name = held, quality = "normal"}) > 0 then return held, false, {} end
     local F = goal.block.fluid
     if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
@@ -369,7 +369,7 @@ function P.init(M, shared)
           local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
           if not (ifuel and ifuel.is_empty()) then return false end
           -- (The fuel the round would give it: what is held for something else isn't burnt.)
-          local ask = feed.asked(rec, goals.work_fuel(e, 1), ins.position)
+          local ask = feed.asked(rec, goals.work_fuel(e, 1), ins.position, goals.outside)
           local pick = feed.choose(rec, ins.prototype, ins, ask)
           local q = pick and ask.quality[pick] or "normal"
           local held = pick and e.get_item_count({name = pick, quality = q}) or 0
