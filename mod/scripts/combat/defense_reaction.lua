@@ -159,9 +159,14 @@ local function flee_to(rec, job, list, now)
   return toward(to.at, "away from them")
 end
 M.flee_to = flee_to
-local function attackers(hostile)
+-- Of `hostile`, who would attack the body `e` where it stands: no nest, and no worm that doesn't reach it (calm.reach).
+local function attackers(e, hostile)
   local out = {}
-  for _, en in ipairs(hostile) do if en.type ~= "unit-spawner" and enemies.can_fire(en) then out[#out + 1] = en end end
+  for _, en in ipairs(hostile) do
+    if en.type ~= "unit-spawner" and enemies.can_fire(en) and (en.type ~= "turret" or util.distance(en.position, e.position) <= how_near.reach(en)) then
+      out[#out + 1] = en
+    end
+  end
   return out
 end
 -- A carried turret that can be put down in a fight and has ammo held. None with a minimum range: what is on the engineer is inside it.
@@ -186,7 +191,7 @@ local function under_guns(e, list)
 end
 
 -- Who near the body would attack it: what a flight runs from.
-function M.after_it(e) return attackers(hostile_near(e, 40)) end
+function M.after_it(e) return attackers(e, hostile_near(e, 40)) end
 
 -- What the selected gun reaches.
 local function gun_reach(e)
@@ -196,7 +201,7 @@ local function gun_reach(e)
 end
 local function stance(rec, hostile)
   local e = rec.entity
-  local list = attackers(hostile)
+  local list = attackers(e, hostile)
   -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
   local hurt_at = 0.35
   for _, en in ipairs(list) do
@@ -313,7 +318,7 @@ local function nearest_of(e, list) return geometry.nearest(list, e.position) end
 local function kite_vector(rec, hostile, fires)
   local e = rec.entity
   rec.defense = rec.defense or {}
-  local list = attackers(hostile)
+  local list = attackers(e, hostile)
   local nearest, nd = nearest_of(e, list)
   if not nearest then return nil end
   local i = e.selected_gun_index or 1
@@ -678,7 +683,7 @@ jobs.kinds.evade = {
     -- In a vehicle: off, away from whatever is hitting it (the driver's fire is engineer.defend's).
     local v = e.vehicle
     if v and v.valid and M.combat_drive then
-      local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
+      local nearest = nearest_of(e, attackers(e, hostile_near(e, 40)))
       if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
         motion.stop(v)
@@ -703,7 +708,7 @@ jobs.kinds.evade = {
         hostile = {}
         for _, en in ipairs(job.snap) do if en.valid then hostile[#hostile + 1] = en end end
       end
-      local list = attackers(hostile)
+      local list = attackers(e, hostile)
       if M.flight_over(job, list, now) then
         (rec.defense or {}).calm_until = now + CALM
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}
