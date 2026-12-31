@@ -1,8 +1,9 @@
 //! Cases from the outside audit of knowledge/, core/, tool/ and events/.
-use super::{case, wanted};
-use crate::R;
+use super::{case, case_now, wanted};
 use crate::server::Server;
 use crate::suites::util::wait_ticks;
+use crate::{R, check};
+use serde_json::json;
 
 /// Flat ground of its own far east-west of everything, `y` 1000: a lit small pole at x 0.5 wired by big poles to x 606.
 const LINE: &str = r#"for x = 0, 608, 32 do s.request_to_generate_chunks({x, 1000}, 1) end s.force_generate_chunk_requests()
@@ -25,6 +26,56 @@ const LINE: &str = r#"for x = 0, 608, 32 do s.request_to_generate_chunks({x, 100
       assert(not mod('arms').powered(e, {x = 2, y = 990}, turret), "nor does it power a turret")
       return out
     end "#;
+
+/// The engineer moved to flat ground of its own at (0, 1300) with nothing on it.
+const YARD: &str = r#"s.request_to_generate_chunks({0, 1300}, 3) s.force_generate_chunk_requests()
+    local tiles = {} for x = -80, 79 do for y = 1220, 1379 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
+    for _, x in pairs(s.find_entities_filtered{area = {{-80, 1220}, {80, 1380}}}) do if x ~= e then x.destroy() end end
+    local T = mod('tools') pcall(T.run, 0, 'stop', {crafting = true}) pcall(T.run, 0, 'queue', {action = 'clear'})
+    e.teleport({0, 1300}) "#;
+
+/// What the AI is told of the enemies at (a) a biter on a peaceful map, (b) a worm in range past 20 tiles, (c) a rival's turret.
+async fn danger_words(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    let states = [
+        (
+            "a peaceful biter",
+            "s.peaceful_mode = true local x = put('small-biter', 15, 1300) x.force = 'enemy' x.commandable.set_command{type = defines.command.stop}",
+        ),
+        (
+            "a behemoth worm in range",
+            "s.peaceful_mode = false s.create_entity{name = 'behemoth-worm-turret', position = {45, 1300}, force = 'enemy'}.disabled_by_script = true",
+        ),
+        (
+            "a rival's loaded turret",
+            "s.peaceful_mode = false local r = game.forces['aie-rival'] or game.create_force('aie-rival') \
+             local t = s.create_entity{name = 'gun-turret', position = {15, 1300}, force = r} t.insert{name = 'firearm-magazine', count = 10} \
+             t.disabled_by_script = true",
+        ),
+    ];
+    let mut told = Vec::new();
+    for (name, set) in states {
+        case_now(server, "danger_words", &format!("{YARD}{set}")).await?;
+        let seen = game.tool("observe", json!({"radius": 64})).await?;
+        told.push(format!(
+            "{name}: {} {}",
+            seen.result["enemies"]["threat"], seen.result["enemies"]["turrets"]
+        ));
+    }
+    case_now(
+        server,
+        "danger_words",
+        &format!("{YARD}s.peaceful_mode = true e.teleport({{0, 0}})"),
+    )
+    .await?;
+    let want = [
+        "a peaceful biter: \"far: no threat, ignore unless it comes closer\" null",
+        "a behemoth worm in range: \"close: in attack range\" null",
+        "a rival's loaded turret: \"close: in attack range\" 1",
+    ];
+    check!("audit", told == want, "danger_words: {told:#?}");
+    Ok(())
+}
 
 pub(super) async fn cases(server: &Server) -> R<()> {
     // Whether a pole's network is fed has one answer, however far its generators stand and whoever owns them.
@@ -107,5 +158,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(first == 'logistic-science-pack' and not note, 'made here (status ' .. status .. '): ' .. tostring(first) .. ' / ' .. tostring(note))"#,
     )
     .await?;
+    if wanted("danger_words") {
+        danger_words(server).await?;
+    }
     Ok(())
 }

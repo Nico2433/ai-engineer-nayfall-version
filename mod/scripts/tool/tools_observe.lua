@@ -11,6 +11,7 @@ local built = require("scripts.core.built")
 local arms = require("scripts.knowledge.arms")
 local turret_posts = require("scripts.knowledge.turret_posts")
 local hostility = require("scripts.core.enemies")
+local danger = require("scripts.knowledge.danger")
 require("scripts.crew.engineer")
 local jobs = require("scripts.job.jobs")
 local places = require("scripts.knowledge.guard_places")
@@ -116,10 +117,11 @@ local function machine_details(entity)
   return d
 end
 
--- Enemy-force entities that are a threat. Others on that force aren't: fire (the crash site's flames)
--- and projectiles are enemy-force too.
+-- Hostile entities that are a threat, a rival's turrets and characters among them. Others on those forces aren't: fire (the
+-- crash site's flames) and projectiles are enemy-force too.
 local ENEMY_KINDS = {["unit"] = "biters", ["spider-unit"] = "biters", ["segmented-unit"] = "biters",
-  ["unit-spawner"] = "nests", ["turret"] = "worms"}
+  ["unit-spawner"] = "nests", ["turret"] = "worms", ["ammo-turret"] = "turrets", ["electric-turret"] = "turrets",
+  ["fluid-turret"] = "turrets", ["artillery-turret"] = "turrets", ["character"] = "characters"}
 
 -- Observe's ghosts of the engineer's force (planned buildings and tiles), compact: how many, by name with the
 -- nearest of each (8 names at most), for how many the held items are enough (items_ready_for) and the items short
@@ -310,7 +312,8 @@ tools.observe = function(rec, args)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
   local resources, nature, machines, structures, enemies, neutral, ghosts, left = {}, {}, {}, {}, {}, {}, {}, {}
-  local marked = 0
+  local marked, worst = 0, 0
+  local worry = danger.worry(e.surface, e.force)
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
     local t = entity.type
     if t ~= "resource" and t ~= "character" and entity.to_be_deconstructed() then marked = marked + 1 end
@@ -379,6 +382,8 @@ tools.observe = function(rec, args)
       enemies[kind] = (enemies[kind] or 0) + 1
       local d = util.distance(e.position, entity.position)
       if not enemies.distance or d < enemies.distance then enemies.nearest, enemies.distance = util.pos(entity.position), d end
+      local rank, words = worry(entity, d)
+      if rank > worst then worst, enemies.threat = rank, words end
     end
   end
   local function list(map)
@@ -445,7 +450,6 @@ tools.observe = function(rec, args)
   -- The nearest enemy's distance from the engineer, so the AI doesn't have to work it out.
   if enemies.distance then
     enemies.distance = math.floor(enemies.distance)
-    enemies.threat = util.threat(enemies.distance)
     result.enemies = enemies
   end
   -- Water-like tiles by what they hold (lava isn't water): fluids.water.nearest, fluids.lava.nearest, ...
@@ -514,13 +518,14 @@ local function natural(rec, args)
   local found = {}
   -- (Once per call: the farming path for an item living things give, from reach's tables.)
   local note = plant_note(rec, args.name)
+  local worry = danger.worry(e.surface, e.force)
   -- (Plants in a tower's field are its crop, never offered: the boxes jobs.nearest skips, as mine does.)
   local towers = site.tower_areas(e.surface, e.position, 512)
   -- (An ore is listed a patch at a time: the other tiles of one aren't more places to go.)
   for _, name in ipairs(kinds.resource or {}) do
     for _, p in ipairs(jobs.patches(e.surface, name, e.position, args.limit or 3, 512)) do
       found[#found + 1] = {name = name, position = util.pos(p.entity.position), distance = math.floor(p.distance),
-        threat = hostility.hostile(e.force, p.entity) and util.threat(p.distance) or nil}
+        threat = hostility.hostile(e.force, p.entity) and select(2, worry(p.entity, p.distance)) or nil}
     end
   end
   kinds.resource = nil
@@ -539,7 +544,7 @@ local function natural(rec, args)
       skip[entity.position.x .. "," .. entity.position.y] = true
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
-        threat = hostility.hostile(rec.entity.force, entity) and util.threat(d) or nil,
+        threat = hostility.hostile(rec.entity.force, entity) and select(2, worry(entity, d)) or nil,
         harvestable = entity.type == "plant" or nil,
         -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
         kind = (entity.type == "plant" or entity.type == "tree")
