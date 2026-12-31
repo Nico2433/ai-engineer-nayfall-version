@@ -382,7 +382,7 @@ function M.fetch_plan(rec, more, named, from, away, chosen)
   end
   local function is_turret(name)
     local placed = prototypes.item[name].place_result
-    return placed ~= nil and placed.type == "ammo-turret"
+    return placed ~= nil and placed.type == "ammo-turret" and gunproto.holds_front(placed) -- (mortars alone hold no front)
   end
   beyond(is_turret)
   -- The turrets first: a job's size is theirs (how many, the rounds each takes, the damage they will take: what repair packs are for).
