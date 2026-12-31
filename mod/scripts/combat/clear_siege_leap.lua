@@ -44,6 +44,14 @@ function M.bring(rec, job, left)
   if drop[1] then clear_walk.pick_up(rec, job, true, drop) end
 end
 
+-- The support turrets in its hands' reach filled again from the pack: the upkeep does it only with an enemy near them.
+function M.feed(rec, job)
+  local e, sup = rec.entity, job.plan.support
+  for _, t in ipairs(sup and job.siege.support or {}) do
+    if t.valid and util.distance(e.position, t.position) <= e.reach_distance then defense.load_turret(rec, job, t, sup.ammo, sup.each) end
+  end
+end
+
 -- The support sets the stand's distance, and from there it reaches nothing more: time to go on, though the gun still does.
 function M.idle(job, left)
   local plan, up = job.plan, false

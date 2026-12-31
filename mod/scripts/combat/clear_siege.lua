@@ -186,6 +186,7 @@ local function fortify_siege(rec, job)
   job.siege.support = still
   local sup = plan.support
   if sup and (not job.siege.early or util.distance(job.stand, first) <= sup.range) then
+    local each = math.min(sup.each, math.max(math.floor(util.turret_spare(e, sup.ammo) / math.max(sup.n - #still, 1)), 1)) -- (what is left, shared out)
     for i = 1, sup.n - #still do
       -- (Turret and rounds together or neither: a trip cut short may have brought only the one.)
       if e.get_item_count(sup.item) == 0 or util.turret_spare(e, sup.ammo) == 0 then break end
@@ -194,7 +195,7 @@ local function fortify_siege(rec, job)
       if not spot then break end -- (nor is there for the next: each tries every place)
       if spot then
         local t = fight_turret.put(rec, {item = sup.item, name = sup.proto, at = spot,
-          direction = util.facing(prototypes.entity[sup.proto], ux, uy), ammo = sup.ammo, each = sup.each, told = job})
+          direction = util.facing(prototypes.entity[sup.proto], ux, uy), ammo = sup.ammo, each = each, told = job})
         if t then
           job.placed = job.placed + 1
           job.turrets[#job.turrets + 1] = t
@@ -544,6 +545,7 @@ function stages.siege_fire(rec, job)
   end
   local target = engineer.choose(rec, "siege", {group = alive(job.group), ammo = plan.ammo, range = plan.range, slot = plan.gun}).target
   if game.tick % 60 == 0 then
+    leap.feed(rec, job)
     -- (Support that sets the distance and reaches nothing more: on to where it does, the gun's targets or not.)
     if target and job.siege.leaps and not job.move and leap.idle(job, left) and go_on(rec, job, left, plan.hold + 1) then return end
   end

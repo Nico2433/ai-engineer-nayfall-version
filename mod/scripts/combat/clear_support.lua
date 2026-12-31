@@ -14,8 +14,9 @@ local supply = require("scripts.job.supply")
 local clear_scan = require("scripts.combat.clear_scan")
 local siege_spot = require("scripts.combat.clear_siege_spot")
 
-local EACH = 20  -- rounds a support turret is loaded with at most
 local LEAST = 4  -- and at least: fewer and it isn't worth laying
+local SPARE = 3  -- times what fells all it reaches, of rounds, when it can have them
+local ASK = 60   -- rounds a turret the base is asked for (what each takes is `fires`')
 local LAY = 0.25 -- seconds each one adds, taken back afterwards; the walk out to them is one for all: they go up in one tick
 
 local M = {}
@@ -65,7 +66,7 @@ local function targets_of(e, group, proto, ap, ammo, at, gun)
       if secs then out[#out + 1] = {health = t.health, gun = t.health / math.max(secs, 0.1), turret = dps} end
     end
   end
-  return out, any
+  return out, any, stats.rate
 end
 
 -- Nothing that would attack is about `at`: the trip for support is one nothing is urgent about (calm's "give_back").
@@ -131,7 +132,7 @@ function M.kinds(rec, ask)
     local ammo = ap and arms.pick{holder = {get_item_count = function(name)
       local spare = util.turret_spare(e, name)
       if may_go and not rounds[name] then
-        local n, at, a = base_holds(rec, name, clear_scan.SUPPORT_MOST * EACH, ask.by, "support")
+        local n, at, a = base_holds(rec, name, clear_scan.SUPPORT_MOST * ASK, ask.by, "support")
         unseen = unseen or a.state == "wait"
         unread = unread or unseen
         rounds[name] = {n = n, place = at}
@@ -143,6 +144,15 @@ function M.kinds(rec, ask)
       place = place, rounds = rounds, answer = answer}
   end
   return out, unread, dry
+end
+
+-- The rounds each of `n` turrets fires: what fells all they reach by themselves, `times` over (shells on their way to one that
+-- falls are lost: 1.1 to 2.3 times it was used, measured), and no more than it can fire in `seconds`. What a turret doesn't hold is
+-- fed it from the pack (clear_siege_leap.feed).
+local function fires(targets, n, rate, seconds, times)
+  local all = 0
+  for _, t in ipairs(targets) do if t.turret > 0 then all = all + t.health / (n * t.turret) end end
+  return math.max(math.ceil(math.min(all * times, seconds) * rate), LEAST)
 end
 
 -- `ask`: group, kinds (M.kinds': which of them it may lay, and `unread`, `dry` as it said), comes_in (the stand comes in for
@@ -162,12 +172,13 @@ function M.support(rec, ask)
       kind.stock, kind.place, kind.rounds, kind.answer
     -- (Over every stand the siege will have (`ask.stands`, of one by leaps): laid where it first reaches from behind the
     -- front, carried until then, and counted on for the best it does from any of them.)
-    local at, from, targets, any
+    local at, from, targets, any, rate
     if ammo and held + stock > 0 then
       for _, stand in ipairs(ask.stands or {{at = spot.stand, first = spot.first.position}}) do
         local here = siege_spot.support_spot(e, {proto = proto.name, ammo = ammo}, group, stand.first, stand.at, 1, ask.stands ~= nil)
         if here then
-          local found, reaches = targets_of(e, group, proto.name, ap, ammo, here, ask.gun)
+          local found, reaches, each_second = targets_of(e, group, proto.name, ap, ammo, here, ask.gun)
+          rate = each_second
           if not at then at, from, targets, any = here, stand.at, found, reaches
           else
             for k, t in ipairs(found) do targets[k].turret = math.max(targets[k].turret, t.turret) end
@@ -184,10 +195,11 @@ function M.support(rec, ask)
       local fetch
       local with = any and stock + got.n > 0 and count(e, held, stock, spare, got.n, targets, ask.seconds, walk, ask.comes_in)
       if with then
-        local each = math.max(math.min(math.floor((spare + got.n) / with), EACH), 1)
+        local each = math.max(math.min(math.floor((spare + got.n) / with), fires(targets, with, rate, ask.seconds, SPARE)), 1)
         local want = {}
         if with > held then want[#want + 1] = {item = item, count = with - held, x = place.x, y = place.y, chest = place.chest, row = "support"} end
-        if with * each > spare and got.n > 0 then want[#want + 1] = {item = ammo, count = math.min(with * each - spare, got.n), x = got.place.x, y = got.place.y, chest = got.place.chest, row = "support"} end
+        -- (No trip for rounds alone with enough in the pack to fell them all.)
+        if with * each > spare and got.n > 0 and (want[1] or spare < with * fires(targets, with, rate, ask.seconds, 1)) then want[#want + 1] = {item = ammo, count = math.min(with * each - spare, got.n), x = got.place.x, y = got.place.y, chest = got.place.chest, row = "support"} end
         if want[1] then
           local way = trip(e, want, spot.stand)
           -- (The kind chosen is used: gone for when the trip is shorter than the siege itself.)
@@ -198,9 +210,10 @@ function M.support(rec, ask)
         end
       end
       if n then
-        local each = math.max(math.min(math.floor((spare + (fetch and got.n or 0)) / n), EACH), 1)
+        local need = fires(targets, n, rate, ask.seconds, 1)
+        local each = math.max(math.min(math.floor((spare + (fetch and got.n or 0)) / n), fires(targets, n, rate, ask.seconds, SPARE)), 1)
         local c = {item = item, proto = proto.name, ammo = ammo, range = arms.range_with(ap, ammo), n = n, each = each,
-          saves = saved(targets, ask.seconds, n), fetch = fetch}
+          saves = saved(targets, ask.seconds, n), fetch = fetch, need = need}
         if not best or c.saves > best.saves or c.saves == best.saves and c.range > best.range then best = c end
       elseif held + stock > 0 then
         stays = stays or {code = "support_not_worth", item = item}
@@ -225,6 +238,7 @@ function M.support(rec, ask)
       end
     end
   end
+  if best and best.each < best.need and not note then note = words.say({code = "support_rounds_short", item = best.item, ammo = best.ammo, each = best.each, need = best.need}) end
   return best, not ask.unread and note or nil, not best and stays or nil, not best and ask.unread and ask.dry or nil
 end
 

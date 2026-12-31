@@ -203,6 +203,8 @@ function M.ammo(name)
     out = analyse(ammo_type.action)
     -- (How far a gun or turret that fires it reaches: its own range times this.)
     out.range_mod = ammo_type.range_modifier or 1
+    -- (And how long it takes between shots: a modpack's mortar bomb, a third of the turret's own.)
+    out.cooldown_mod = ammo_type.cooldown_modifier or 1
     -- Fired in a direction (a shotgun's pellets), not at the target: what stands in the way is hit, if it collides with one of `strikes`
     -- (nil: anything). Projectiles that spare the shooter's force (a modpack's rifle rounds) fly past what is ours.
     out.line = ammo_type.target_type == "direction" and (out.strikes ~= nil or not out.flies)
@@ -648,7 +650,7 @@ function M.shot_stats(force, ap, ammo_name, turret_name)
   local b = bonuses(force, category, turret_name)
   local mult = (ap and ap.damage_modifier or 1) * (1 + b.damage)
   if turret_name then mult = mult * (1 + b.turret) end
-  local rate = 60 / math.max(ap and ap.cooldown or 60, 1) * (1 + b.speed)
+  local rate = 60 / math.max((ap and ap.cooldown or 60) * (ammo_name and M.ammo(ammo_name).cooldown_mod or 1), 1) * (1 + b.speed)
   local skips = not turret_name and ammo_name and M.ammo(ammo_name).skips or nil
   local dead = skips and skips.step + (ap and ap.projectile_creation_distance or 0) or 0
   return {mult = mult, rate = rate * (skips and skips.share or 1), fired = rate, range = ap and ap.range or 0, category = category,

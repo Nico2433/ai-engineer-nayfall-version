@@ -272,6 +272,9 @@ return {
   support_no_room = function(r)
     return r.laid .. " of the " .. r.n .. " " .. r.item .. " go up here: there is no room for more that reaches the nests from behind my turrets"
   end,
+  support_rounds_short = function(r)
+    return "each " .. r.item .. " gets " .. r.each .. " " .. r.ammo .. " of the " .. r.need .. " it would fire: there are no more in my pack or that I may take"
+  end,
   support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
   support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than the siege" end,
   support_trip_unquiet = function(r) return "the " .. r.item .. " is left out: with enemies about me or on the way, I don't go for it" end,
