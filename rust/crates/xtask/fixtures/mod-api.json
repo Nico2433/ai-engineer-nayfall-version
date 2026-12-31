@@ -3382,7 +3382,8 @@
   },
   "gun_proto": {
     "attack": "function",
-    "guns": "function"
+    "guns": "function",
+    "holds_front": "function"
   },
   "handcraft": {
     "about": "function",
