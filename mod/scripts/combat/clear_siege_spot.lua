@@ -96,9 +96,9 @@ function M.off_fire(e, group, turrets, range, burns)
     for _, t in ipairs(turrets) do covered = covered or util.distance(p, t.position) <= cover end
     for _, t in ipairs(group) do aimed = aimed or t.valid and util.distance(p, t.position) <= range - 1 end
     if not covered or firing and not aimed then return false end
-    local n = math.ceil(util.distance(from, p))
-    for i = 1, n do
-      if not standable(e, {x = from.x + (p.x - from.x) * i / n, y = from.y + (p.y - from.y) * i / n}) then return false end
+    local far = util.distance(from, p)
+    for d = 1, math.ceil(far) do
+      if not standable(e, geometry.toward(from, p, math.min(d, far))) then return false end
     end
     return true
   end
