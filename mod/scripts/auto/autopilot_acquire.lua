@@ -551,7 +551,8 @@ local function get_items(rec, w, list, label, opts)
     local out = {}
     for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
         ours = most, look = look, made_of = not parts[name], own_part = true}).lines) do
-      if line.whose ~= "force" or line.far then out[#out + 1] = line end
+      -- (`opts.made`: the asker's count left this one's far stock out.)
+      if line.whose ~= "force" or line.far and not (opts and opts.made == name) then out[#out + 1] = line end
     end
     return out
   end
