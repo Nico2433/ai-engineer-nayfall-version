@@ -28,10 +28,10 @@ function M.seed_pending(rec)
   return false
 end
 
--- By unit, of this surface's goals: "open" (a mall's output, a farm's harvest: nothing is kept back in them), "held" (a harvest
--- kept for the goal that feeds a farm, until it is built), or {item, open}: the chest of a goal its owner asked for, `item` what
--- the goal makes (supply leaves that there while the force's production isn't to be taken), `open` as above. Second, the farm
--- goal of each harvest chest that isn't held.
+-- By unit, of this surface's goals: "open" (a mall's output, a farm's harvest, whoever asked for the farm: nothing is kept back
+-- in them), "held" (a harvest kept for the goal that feeds a farm, until it is built), or {item, open}: the output chest of a goal
+-- its owner asked for, `item` what the goal makes (supply leaves that there while the force's production isn't to be taken),
+-- `open` as above. Second, the farm goal of each harvest chest that isn't held.
 function M.chests(rec)
   local e, out, farm_of = rec.entity, {}, {}
   local held
@@ -50,7 +50,7 @@ function M.chests(rec)
       if held == nil then held = M.seed_pending(rec) end
       if held then out[chest.unit_number] = "held"
       else
-        note(chest, true)
+        out[chest.unit_number] = "open"
         farm_of[chest.unit_number] = goal
       end
     end
