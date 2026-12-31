@@ -33,6 +33,12 @@ goal_kinds.add("hung", {
     for _, box in ipairs(goal.hung.boxes or {}) do area(box, true) end
   end,
   holds = function() return true end,
+  outputs = function(goal, add)
+    local b = block_build.get(goal.hung.block)
+    for _, t in ipairs(b and b.names and b.todo or {}) do
+      if t.name == b.names.chest then add(t.position) end
+    end
+  end,
   -- (Built once it is measured: taps and all.)
   going_up = function(goal)
     local b = block_build.get(goal.hung.block)

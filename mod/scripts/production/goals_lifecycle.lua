@@ -684,8 +684,8 @@ function P.init(M, shared)
         local name = not goal.gone and gone_in(goal)
         if name then
           local ended = goal.item ~= "mall" and gone.is(goal.item)
-          let_go(goal)
-          goal.gone = ended and goal.item or nil
+          if M.free_lane then M.free_lane(goal, id) end
+          let_go(goal) goal.gone = ended and goal.item or nil
           if goal.status ~= "CANCELLED" then
             M.block(rec, goal, ended and "GONE" or "NOT_MADE", {code = "gone_from_game", name = name, replanned = not ended})
           end

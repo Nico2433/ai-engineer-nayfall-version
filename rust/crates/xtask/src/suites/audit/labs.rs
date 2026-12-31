@@ -220,5 +220,36 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(ok, err)"#,
     )
     .await?;
+    // A technology the research queue refuses isn't said to be researched.
+    case(
+        server,
+        "research_refused",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-30, -30}, {30, 30}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) e.teleport({0, 0})
+        local cells, own, H = mod('cells'), mod('research_own'), mod('autopilot_helpers').H
+        local was, built = rec.auto, rec.built
+        rec.auto, rec.built = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}
+        local lab = put("lab", 6.5, 6.5) mod('built').add(rec, lab)
+        put("small-electric-pole", 8.5, 6.5) put("electric-energy-interface", 10, 6.5)
+        local m = put("assembling-machine-1", -8.5, 0.5) mod('built').add(rec, m) m.set_recipe('automation-science-pack')
+        local w = {labs = {lab}, burner_labs = {}, count = {}, red_labs = {}}
+        local tech = f.technologies['steel-processing']
+        local done, queue = tech.researched, own.queue
+        f.research_queue = {} tech.researched = false
+        local asked = 0
+        local ok, got = pcall(function()
+          own.queue = function() asked = asked + 1 return true end
+          local first = cells.pick_research(rec, w, H)
+          assert(first, 'the scene: nothing to research')
+          own.queue = function() return false end
+          return cells.pick_research(rec, w, H)
+        end)
+        own.queue, tech.researched = queue, done
+        rec.auto, rec.built = was, built
+        lab.destroy() m.destroy()
+        assert(ok, tostring(got))
+        assert(got == nil, 'said to be researching ' .. tostring(got and got.name))"#,
+    )
+    .await?;
     Ok(())
 }

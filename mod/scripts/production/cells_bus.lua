@@ -12,15 +12,36 @@ function P.init(M, shared)
   local INSERTER = shared.INSERTER
   local CELL_STEP = shared.CELL_STEP
 
+  -- What `rec` keeps of the bus on `surface` (by name), wherever it is now, and whether it has a body.
+  local function bus_state(rec, surface)
+    local e = rec.entity and rec.entity.valid and rec.entity or nil
+    local here = rec.auto_at or (e and e.surface.name) or rec.died_on
+    return here == surface and rec.auto or (rec.auto_by_surface or {})[surface], e
+  end
+
+  -- A science column's lane to the labs is free again.
+  local function unlane(s, b)
+    if not (b.science and s.science_lanes) then return end
+    s.science_lanes[b.science.pack] = nil
+    if not next(s.science_lanes) then s.science_head = nil end
+  end
+
+  -- A goal let go with what stands of it left on the map (a mod change): its slot stays taken, its lane doesn't, or the
+  -- column planned again would get none.
+  function goals.free_lane(goal, owner)
+    local rec, b = (storage.engineers or {})[owner], goal.block
+    if not (rec and b and b.bus) then return end
+    local s = bus_state(rec, goal.surface)
+    if s and s.bus_slots and s.bus_slots[tostring(b.bus.slot)] == goal.id then unlane(s, b) end
+  end
+
   -- A bus goal cancelled before anything of it stands gives back its slot and its lane to the labs.
   local function bus_release(goal, owner)
     local rec = (storage.engineers or {})[owner]
     local b = goal.block
     if not (rec and b and b.bus and not b.placed) then return end
     -- (Counted on the goal's own surface, wherever its engineer is, and whether it has a body.)
-    local e = rec.entity and rec.entity.valid and rec.entity or nil
-    local here = rec.auto_at or (e and e.surface.name) or rec.died_on
-    local s = here == goal.surface and rec.auto or (rec.auto_by_surface or {})[goal.surface]
+    local s, e = bus_state(rec, goal.surface)
     local surface = game.surfaces[goal.surface]
     if not (surface and s and s.bus_slots and s.bus_slots[tostring(b.bus.slot)] == goal.id) then return end
     local force = e and e.force or goal.force
@@ -38,10 +59,7 @@ function P.init(M, shared)
       if ledger.stands_at(surface, force, prototypes.item[pl[1]].place_result.name, pl[2].position) then return end
     end
     s.bus_slots[tostring(k)] = nil
-    if b.science and s.science_lanes then
-      s.science_lanes[b.science.pack] = nil
-      if not next(s.science_lanes) then s.science_head = nil end
-    end
+    unlane(s, b)
     goal.block = nil
   end
 
