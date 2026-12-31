@@ -273,7 +273,11 @@ async fn body(server: &Server) -> R<()> {
     // And its machines are fed from the maker's chest; with that empty and the maker built, it waits rather than making them.
     let feed = "local G=mod('goals') local ids={} for _,g in ipairs(storage.goals[0].list) do if g.status~='CANCELLED' then ids[g.item]=g end end local maker,user=ids['electronic-circuit'],ids['inserter'] local chest=storage.feed_chest if not (chest and chest.valid) then chest=assert(s.create_entity{name='wooden-chest',position=s.find_non_colliding_position('wooden-chest',{e.position.x,e.position.y+4},8,1,true),force=f}) storage.feed_chest=chest end local at=chest.position chest.get_inventory(defines.inventory.chest).clear() local was=maker.block maker.block={placed=true,outputs={{chest=at}}} maker.waiting=nil e.remove_item{name='electronic-circuit',count=10000} local held=rec.crafts rec.crafts=nil ";
     let ask = "local a,why=mod('autopilot_acquire').get_items(rec,{},{{'electronic-circuit',5}},'inserter machines',{counted=user.counts_on}) why=why and mod('words.init').say(why) rcon.print(helpers.table_to_json({a=a and (a.args and a.args.steps or a),why=why}))";
-    // (One chest for every ask: it walks meanwhile, and one left behind full would be a chest to take from.)
+    // (One chest for every ask, and stopped meanwhile: what the maker's own building puts up would be taken from too.)
+    w.lua(&format!(
+        "{PRE}mod('jobs').cancel(rec) mod('crew.stopped').hold(rec,'player') rcon.print(1)"
+    ))
+    .await?;
     // (The made-up block is gone again in the same command: a tick would take it for a built one. And what its own building has
     // set aside by now is left out: with wood in the pack the answer was to wait for that.)
     let back = " maker.block=was rec.crafts=held";
@@ -293,8 +297,13 @@ async fn body(server: &Server) -> R<()> {
         empty["why"]
             .as_str()
             .is_some_and(|t| t.contains("waiting for electronic-circuit from goal")),
-        "{empty}"
+        "{empty} {}",
+        w.lua(&format!("{PRE}local o={{}} for _,x in ipairs(s.find_entities_filtered{{force=f}}) do local i=x.get_output_inventory() if i and i.get_item_count('electronic-circuit')>0 then o[#o+1]=x.name..serpent.line(x.position)..serpent.line(x.last_user and x.last_user.name) end end rcon.print(serpent.line(o))")).await?
     );
+    w.lua(&format!(
+        "{PRE}mod('crew.stopped').let_go(rec) rcon.print(1)"
+    ))
+    .await?;
     maker_cancelled(&w).await?;
     one_pile(&w).await?;
     two_players(&w).await?;
