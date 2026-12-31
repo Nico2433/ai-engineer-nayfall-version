@@ -441,16 +441,16 @@ function stages.recover(rec, job)
   if why then return finish(rec, job, why) end
   if not there then return end
   local plan = job.plan
-  -- (A siege whose nest is dead: a wave on its way is let come to the turrets while they stand, loaded, for TAKE_UP_WAIT at most.)
+  -- (A siege whose nest is dead: a wave on its way is let come to the turrets while they stand, loaded, for TAKE_UP_WAIT at most - counted from when it first came for them, once for all of them, however many goes that takes.)
   if plan.method == "siege" and not job.over and not job.after_recover and job.turrets[1] then
     local e = rec.entity
     job.packing = job.packing or game.tick
     if game.tick - job.packing < TAKE_UP_WAIT and how_near.foe(e.surface, e.force, e.position, "take_up", enemies.ROAMING_TYPES, true) then return end
-    job.packing = nil
   end
   clear_walk.tally(job)
   clear_walk.pick_up(rec, job)
   standing(job) -- (the ones picked up are gone from the list)
+  if not job.turrets[1] then job.packing = nil end
   job.lost = job.placed - job.recovered - #job.turrets
   if (job.stalled or 0) >= 2 then return finish(rec, job, "the turrets stopped making headway with " .. plan.ammo) end
   if job.after_recover then

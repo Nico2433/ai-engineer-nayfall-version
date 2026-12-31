@@ -30,10 +30,13 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     }
     if wanted("siegeworm") {
         session
-            .server(options(), async |s| taken_up(s, false).await)
+            .server(options(), async |s| taken_up(s, false, false).await)
             .await?;
         session
-            .server(options(), async |s| taken_up(s, true).await)
+            .server(options(), async |s| taken_up(s, true, false).await)
+            .await?;
+        session
+            .server(options(), async |s| taken_up(s, true, true).await)
             .await?;
         session.server(options(), closing).await?;
         session.server(options(), crowded).await?;
@@ -69,7 +72,8 @@ const LOADED: &str = "local n=0 for _,t in ipairs(e.surface.find_entities_filter
     if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then n=n+1 end end ";
 
 /// The nest is dead and a biter stands 30 tiles off: its turrets stay up until that is gone, or (`stays`) ten seconds.
-async fn taken_up(server: &Server, stays: bool) -> R<()> {
+/// `apart`: two more turrets, one to each side, farther from each other than its hands reach: one wait in all.
+async fn taken_up(server: &Server, stays: bool, apart: bool) -> R<()> {
     let case = "defense/siegeworm";
     let (mut feed, done, failed) = set_off(server, 60).await?;
     let up = "local n=e.surface.count_entities_filtered{type='ammo-turret',force=e.force} ";
@@ -83,6 +87,11 @@ async fn taken_up(server: &Server, stays: bool) -> R<()> {
             Ok((at.trim() == "dead").then_some(()))
         })
         .await?;
+    if apart {
+        modl(server, &format!("local e={E} local j=storage.engineers[0].job j.siege.stands={{}} j.turrets=j.turrets or {{}} \
+            for _,side in ipairs({{-18,18}}) do local t=e.surface.create_entity{{name='gun-turret',position={{e.position.x,e.position.y+side}},force=e.force}} \
+              j.turrets[#j.turrets+1]=t j.placed=j.placed+1 j.siege.stands[#j.siege.stands+1]={{at={{x=t.position.x,y=t.position.y}},turrets={{t}}}} end rcon.print(1)")).await?;
+    }
     let count = format!("local e={E} {up} rcon.print(n..' '..(game.tick-storage.dead))");
     let mut early = String::new();
     let mut took = None;
@@ -102,11 +111,17 @@ async fn taken_up(server: &Server, stays: bool) -> R<()> {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     println!(
-        "{case}: taken up, stays {stays}: after {took:?}, {early:?}, ended {} {}",
+        "{case}: taken up, stays {stays} apart {apart}: after {took:?}, {early:?}, ended {} {}",
         feed.count("job_done") > done,
         feed.count("job_failed") > failed
     );
-    if stays {
+    if apart {
+        check!(
+            case,
+            took.is_some_and(|t| (590..1200).contains(&t)),
+            "with turrets apart it waits for the wave once: {took:?}"
+        );
+    } else if stays {
         check!(
             case,
             took.is_some_and(|t| (590..900).contains(&t)),
