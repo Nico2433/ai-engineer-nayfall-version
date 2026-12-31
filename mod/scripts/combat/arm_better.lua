@@ -120,6 +120,10 @@ local function better(rec, args)
   local incoming = threat.incoming(enemies)
   local function armor_score(name) return defense_arm.armor_value(name, incoming) end
   local armor = worn.valid_for_read and armor_score(worn.name) or -1
+  -- (What is off it for a craft is still its own: nothing below it, or below what it is being made into, is better.)
+  for _, name in pairs(rec.swap and {rec.swap.armor, rec.swap.armor and rec.swap.product} or {}) do
+    if prototypes.item[name] and prototypes.item[name].type == "armor" then armor = math.max(armor, armor_score(name)) end
+  end
   local armors = defense_ammo.items_of_type("armor")
   for _, name in ipairs(armors) do
     if main.get_item_count(name) > 0 then armor = math.max(armor, armor_score(name)) end

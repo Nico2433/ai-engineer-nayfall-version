@@ -455,7 +455,10 @@ pub(super) async fn worn(server: &Server, feed: &mut Feed, bad: &mut Vec<String>
         let got = modl(server, HELD).await?;
         // (Where the old one stays, idle care may put the new one on: what was spent and held is what counts.)
         println!("read\tarmworn\t{case}: {} | {answer}", got.trim());
-        if !got.trim().contains(want) || (biter && !answer.to_string().contains("enemies")) {
+        if !got.trim().contains(want)
+            || (biter && !answer.to_string().contains("enemies"))
+            || answer["better"].to_string().contains("power-armor")
+        {
             bad.push(format!("armworn {case}: {} | {answer}", got.trim()));
         }
         modl(server, "local r=storage.engineers[0] mod('crafts').cancel(r,'all') r.entity.character_crafting_speed_modifier=0 rcon.print(1)").await?;
