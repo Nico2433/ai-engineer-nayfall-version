@@ -200,6 +200,7 @@
 1 so-far auto/autopilot_keep: stays, because this pass must not stop on labs
 1 so-far auto/autopilot_upkeep: stays, because a fuel round must not stop on the look: it goes on to what it gets for itself, and the next one asks again
 1 so-far combat/kit_fetch: stays, because its askers may not wait: an urgent fortify, the upkeep, a report
+1 so-far combat/kit_stock: stays, because the kit's pass runs by itself and ends on what is still looked for: nothing is waited on, the next pass asks again
 1 so-far job/craft_gather: stays, because it tells its asker what is still being looked for
 2 so-far job/kind_ghosts: stays, because what shows is taken, else it waits for the look before it says none is held; the preflight waited for the look
 1 so-far combat/vehicle: stays, because it takes only the item names it then asks the engine about; with no fuel found it waits for the look before saying none

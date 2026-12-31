@@ -343,7 +343,9 @@ local function restock(rec, k)
     -- (Not read yet: the pass ends here, nothing made and nothing rested, and the next one looks again.)
     if unread or not supply.look_over(rec) then unread = true return end
     local n = #steps
-    supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near"})
+    -- (The look may be over by its clock and still unanswered, for one on the move: what it says it can't yet is waited for too.)
+    local _, _, looking = supply.take_steps(rec, x.item, x.want - x.have, steps, {row = "gear_near", part = true})
+    if looking then unread = true return end
     for i = n + 1, #steps do steps[i].tag, steps[i].bundle = "kit", i end
   end
   -- (The base not read yet and the stock short: nothing is made, since what it would be made for may lie there.)
