@@ -20,6 +20,7 @@ local SIEGE_FRONT = 2        -- the turrets stand this much nearer the nest than
 local TURNS = {0, 45, -45, 90, -90, 135, -135, 180}
 local BETWEEN = {22.5, -22.5, 67.5, -67.5, 112.5, -112.5, 157.5, -157.5}
 local CLEAR_OF_KEEP = 4
+local SUPPORT_WIDE = 8 -- places to each side a support turret is tried at, SUPPORT_BACK apart
 local SUPPORT_BACK = 3 -- a support turret stands this far behind the engineer when it reaches from there, its mates this far apart
 local WALK_SHORT = 3 -- a walk ends up to 2 tiles short of the stand, and a target is one from a tile inside the gun's reach
 local BAD_NEAR = 8 -- tiles from a spot no turret went down at: the same spot
@@ -264,6 +265,12 @@ function M.support_spot(e, sup, group, first, stand, i, behind)
   local keep, types = compat.keep_out()
   local counted = {}
   for _, type in ipairs(types or {}) do counted[type] = true end
+  -- (By leaps the stand is measured from the nearest of them, and so is this.)
+  if behind then
+    local near
+    for _, t in ipairs(group) do if t.valid and (not near or util.distance(t.position, stand) < util.distance(near.position, stand)) then near = t end end
+    first = near and near.position or first
+  end
   local target
   for _, t in ipairs(group) do
     if t.valid and (not target or util.distance(t.position, first) < util.distance(target.position, first)) then target = t end
@@ -292,8 +299,11 @@ function M.support_spot(e, sup, group, first, stand, i, behind)
   else
     d = math.min(d, range)
   end
-  while d >= math.max(least, 1) do
-    for _, side in ipairs({(i - 2) * SUPPORT_BACK, 2 * SUPPORT_BACK, -2 * SUPPORT_BACK, 3 * SUPPORT_BACK, -3 * SUPPORT_BACK}) do
+  -- (Its own place first, then from the middle out as far as it still reaches: the front turrets' rows take the middle.)
+  local sides = {(i - 2) * SUPPORT_BACK}
+  for k = 2, SUPPORT_WIDE do sides[#sides + 1] = k * SUPPORT_BACK sides[#sides + 1] = -k * SUPPORT_BACK end
+  while d >= math.max(least, behind and away - 1 or 1, 1) do
+    for _, side in ipairs(sides) do
       local want = {x = first.x - ux * d - uy * side, y = first.y - uy * d + ux * side}
       if good(want) then
         if not e.surface.is_chunk_generated({math.floor(want.x / 32), math.floor(want.y / 32)}) then return want end

@@ -32,13 +32,13 @@ function M.lighten(rec, job, first)
   if along[1] then clear_walk.pick_up(rec, job, true, along) end
 end
 
--- The old support turrets that reach nothing left from where they are: taken up to go along.
+-- The support turrets that don't reach all that is left from where they are: taken up to go along (they go up again in one tick).
 function M.bring(rec, job, left)
   local plan, drop = job.plan, {}
   if not (plan.support and job.siege.support) then return end
   for _, t in ipairs(job.siege.support) do
-    local reaches = false
-    for _, n in ipairs(left) do reaches = reaches or t.valid and util.distance(t.position, n.position) <= plan.support.range end
+    local reaches = true
+    for _, n in ipairs(left) do reaches = reaches and t.valid and util.distance(t.position, n.position) <= plan.support.range end
     if t.valid and not reaches then drop[#drop + 1] = t end
   end
   if drop[1] then clear_walk.pick_up(rec, job, true, drop) end

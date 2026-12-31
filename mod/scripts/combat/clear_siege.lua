@@ -191,6 +191,7 @@ local function fortify_siege(rec, job)
       if e.get_item_count(sup.item) == 0 or util.turret_spare(e, sup.ammo) == 0 then break end
       -- (Asked again here: the position moves up as the nests fall.)
       local spot = support_spot(e, sup, job.group, first, job.stand, i, job.siege.leaps)
+      if not spot then break end -- (nor is there for the next: each tries every place)
       if spot then
         local t = fight_turret.put(rec, {item = sup.item, name = sup.proto, at = spot,
           direction = util.facing(prototypes.entity[sup.proto], ux, uy), ammo = sup.ammo, each = sup.each, told = job})
@@ -201,6 +202,11 @@ local function fortify_siege(rec, job)
           clear_walk.post(job, t, sup.item, true)
         end
       end
+    end
+    if #job.siege.support < sup.n and not job.siege.told_room and e.get_item_count(sup.item) > 0 and util.turret_spare(e, sup.ammo) > 0 then
+      job.siege.told_room = true
+      util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear",
+        result = words.say({code = "support_no_room", item = sup.item, laid = #job.siege.support, n = sup.n})})
     end
     -- (Named at once, not only from the first shot: the upkeep takes area ammo out of a turret that may shoot anything.)
     name_support(job, e)
