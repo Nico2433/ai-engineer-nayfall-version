@@ -500,8 +500,9 @@ pub(super) async fn better(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         e.get_inventory(defines.inventory.character_armor)[1].set_stack{name='heavy-armor'} r.built=r.built or {} \
         local n=0 \
         for _,w in ipairs({{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'electric-engine-unit',4},{'processing-unit',20},{'processing-unit',20},{'steel-plate',40}}) do \
-        n=n+1 local m=assert(s.create_entity{name='assembling-machine-3',position={-14.5+4*n,8.5},force='player'}) r.built[m.unit_number]=m \
-        assert(m.get_output_inventory().insert{name=w[1],count=w[2]}==w[2],w[1]) end e.character_crafting_speed_modifier=100 rcon.print(1)").await?;
+        n=n+1 local plate=w[1]=='steel-plate' local m=assert(s.create_entity{name=plate and 'steel-chest' or 'assembling-machine-3',position={-14.5+4*n,8.5},force='player'}) r.built[m.unit_number]=m \
+        if not plate then e.force.recipes[w[1]].enabled=true m.set_recipe(w[1]) end \
+        assert((plate and m.get_inventory(defines.inventory.chest) or m.get_output_inventory()).insert{name=w[1],count=w[2]}==w[2],w[1]) end e.character_crafting_speed_modifier=100 rcon.print(1)").await?;
     let answer = tool(feed, "defense", json!({"action": "arm"})).await?;
     idle(server, feed, "armbetter").await?;
     let text = format!("{}{}", answer, ends(feed));
@@ -537,6 +538,6 @@ pub(super) async fn better(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
         "storage.engineers[0].entity.character_crafting_speed_modifier=0 rcon.print(1)",
     )
     .await?;
-    modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{type='assembling-machine'}) do x.destroy() end rcon.print(1)").await?;
+    modl(server, "for _,x in pairs(game.surfaces[1].find_entities_filtered{type={'assembling-machine','container'}}) do x.destroy() end rcon.print(1)").await?;
     Ok(())
 }
