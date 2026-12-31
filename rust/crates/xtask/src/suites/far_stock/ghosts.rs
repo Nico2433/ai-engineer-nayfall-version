@@ -77,6 +77,19 @@ macro_rules! chests_planned {
     };
 }
 
+// (Stone and coal to dig, stone in a chest the engineer was shown, and three furnaces planned: 15 stone, of which 10 by hand.)
+macro_rules! stone_shown {
+    ($chest:literal) => {
+        concat!(
+            stone_patch!(),
+            "for x=-14,-10 do for y=-12,-8 do s.create_entity{name='coal',position={x+0.5,y+0.5},amount=5000} end end ",
+            $chest,
+            " for i=0,2 do s.create_entity{name='entity-ghost',inner_name='stone-furnace',position={6+3*i,6},force=f} end"
+        )
+    };
+}
+const SHOWN_GHOSTS: &str = "J.start(rec,'ghosts',{x=9,y=6,radius=6,drills_ready=true})";
+
 const SCENES: &[Scene] = &[
     // (What an order put away is for a player's ghosts, to craft from too.)
     Scene {
@@ -309,6 +322,33 @@ const SCENES: &[Scene] = &[
         want: &[
             "s.count_entities_filtered{name='stone-furnace'}==1",
             "said:find('\"mined_by_hand\":{\"stone\":10}',1,true)~=nil",
+        ],
+    },
+    // (What the take leaves in a chest is no stone had: the dig is held to the rule and told all the same.)
+    Scene {
+        name: "stone dug by hand is capped and told beside a shown chest an arm empties",
+        on: false,
+        setup: stone_shown!(
+            "local c=chest(8.5,0.5,'stone',100) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) ping(8.5,0.5)"
+        ),
+        act: SHOWN_GHOSTS,
+        meanwhile: "",
+        want: &[
+            "said:find('\"mined_by_hand\":{\"stone\":10}',1,true)~=nil",
+            "at(8.5,0.5,'stone')>0",
+        ],
+    },
+    Scene {
+        name: "stone dug by hand is capped and told with a shown chest far off",
+        on: false,
+        setup: stone_shown!(
+            "s.request_to_generate_chunks({300,0},1) s.force_generate_chunk_requests() local c=chest(300.5,0.5,'stone',100) ping(300.5,0.5)"
+        ),
+        act: SHOWN_GHOSTS,
+        meanwhile: "",
+        want: &[
+            "at(300.5,0.5,'stone')<100 or said:find('\"mined_by_hand\":{\"stone\":10}',1,true)~=nil",
+            "e.get_item_count('stone')<=10",
         ],
     },
 ];
