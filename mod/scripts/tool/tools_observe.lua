@@ -20,6 +20,7 @@ local power = require("scripts.knowledge.power")
 local goals = require("scripts.production.goals")
 local pollution = require("scripts.auto.pollution")
 local sources = require("scripts.knowledge.sources")
+local remnants = require("scripts.knowledge.remnants")
 local imports = require("scripts.knowledge.imports")
 local plan = require("scripts.knowledge.plan")
 local ways = require("scripts.knowledge.ways")
@@ -308,7 +309,7 @@ tools.observe = function(rec, args)
   result.corpses = deaths.summary(rec, e.surface, e.position)
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
-  local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
+  local resources, nature, machines, structures, enemies, neutral, ghosts, left = {}, {}, {}, {}, {}, {}, {}, {}
   local marked = 0
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
     local t = entity.type
@@ -319,6 +320,13 @@ tools.observe = function(rec, args)
       local d = util.distance(e.position, entity.position)
       if not r.nearest_d or d < r.nearest_d then r.nearest, r.nearest_d = util.pos(entity.position), d end
       resources[entity.name] = r
+    elseif t == "corpse" and remnants.minable(entity.prototype) then
+      -- (Only those a character can mine, a nest's with some mods: by name, with the nearest and what one gives.)
+      local n = left[entity.name] or {name = entity.name, count = 0, gives = remnants.gives(entity.prototype)}
+      n.count = n.count + 1
+      local d = util.distance(e.position, entity.position)
+      if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
+      left[entity.name] = n
     elseif t == "tree" or t == "simple-entity" then
       local key = t == "tree" and "trees" or entity.name
       local n = nature[key] or {name = key, count = 0}
@@ -386,6 +394,7 @@ tools.observe = function(rec, args)
     n.grow_at, n.grow_d = nil, nil
   end
   result.resources, result.nature, result.structures = list(resources), list(nature), list(structures)
+  result.remnants = list(left)
   result.ghosts = ghost_summary(rec, ghosts)
   result.marked_for_deconstruction = marked > 0 and marked or nil
   if #neutral > 0 then
@@ -508,6 +517,13 @@ local function natural(rec, args)
     end
   end
   kinds.resource = nil
+  -- (Remnants are few and lie where their nests stood: looked for wherever they are, as mine does.)
+  for _, c in ipairs(kinds.corpse and remnants.nearest_first(e.surface, kinds.corpse, e.position) or {}) do
+    if #found >= (args.limit or 3) then break end
+    found[#found + 1] = {name = c.name, position = util.pos(c.position), distance = math.floor(util.distance(e.position, c.position))}
+  end
+  local only_left = kinds.corpse and remnants.minable(prototypes.entity[all[1]])
+  kinds.corpse = nil
   for _, names in pairs(kinds) do
     local skip = {}
     for _ = 1, args.limit or 3 do
@@ -524,6 +540,7 @@ local function natural(rec, args)
     end
   end
   if #found == 0 then
+    if only_left then util.fail(remnants.none(all)) end
     -- Only plants still growing (jobs.nearest skips them): say when they're ready, as mine does.
     local soon, plant = sources.grown_in(e.surface, all, locate.home(rec))
     if soon then
