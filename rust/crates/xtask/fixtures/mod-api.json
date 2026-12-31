@@ -2896,6 +2896,7 @@
     "forget_engineer": "function",
     "forget_missing": "function",
     "forget_surface": "function",
+    "free_lane": "function",
     "fuel_ask": "function",
     "fuel_at_hand": "function",
     "fuel_chest": "function",
