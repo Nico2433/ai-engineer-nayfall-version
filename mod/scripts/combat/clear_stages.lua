@@ -470,7 +470,6 @@ function stages.recover(rec, job)
     return
   end
   if job.siege then job.siege.stands = nil end
-  local plan = job.plan
   clear_walk.tally(job)
   clear_walk.pick_up(rec, job)
   standing(job) -- (the ones picked up are gone from the list)

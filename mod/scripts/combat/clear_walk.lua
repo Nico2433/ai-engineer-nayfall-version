@@ -268,13 +268,13 @@ local function fetch_stand(rec, job, stand)
   stand.at = {x = left[1].position.x, y = left[1].position.y}
   return false
 end
--- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
--- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
--- when there is no way round.
 -- Whether it has a way out of where it stands: then a doubt of being shut in (`job.shut`) is none, and nothing is taken back for it.
 local function unshut(rec, job)
   if job.shut and walkable.flood(walkable.survey(rec.entity)).out then job.shut = nil end
 end
+-- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
+-- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
+-- when there is no way round.
 local function walk(rec, job, to, check, dashing, radius, loose)
   -- (A siege's straight step (clear_siege) can end shut in between its own turrets: before it walks anywhere else it takes back
   -- those in its hands' reach. While the siege fires those hold the waves off: only when there is no way out of where it
