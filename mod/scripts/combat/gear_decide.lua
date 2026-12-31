@@ -154,6 +154,22 @@ function D.roles(facts)
     if plain then add_to(plains, plain) end
     if blast then add_to(areas, blast) end
   end
+  -- A gun that out-reaches one is fired from afar: its rounds are the ones that do the most, near or not.
+  local function from_afar(p)
+    local plain = D.gun(facts, p.name, true)
+    for k, v in pairs(plain) do p[k] = v end
+    p.far = true
+    measure(p)
+  end
+  -- Decided before any role where there is a gun whose best rounds hit what is near whatever else it has (a shotgun): one that
+  -- reaches farther takes no weaker round to hit near, or it would pass for the better gun for the bulk and leave that one out.
+  local shortest
+  for _, p in ipairs(plains) do
+    if p.near and p.enough and D.gun(facts, p.name, true).ammo == p.ammo then shortest = math.min(shortest or p.range, p.range) end
+  end
+  for _, p in ipairs(shortest and plains or {}) do
+    if p.range > shortest then from_afar(p) end
+  end
   -- The area gun comes first: the best of those that can hit an area. The gun for the bulk is the best plain one of the others; with no
   -- other plain gun, the area gun holds both roles, unless another can hit an area too and takes that one.
   local function best_area(skip)
@@ -226,14 +242,9 @@ function D.roles(facts)
       general = p
     end
   end
-  -- A gun that out-reaches it is fired from afar: its rounds are the ones that do the most, near or not.
+  -- The same for whatever out-reaches the one chosen.
   for _, p in ipairs(general and plains or {}) do
-    if p ~= general and p.range > general.range then
-      local plain = D.gun(facts, p.name, true)
-      for k, v in pairs(plain) do p[k] = v end
-      p.far = true
-      measure(p)
-    end
+    if p ~= general and not p.far and p.range > general.range then from_afar(p) end
   end
   local notes = {}
   local priority, backup

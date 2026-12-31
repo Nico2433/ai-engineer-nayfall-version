@@ -506,7 +506,10 @@ pub(super) async fn fly_past(server: &Server) -> R<()> {
              e.insert{{name='long-smg',count=1}} \
              local r=gear.roles(e,count,medium) local other='-' for _,k in ipairs(gear.ROLE_KEYS) do if r[k] and r[k].name=='long-smg' then other=k end end \
              out.role=other out.general=r.general.name local plan=r local by_hand=gear.load(e,'long-smg',{{holder=e.get_main_inventory(),cats=arms.categories(gp.attack(prototypes.item['long-smg'])),hand=true,enemies=medium,plan=function() return plan end,e=e,at=e.position}}) \
-             out.beside=(r[other] and r[other].ammo or '-')..' '..tostring(by_hand) rcon.print(helpers.table_to_json(out))"
+             out.beside=(r[other] and r[other].ammo or '-')..' '..tostring(by_hand) \
+             e.remove_item{{name='long-smg',count=1}} e.insert{{name='combat-shotgun',count=1}} e.insert{{name='piercing-shotgun-shell',count=200}} \
+             local s=gear.roles(e,count,medium) out.shot=s.general.name out.behind='-' for _,k in ipairs(gear.ROLE_KEYS) do if s[k] and s[k].name=='submachine-gun' then out.behind=k..' '..s[k].ammo end end \
+             out.behind_hand=tostring(gear.load(e,'submachine-gun',{{holder=e.get_main_inventory(),cats=arms.categories(gp.attack(prototypes.item['submachine-gun'])),hand=true,enemies=medium,plan=function() return s end,e=e,at=e.position}})) rcon.print(helpers.table_to_json(out))"
         ),
     )
     .await?;
@@ -521,6 +524,15 @@ pub(super) async fn fly_past(server: &Server) -> R<()> {
         case,
         near["general"] == "submachine-gun" && near["beside"] == far,
         "the gun that fires from afar takes what does most: {near}"
+    );
+    check!(
+        case,
+        near["shot"] == "combat-shotgun"
+            && near["behind"]
+                .as_str()
+                .is_some_and(|b| b.ends_with(" far-round"))
+            && near["behind_hand"] == "far-round",
+        "beside a shotgun the submachine gun is the gun that reaches farther, with what does most: {near}"
     );
     Ok(())
 }
