@@ -68,9 +68,6 @@ M.feeder_fuel = P_upkeep.feeder_fuel
 M.report_stuck_drills = P_upkeep.report_stuck_drills
 local P_acquire = require("scripts.auto.autopilot_acquire")
 P_acquire.init(M)
-local P_from_base = require("scripts.auto.autopilot_from_base")
-P_from_base.init(M)
-M.from_base = P_from_base.from_base
 M.get_items = P_acquire.get_items
 M.looking = P_acquire.looking
 M.lines_given_up = P_acquire.lines_given_up
@@ -80,7 +77,6 @@ M.outlets = P_acquire.outlets
 M.producing = P_acquire.producing
 M.to_hand = P_acquire.to_hand
 M.can_gather = P_acquire.can_gather
-M.apart = P_acquire.apart
 local P_build = require("scripts.auto.autopilot_build")
 local build = P_build.build
 local P_steam = require("scripts.auto.autopilot_steam")

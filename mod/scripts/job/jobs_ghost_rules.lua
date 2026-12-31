@@ -117,19 +117,16 @@ local function ghost_refusal(rec, job, ghost, grounded)
 end
 
 -- What planning the making of `bill` ({[item] = n}) counts as stocked (`stocked`'s shape, for jobs_making): what a chest keeps
--- isn't there (jobs.to_hand), and a raw thing is asked for in the amount the bill takes, so a chest too far off for so little
--- isn't stock. All not in the bill is what it is made of.
+-- isn't there, and a chest too far off for so little isn't stock (jobs.to_hand). All not in the bill is what it is made of.
 local function makings(rec, by, bill)
-  local to_hand, memo, gone, list = M.to_hand(rec, by), {}, {}, {}
+  local to_hand, gone, list = (M.to_hand(rec, by)), {}, {}
   for _, name in ipairs(sorted.keys(bill)) do list[#list + 1] = {name, bill[name]} end
   local raw = handcraft.expand(rec.entity, list, {depth = 9}).raw
   -- (`used`: what of it this one, and the bill's items before it, have taken; `whole`: what this item's expansion takes of it in all.)
   return function(name, used, whole)
     gone[name] = (gone[name] or 0) + (used or 0)
     local all = whole and whole + gone[name] - (used or 0)
-    local key = name .. "/" .. tostring(all)
-    memo[key] = memo[key] or to_hand(name, not bill[name], raw[name] and math.ceil(raw[name]), all)
-    return memo[key] - gone[name]
+    return to_hand(name, not bill[name], all or raw[name] and math.ceil(raw[name])) - gone[name]
   end
 end
 
@@ -137,9 +134,10 @@ end
 -- less what it took of them (`used`). With `n`: a smelt takes so many, and the bill's next has the rest.
 local function free(rec, to_hand, avail, used)
   local gone = {}
-  return function(name, n)
+  return function(name, n, want)
     if n then gone[name] = (gone[name] or 0) + n return end
-    return (avail[name] or rec.entity.get_item_count(name)) + to_hand(name, true) - (used[name] or 0) - (gone[name] or 0)
+    local off = (used[name] or 0) + (gone[name] or 0)
+    return (avail[name] or rec.entity.get_item_count(name)) + to_hand(name, true, want and want + off) - off
   end
 end
 
@@ -166,7 +164,10 @@ local function lacking(rec, item, n, back, unreached, by)
   local to_hand, can_gather = M.to_hand(rec, by)
   local avail, short = {[item] = 0}, {}
   for name, k in pairs(back or {}) do avail[name] = avail[name] or rec.entity.get_item_count(name) + k end
-  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name, whole) return unreached and name == item and 0 or to_hand(name, name ~= item, nil, whole) end,
+  for _, x in ipairs(ungiven(rec, {{item, n}}, avail, function(name, whole, more)
+      if unreached and name == item then return 0 end
+      return to_hand(name, name ~= item, type(whole) == "number" and whole or more)
+    end,
     function(name, ...) return not (unreached and name == item) and can_gather(name, ...) end)) do
     short[#short + 1] = x[1] == item and "" or (x[2] .. " more " .. x[1])
   end
@@ -180,9 +181,11 @@ function M.bill_lacks(rec, bill, more)
   local want, short = {}, {}
   local to_hand, can_gather = M.to_hand(rec)
   for _, name in ipairs(sorted.keys(bill)) do want[#want + 1] = {name, bill[name]} end
-  local function there(name, whole)
+  -- (`lacked`: what a smelt asks besides, which is no part of the bill.)
+  local function there(name, whole, lacked)
     local coming = more and more(name) or 0
-    return to_hand(name, not bill[name], nil, type(whole) == "number" and whole > coming and whole - coming or nil) + coming
+    local need = type(whole) == "number" and whole or lacked
+    return to_hand(name, not bill[name], need and need > coming and need - coming or nil) + coming
   end
   for _, x in ipairs(ungiven(rec, want, {}, there, can_gather)) do short[#short + 1] = x[2] .. " " .. x[1] end
   if #short > 0 then return table.concat(short, ", ") end

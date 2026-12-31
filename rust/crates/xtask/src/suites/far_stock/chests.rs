@@ -49,10 +49,10 @@ macro_rules! feeding {
         )
     };
 }
-/// The plates a goal's build takes, by supply's row and by the getting's own turn at the base.
+/// The plates a goal's build takes, by supply's row and by the getting itself (get_items).
 const BY_ROW: &str = "local st={} S.take_steps(rec,'iron-plate',400,st,{row='build',part=true}) pcall(J.start,rec,'steps',{steps=st}) ";
-const BY_BASE: &str = "T.looking=true ";
-const FROM_BASE: &str = "if T.looking and rec.job==nil then local a=mod('autopilot').from_base(rec,{{'iron-plate',400}},{}) if a then T.looking=false J.start(rec,a.kind,a.args) end end";
+const BY_GETTING: &str = "T.looking=true ";
+const GETTING: &str = "if T.looking and rec.job==nil then local a=mod('jobs').get_items(rec,{{'iron-plate',400}},'it') if a then T.looking=false J.start(rec,a.kind,a.args) end end";
 
 /// What a chest keeps for the machine its own arm feeds: half, a stack at least, whoever asks and whatever row it asks by.
 fn kept() -> Vec<Scene> {
@@ -73,10 +73,10 @@ fn kept() -> Vec<Scene> {
             &["at(20.5,8.5)==600"],
         ),
         scene(
-            "the same, by the getting's turn at the base",
+            "the same, by the getting",
             feeding!("1000"),
-            BY_BASE,
-            FROM_BASE,
+            BY_GETTING,
+            GETTING,
             &["at(20.5,8.5)==600"],
         ),
         scene(
@@ -87,10 +87,10 @@ fn kept() -> Vec<Scene> {
             &["at(20.5,8.5)==100"],
         ),
         scene(
-            "less than two stacks, by the getting's turn at the base",
+            "less than two stacks, by the getting",
             feeding!("150"),
-            BY_BASE,
-            FROM_BASE,
+            BY_GETTING,
+            GETTING,
             &["at(20.5,8.5)==100"],
         ),
         scene(

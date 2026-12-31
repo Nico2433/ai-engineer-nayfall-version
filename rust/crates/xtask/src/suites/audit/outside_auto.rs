@@ -1,8 +1,11 @@
 //! The outside audit of `auto/` and `crew/`: a vehicle's replacement, two speakers' requests, and (with a mod's burner drill and
 //! turret) what the survey and the clearing of a plan's ground do with them.
-use super::walks::at_once;
+use super::walks::{CLEAR, at_once};
+use super::{HEAD, wanted};
 use crate::R;
 use crate::server::Server;
+use crate::suites::util::modl;
+use std::time::Duration;
 
 /// An order for a new tank, its tank destroyed.
 macro_rules! lost_tank {
@@ -83,4 +86,133 @@ pub(super) async fn modded(server: &Server) -> R<()> {
          assert(said:find('aie-test-turret-item', 1, true), 'places: ' .. said)",
     )
     .await
+}
+
+/// The force's production on, the far ground flat and empty, and a chest of 100 `item` at (300, 0).
+macro_rules! far_chest {
+    ($rest:literal) => {
+        concat!(
+            "settings.global['ai-engineer-use-force-production'] = {value = true} rec.memory, rec.put_away = nil, nil ",
+            "s.request_to_generate_chunks({300, 0}, 2) s.force_generate_chunk_requests() ",
+            "for _, x in pairs(s.find_entities_filtered{area = {{280, -20}, {320, 20}}}) do x.destroy() end ",
+            "for x = 290, 310 do for y = -6, 6 do s.set_tiles{{name = 'grass-1', position = {x, y}}} end end ",
+            $rest
+        )
+    };
+}
+
+/// A chest its owner gave to build from.
+const FAR_GIVEN: &str = far_chest!(
+    "local c = put('wooden-chest', 300.5, 0.5) assert(c.insert{name = 'inserter', count = 100} == 100) mod('memory').designate(rec, c, 'build') \
+     mod('base_supply').available(rec, 'iron-plate')"
+);
+
+/// A chest an arm fills off a belt: the force's production.
+const FAR_FORCE: &str = far_chest!(
+    "put('transport-belt', 298.5, 0.5) put('burner-inserter', 299.5, 0.5).direction = defines.direction.west \
+     local c = put('wooden-chest', 300.5, 0.5) assert(c.insert{name = 'iron-stick', count = 100} == 100) mod('base_supply').available(rec, 'iron-plate')"
+);
+
+/// A chest an arm fills and another takes from to a machine that wants the item, with fewer in it than are held back.
+const SHORT: &str = r#"settings.global['ai-engineer-use-force-production'] = {value = true} rec.memory, rec.put_away = nil, nil
+    put('transport-belt', 8.5, 0.5) put('burner-inserter', 9.5, 0.5).direction = defines.direction.west
+    local c = put('wooden-chest', 10.5, 0.5) assert(c.insert{name = 'iron-gear-wheel', count = 60} == 60)
+    put('burner-inserter', 11.5, 0.5).direction = defines.direction.west put('assembling-machine-1', 13.5, 0.5).set_recipe('transport-belt')
+    mod('base_supply').available(rec, 'iron-plate')"#;
+
+/// What a bill counts of `ITEM` (`to_hand`, and `supply.have`), what the take brings for 50 and what `get_items` then does.
+const MEASURE: &str = r#"local ok, _, took = pcall(mod('supply').take_steps, rec, ITEM, 50, nil, {row = 'build'})
+    local bill, have = mod('autopilot').to_hand(rec)(ITEM, false, 50), mod('supply').have(rec, 'build')(ITEM, 50)
+    local action, why = mod('jobs').get_items(rec, {{ITEM, 50}}, 'it')
+    local does = action and (action.describe .. ' ' .. serpent.line(action.args, {comment = false})) or mod('words.init').say(why)
+    mod('jobs').stop(rec)
+    rcon.print(helpers.table_to_json({bill = bill, have = have, take = ok and took or 'unread', does = does, unread = not ok or why ~= nil and why.because ~= nil and why.because.code == 'base_unread'}))"#;
+
+/// The numbers for `item`, once the ground of `setup` has been looked through.
+async fn measured(server: &Server, name: &str, setup: &str, item: &str) -> R<serde_json::Value> {
+    let out = modl(server, &format!("{HEAD}{CLEAR}{setup} rcon.print('ok')")).await?;
+    crate::check!("audit", out.trim() == "ok", "{name}: {out}");
+    // (The index the far places are read from is up to a minute old.)
+    tokio::time::sleep(Duration::from_secs(70)).await;
+    let measure = MEASURE.replace("ITEM", item);
+    server
+        .until_every(name, 60.0, Duration::from_millis(300), async || {
+            let out = modl(server, &format!("{HEAD}{measure}")).await?;
+            let seen: serde_json::Value =
+                serde_json::from_str(out.trim()).map_err(|x| format!("{x}: {out}"))?;
+            Ok((seen["unread"] != true).then_some(seen))
+        })
+        .await
+}
+
+/// A bill counts with `to_hand`; what the take then brings has to be that.
+pub(super) async fn at_hand(server: &Server) -> R<()> {
+    if wanted("bill_left") {
+        let seen = measured(server, "bill_left", FAR_GIVEN, "'inserter'").await?;
+        println!("BILL_LEFT {seen}");
+        let does = seen["does"].as_str().unwrap_or_default();
+        crate::check!(
+            "audit",
+            seen["bill"] == 0 && seen["take"] == 0,
+            "bill_left: the bill counts what the take leaves: {seen}"
+        );
+        crate::check!(
+            "audit",
+            does.contains("100 inserter") && does.contains("farther"),
+            "bill_left: why they are left isn't said: {seen}"
+        );
+        println!("ok bill_left");
+    }
+    if wanted("bill_missing") {
+        let seen = measured(server, "bill_missing", FAR_FORCE, "'iron-stick'").await?;
+        println!("BILL_MISSING {seen}");
+        let does = seen["does"].as_str().unwrap_or_default();
+        crate::check!(
+            "audit",
+            seen["bill"] == 50 && seen["take"] == 50,
+            "bill_missing: the take brings what the bill says is missing: {seen}"
+        );
+        crate::check!(
+            "audit",
+            does.starts_with("it: ") && does.contains("300.5"),
+            "bill_missing: get_items doesn't go for them: {seen}"
+        );
+        println!("ok bill_missing");
+    }
+    if wanted("bill_off") {
+        // With the force's production off it asks, and doesn't walk there.
+        let off = FAR_FORCE.replace("{value = true}", "{value = false}");
+        let seen = measured(server, "bill_off", &off, "'iron-stick'").await?;
+        println!("BILL_OFF {seen}");
+        let does = seen["does"].as_str().unwrap_or_default();
+        crate::check!(
+            "audit",
+            seen["bill"] == 0
+                && seen["take"] == 0
+                && !does.contains("collect")
+                && does.contains("not mine to take"),
+            "bill_off: {seen}"
+        );
+        println!("ok bill_off");
+    }
+    if wanted("bill_short") {
+        // A chest holding less than is held back of it gives nothing, and takes nothing off what another gives.
+        let out = modl(server, &format!("{HEAD}{CLEAR}{SHORT} rcon.print('ok')")).await?;
+        crate::check!("audit", out.trim() == "ok", "bill_short: {out}");
+        tokio::time::sleep(Duration::from_secs(70)).await;
+        let seen = server
+            .until_every("bill_short", 60.0, Duration::from_millis(300), async || {
+                let out = modl(server, &format!("{HEAD} storage.base_supply = nil local u = mod('supply').by_index(rec, 'iron-gear-wheel') rcon.print(u)")).await?;
+                Ok(out.trim().parse::<i64>().ok())
+            })
+            .await?;
+        println!("BILL_SHORT {seen}");
+        crate::check!(
+            "audit",
+            seen == 0,
+            "bill_short: a chest below what it keeps counts {seen}"
+        );
+        println!("ok bill_short");
+    }
+    Ok(())
 }

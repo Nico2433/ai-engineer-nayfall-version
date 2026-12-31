@@ -109,8 +109,7 @@
 1 turret-ammo core/inventory: the move itself, from the pack or the gun; who and how many is the caller's
 1 turret-ammo job/kind_insert: puts in what an insert step says
 1 where-from auto/autopilot: stays, because it asks supply's own before_drills and does what that says
-5 where-from auto/autopilot_acquire: open: to_hand's base count is a second count beside supply.have (row build); the others ask supply or chest_spare
-1 where-from auto/autopilot_from_base: stays, because it asks base_supply.find, supply's own choice (knowledge/supply_choice) over the force's production alone, for the first trip of an errand; get_items' own and given places are the row build's
+4 where-from auto/autopilot_acquire: stays, because they ask supply (can_gather, upto) and chest_spare, the engines of what they ask
 2 where-from auto/autopilot_actions: stays, because it asks supply, row far, before it digs: digging or walking for it is another question
 1 where-from auto/autopilot_hand: stays, because a recipe's hand machine and its first fuel may lie only in the map's own chests, which are nobody's and no source of supply's
 1 where-from auto/autopilot_keep: stays, because it asks supply, row feed, for whose order it is
@@ -175,7 +174,7 @@
 3 fuel-choice knowledge/fuel: what stands in where the world has nothing to burn: a fact of the world
 3 fuel-choice core/proto: the choice by energy itself, which FEED, a vehicle, a grid and the kit ask
 2 fuel-choice knowledge/reach: the best held of what burns in a burner, which FEED and a plan ask
-3 raw-count auto/autopilot_acquire: defines to_hand, its own count, with the index added while unread; every asker of it is a line here
+2 raw-count auto/autopilot_acquire: stays, because to_hand is supply.have asked of the take's row (it says while unread); every asker of it is a line here
 1 raw-count auto/autopilot_upkeep: stays, because it only picks the fuel to ask for first, the index added while unread; when no trip brings it the world's own is next
 1 raw-count auto/replace: stays, because it is to_hand's count, with the index added while the base is unread
 7 raw-count job/jobs_ghost_rules: stays, because it is to_hand's count, with the index added while the base is unread
