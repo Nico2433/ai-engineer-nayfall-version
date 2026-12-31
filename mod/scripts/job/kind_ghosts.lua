@@ -38,7 +38,7 @@ local P = {}
 
 -- The raw materials `need` ({item = count}) takes from ore patches the starter's drills could mine
 -- (jobs.from_patch), as ore: {ore = {count, plate = the item smelted from it or nil, need = how many of that, or of the ore}}.
--- `stock`: jobs' `stocked`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
+-- `stock`: jobs' `stocked` or `makings`: what's stocked of the items and their intermediates is used first; the ore in it (and in the
 -- pack) isn't counted as to be mined. Second, {[item] = n} of what is neither mined nor smelted by hand here.
 local function patch_raw(rec, need, stock)
   local e = rec.entity
@@ -209,7 +209,7 @@ function M.ghost_preflight(rec, list, center, radius, name, keep, none)
     need[item] = left > 0 and left or nil
   end
   local function had()
-    local stock = stocked(rec)
+    local stock = jobs_ghost_rules.makings(rec, by)
     return function(name, used)
       if not parts[name] then return stock(name, used) end
       if not used then return 0 end
@@ -650,7 +650,7 @@ local kind_ghosts = {
       end
       if job.cant[key] then return nil end
       if M.saving_plates and M.saving_plates(rec) then
-        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, stocked(rec))) do
+        for _, o in pairs(patch_raw(rec, {[g.item] = want - have}, jobs_ghost_rules.makings(rec, by, g.item))) do
           if o.plate then
             job.retry_at = game.tick + GHOST_RETRY
             job.waiting_since = job.waiting_since or game.tick
@@ -661,7 +661,7 @@ local kind_ghosts = {
       end
       job.tries[key] = (job.tries[key] or 0) + 1
       if job.tries[key] > GHOST_TRIES then
-        local raw, short = raw_for(e, g.item, want - have, stocked(rec)), {}
+        local raw, short = raw_for(e, g.item, want - have, jobs_ghost_rules.makings(rec, by, g.item)), {}
         for _, name in ipairs(sorted.keys(raw)) do short[#short + 1] = math.ceil(raw[name]) .. " more " .. name end
         job.cant[key] = "couldn't get " .. g.item .. " after " .. GHOST_TRIES .. " tries" .. (short[1] and (": it still takes " .. table.concat(short, ", ")) or "")
         return nil

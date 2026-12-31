@@ -37,7 +37,7 @@ end
 -- Said whole to the player: what follows their first sentence is for them too (what to bring, where to mark, to resume).
 local WHOLE = {block_no_room = true, block_other_side = true, block_waits_for = true, block_waits_enemies = true, bring_parts = true,
   bus_ghosts = true, bus_no_line_alone = true, bus_no_lines = true, bus_not_carried = true, ghosts_unbuilt = true, gone_from_game = true,
-  gone_resume = true, taps_cant_get = true, taps_not_taken_back = true, which_main_bus = true, wrong_side = true}
+  gone_resume = true, player_ghosts = true, taps_cant_get = true, taps_not_taken_back = true, which_main_bus = true, wrong_side = true}
 
 return {
   for_player = function(r, to, say)
@@ -152,6 +152,9 @@ return {
   loop_needs_burners = function(r) return "it needs a 3x3 tower and a one-tile burner inserter that both burn " .. r.fuel end,
   no_seed_assembler = function(r) return "no burner assembler for " .. r.seed .. " can be had here" end,
   no_loop_room = function() return "no room around the tower for the assembler, its arms and fuel chests with a cell left to plant" end,
+  recipe_changed = function(r)
+    return r.n .. " of its machines " .. (r.n == 1 and "is" or "are") .. " set to another recipe than the goal's: left alone"
+  end,
   mined_out_reason = function(r) return "MINED_OUT: " .. r.text end,
 
   no_patch_at = function(r) return "no " .. r.name .. " within " .. r.tiles .. " tiles of (" .. r.x .. "," .. r.y .. ")" end,

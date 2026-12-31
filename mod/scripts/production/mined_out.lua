@@ -41,6 +41,15 @@ function M.look(surface, goal)
     " drills at (" .. math.floor(first.at.x) .. "," .. math.floor(first.at.y) .. ") is used up; ask for it again and I look for another patch"
 end
 
+-- Items a minute a line's drills that still have ore give; nil with none mined out, or no line.
+function M.line_left(surface, goal)
+  local L = goal.line
+  if not (L and surface) then return nil end
+  local dry, total = M.look(surface, goal)
+  if dry == 0 then return nil end
+  return L.unit_rate * L.units * (total - dry) / total
+end
+
 -- What asking again for the standing `goal` does about its ore. True: all its drills are dry, so it is let go and
 -- planned anew. A text: a player asked (`asked`) and the drills with ore can't give what was asked (`want`, items a
 -- minute; an outpost knows its own), so another is planned and this one stays; the text says what it still gives.
@@ -52,13 +61,13 @@ function M.again(goal, asked, want)
   if dry == 0 then return nil end
   if dry == total then return true end
   if not asked then return nil end
-  local O, L, left = goal.outpost, goal.line, (total - dry) / total
+  local O = goal.outpost
   local gives -- items a second
   if O then
-    gives = O.expect_s * left
+    gives = O.expect_s * (total - dry) / total
     if O.rate_s and gives >= O.rate_s then return nil end
   else
-    gives = L.unit_rate * L.units * left / 60
+    gives = M.line_left(surface, goal) / 60
     if gives * 60 >= want then return nil end
   end
   return "goal " .. goal.id .. " still gives about " .. string.format("%.2f", gives) .. " " .. goal.item ..

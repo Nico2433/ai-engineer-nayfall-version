@@ -184,8 +184,7 @@ const GHOST_KIT: &str = "if not (prototypes.quality.uncommon and prototypes.qual
     local m = job and job.making local said = m and m.target and m.target.unit_number == c.unit_number and 'kit' or 'none' \
     mod('jobs').cancel(rec) ";
 
-/// What feeds a belt keeps what it feeds: of a drill's chest an arm empties onto one half stays and a stack at least (80 coal: 30 are
-/// taken), and a machine whose output goes onto one keeps it all.
+/// What feeds a belt keeps what it feeds: a drill's chest an arm empties onto one, and a machine whose output goes onto one.
 const BELT: &str = "local function arm(x, y, dir) local a = s.create_entity{name = 'inserter', position = {x, y}, direction = dir, force = f} made[#made + 1] = a end \
     local function belt(x, y) made[#made + 1] = s.create_entity{name = 'transport-belt', position = {x, y}, direction = defines.direction.east, force = f} end \
     local _, c = drill_with_chest(10, -12, {coal = 80}) arm(c.position.x + 1, c.position.y, defines.direction.west) belt(c.position.x + 2, c.position.y) \
@@ -324,7 +323,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
             "leaves takes",
             "an old save's stored things stay",
         ),
-        (BELT, "takes leaves", "what feeds a belt keeps its stack"),
+        (BELT, "leaves leaves", "what feeds a belt keeps it"),
         (FAR_ONE, "leaves takes", "a long walk for one piece"),
         (DEAD, "mine", "everything dead: it digs"),
         (SWEEP, "5", "furnaces are swept in one trip"),

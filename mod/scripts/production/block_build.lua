@@ -22,6 +22,7 @@ local block_shape = require("scripts.production.block_shape")
 local parts = require("scripts.knowledge.parts")
 local standing = parts.on_spot
 local block_site = require("scripts.production.block_site")
+local claims = require("scripts.production.claims")
 local goals = require("scripts.production.goals")
 local can_have = require("scripts.knowledge.reach")
 local poles = require("scripts.knowledge.poles")
@@ -582,7 +583,7 @@ function phases.ghosts(b, rec)
     -- (What a player took out stays out.)
     local out = goal and parts.removed_at(goal, t.position)
     local there = out or standing(e.surface, e.force, t.name, t.position, t.dir)
-    if not there and not util.can_build(e.surface, e.force, t.name, t.position, t.dir) then
+    if not there and (not util.can_build(e.surface, e.force, t.name, t.position, t.dir) or claims.ghost_in_way(e.surface, t.name, t.position, t.dir)) then
       -- (Someone built there since the site was chosen: ours go, and another place is looked for, once.)
       for _, g in ipairs(b.ghosts) do
         if g.valid then g.destroy{raise_destroy = true} end
@@ -671,9 +672,18 @@ function phases.measure(b, rec)
   local secs = (game.tick - s.tick) / 60
   local per_s = (made - s.made) / secs
   b.sample = nil
-  goal.tasks[#goal.tasks].measured, goal.tasks[#goal.tasks].over = per_s * 60, game.tick - s.tick
-  local text = string.format("%s: %d machines hung from %s, measured %.2f/s of %.2f/s planned", b.goal, b.machines,
-    b.near or "the bus", per_s, b.block.rate)
+  -- (With its chest full the machines stand: what they made says nothing of them, and no rate is kept from it.)
+  local full = per_s < GOOD * b.block.rate and block_watch.chest_full(b, rec.entity)
+  local text
+  if full then
+    per_s = b.block.rate
+    text = string.format("%s: %d machines hung from %s; its chest is full, so they make only what is taken from it (%.2f/s planned)",
+      b.goal, b.machines, b.near or "the bus", per_s)
+  else
+    goal.tasks[#goal.tasks].measured, goal.tasks[#goal.tasks].over = per_s * 60, game.tick - s.tick
+    text = string.format("%s: %d machines hung from %s, measured %.2f/s of %.2f/s planned", b.goal, b.machines,
+      b.near or "the bus", per_s, b.block.rate)
+  end
   if per_s < GOOD * b.block.rate then
     -- (An item is short when its branch mostly stands unfilled and the block gets less of it than it needs.)
     local worst, gives, least

@@ -121,7 +121,7 @@ return {
   take_it_first = function() return "take it from there first" end,
   death = function(r, to, say) return lies(r) .. say("may_well_kill", to) end,
   put_away = function(r, to, say) return lies(r) .. "an order had it put there, so I leave it: " .. say("take_it_first", to) end,
-  kept = function(r, to, say) return lies(r) .. "that chest keeps it for a machine that uses it: " .. say("take_it_first", to) end,
+  kept = function(r) return lies(r) .. "that chest keeps it for a machine that uses it: take it out yourself if you want it used here" end,
   -- The walker's refusals (job/jobs_walking.lua). `n` times driven off; `spot`, `because`: what calm saw.
   driven_off = function(r) return "Left for now: I was driven off on the way there " .. r.n .. " times" end,
   too_dangerous = function(r, to, say) return r.spot .. " is too dangerous for the engineer (" .. say(r.because, to) .. ")" end,

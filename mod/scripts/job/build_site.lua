@@ -4,6 +4,7 @@
 -- values go into the entity and the same quality comes out of the inventory, then M.registered (the game credits none of its hooks
 -- for a script's build).
 local util = require("scripts.core.util")
+local parts = require("scripts.knowledge.parts")
 local access = require("scripts.core.access")
 local triggers = require("scripts.crew.triggers")
 local compat = require("scripts.compat.loader")
@@ -81,7 +82,9 @@ end
 -- robots. (Whole layouts are laid by their planners, each with its line in check's engines.txt.)
 function M.ghost(surface, spec)
   spec.inner_name, spec.name = spec.name, "entity-ghost"
-  return surface.create_entity(spec)
+  local ghost = surface.create_entity(spec)
+  if ghost then parts.mark_ghost(ghost) end
+  return ghost
 end
 
 -- Builds on `ghost` as a player's hand does (its recipe, filters and limits come with it; what lay there goes to the pack):

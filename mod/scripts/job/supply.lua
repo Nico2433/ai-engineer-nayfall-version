@@ -25,6 +25,7 @@ local how_near = require("scripts.knowledge.calm")
 local decide = require("scripts.job.supply_decide")
 local chest_spare = require("scripts.job.chest_spare")
 local jobs = shared.facade
+local words = require("scripts.words.init")
 local jobs_own_stock = require("scripts.job.jobs_own_stock")
 local jobs_policy = require("scripts.job.jobs_policy")
 local jobs_machines = require("scripts.job.jobs_machines")
@@ -37,7 +38,6 @@ local feeders = require("scripts.core.feeders")
 local geometry = require("scripts.core.geometry")
 local rates = require("scripts.core.rates")
 local where = require("scripts.core.where")
-local words = require("scripts.words.init")
 
 local P = {}
 
@@ -554,6 +554,15 @@ function P.left(rec, item, need, exclude)
   best.no = {code = code, item = item, n = need, have = best.all, at = {name = m.name, x = p.x, y = p.y}, owner = best.who, setting = setting,
     tiles = best.off}
   return best
+end
+
+-- What to say of `no` (P.where's), or nil. A force's chest that keeps all it has isn't among the places at all, so `where` answers
+-- "none" for it: that is still not "none left", it is said where. Only who is about to say it asks: `left` looks past the row, over the
+-- chests, a few milliseconds that keep-busy's asks for what nobody has mustn't cost.
+function P.said(rec, no)
+  local left = no and no.code == "none" and P.left(rec, no.item, no.n)
+  if left and left.stays then return words.say({code = "kept", item = no.item, have = left.n, at = left.no.at}) end
+  return words.made(no)
 end
 
 -- How many a take of `item` from `m` may bring once it is there, its working stock included (kind_take), or nil: half of what a

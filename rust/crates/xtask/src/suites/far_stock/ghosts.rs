@@ -244,6 +244,17 @@ const SCENES: &[Scene] = &[
         meanwhile: "if rec.starter and rec.starter.ores[1] then T.need=rec.starter.ores[1].need end",
         want: &["T.need==320"],
     },
+    // (What the plates are made into counts no plate the take leaves: an arm empties that chest onto a belt.)
+    Scene {
+        name: "plates an arm takes on to a belt are not counted before the drills are decided",
+        on: true,
+        setup: chests_planned!(
+            "local c=own(rec,chest(8.5,0.5,'iron-plate',1000)) put('burner-inserter',9.5,0.5,defines.direction.west) put('transport-belt',10.5,0.5) "
+        ),
+        act: "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=15,radius=20}) said=ok and '' or (type(r)=='table' and r.message or tostring(r))",
+        meanwhile: "if rec.starter and rec.starter.ores[1] then T.need=rec.starter.ores[1].need end",
+        want: &["T.need==320 or tostring(T.need)..' '..said"],
+    },
     // (An errand that picks its sources itself, as one round a belt line does: its own works pass by what an order put away.)
     Scene {
         name: "an errand of its own passes by what an order put away",

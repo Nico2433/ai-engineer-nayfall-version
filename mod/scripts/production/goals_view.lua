@@ -74,6 +74,8 @@ function P.init(M, shared)
     end
     -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
     d.problem = goal.fluid and goal.fluid_problem and words.say(goal.fluid_problem) or goal.belt_problem or (goal.status == "ACTIVE" and goal.short) or d.problem
+    local changed = M.recipes_changed(goal)
+    if changed then d.problem = changed .. (d.problem and ("; " .. d.problem) or "") end
     local held = machine_off.held(goal)
     if held then d.problem = held .. (d.problem and ("; " .. d.problem) or "") end
     -- A fluid line: the fluid's rate in units a second, as the goal asks for it and as its machine at full speed could

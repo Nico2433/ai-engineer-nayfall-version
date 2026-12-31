@@ -176,6 +176,7 @@ return {
   end,
   settled_left = function(r, to, say) return "at " .. serpent.line(r.at) .. " stands what went up after the order and I can't take on: " .. say(r.because, to) end,
   settled_again = function(r) return "nests or worms still go up at " .. serpent.line(r.at) .. " after " .. r.rounds .. " rounds of taking the new ones: I stop here" end,
+  siege_early = function(r) return "something has me in sight that I can't meet on foot: the turrets go up here, " .. r.tiles .. " tiles short of my spot" end,
   survivor_fled = function(r, to, say) return "a survivor ran to the nest at " .. serpent.line(r.at) .. " that I can't take on: " .. say(r.because, to) end,
   artillery_left = function(r, to, say) return "the artillery left " .. r.n .. " standing: " .. say(r.because, to) end,
   hurt_retreat = function(r)

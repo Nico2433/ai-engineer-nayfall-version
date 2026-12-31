@@ -36,6 +36,11 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           local model, player = words.say(x[1]), words.say({code = "for_player", because = x[1]}, "player")
           assert(model:sub(-#x[2]) == x[2] and player == model:sub(1, -#x[2] - 1) .. x[3], model .. " | " .. player)
         end
+        for _, why in ipairs({"no room. Call goal.", {code = "column_no_pole_way", size = 12}}) do
+          local ghosts, said = {code = "player_ghosts", because = why}, words.say({code = "for_player", because = why}, "player")
+          local player = words.say({code = "goal_told", blockers = {{why = ghosts}}}, "player")
+          assert(player == said .. "; ghosts of a blueprint take ground there: build them or remove them", player)
+        end
         assert(words.told({status = "BLOCKED"}, "NO_PLACEMENT: no tile") == "No tile.", "what the chat says of it")
         assert(words.told({status = "COMPLETE"}, "gear is automated: verified. Done") == "Gear is automated: verified. Done.", "a finished goal's words stay")
         for _, row in ipairs({
@@ -71,6 +76,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "gather_short", items = {{item = "coal", n = 2}}, because = "Put coal in a chest."}, "I can't make it either: I'm short of 2 coal. Put coal in a chest."},
           {{code = "settled_left", at = {x = 1.5, y = -2}, because = "why it is"}, "at {x = 1.5, y = -2} stands what went up after the order and I can't take on: why it is"},
           {{code = "settled_again", at = {x = 1.5, y = -2}, rounds = 3}, "nests or worms still go up at {x = 1.5, y = -2} after 3 rounds of taking the new ones: I stop here"},
+          {{code = "siege_early", tiles = 20}, "something has me in sight that I can't meet on foot: the turrets go up here, 20 tiles short of my spot"},
           {{code = "survivor_fled", at = {x = 1.5, y = -2}, because = "why it is"}, "a survivor ran to the nest at {x = 1.5, y = -2} that I can't take on: why it is"},
           {{code = "artillery_left", n = 2, because = "it ran out"}, "the artillery left 2 standing: it ran out"},
           {{code = "hurt_retreat", nests = 2, worms = 3, at = {x = 1.5, y = -2}, ammo = "firearm-magazine", rounds = 120, shots = 40}, "I was getting badly hurt: 2 nests and 3 worms left at (1.5,-2); I had 120 rounds of firearm-magazine for about 40 shots. It takes better armor or shields, artillery or a tank"},
@@ -743,6 +749,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "no_seed_assembler", seed = "tree-seed"}, "no burner assembler for tree-seed can be had here"},
           {{code = "no_loop_room"}, "no room around the tower for the assembler, its arms and fuel chests with a cell left to plant"},
           {{code = "mined_out_reason", text = "x"}, "MINED_OUT: x"},
+          {{code = "recipe_changed", n = 1}, "1 of its machines is set to another recipe than the goal's: left alone"},
           {{code = "no_patch_at", name = "coal", tiles = 8, x = 1, y = 2}, "no coal within 8 tiles of (1,2)"},
           {{code = "no_patch_round", name = "coal", tiles = 8, at = {x = 1, y = 2}, surface = "nauvis"}, "no coal patch within 8 tiles of {x = 1, y = 2} on nauvis"},
           {{code = "no_outlet_arm"}, "no electric inserter can be made here for the outlet, and no burner drills work out either"},
@@ -763,7 +770,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "planning_failed"}, "planning it failed"},
           {{code = "death", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): the way there may well kill me"},
           {{code = "put_away", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): an order had it put there, so I leave it: take it from there first"},
-          {{code = "kept", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): that chest keeps it for a machine that uses it: take it from there first"},
+          {{code = "kept", have = 5, item = "rocket", at = {name = "steel-chest", x = 1.5, y = -2}}, "5 rocket in the steel-chest at (1.5,-2): that chest keeps it for a machine that uses it: take it out yourself if you want it used here"},
         }) do
           assert(words.say(row[1]) == row[2], words.say(row[1]))
           -- (Said through `made` too: its callers reach the same templates, some of which word a part of the reason.)

@@ -93,6 +93,22 @@ function P.init(M, shared)
     end
   end
 
+  -- Whether cell `i` of column `b` holds a machine set to another recipe than the column's: the player's doing, and left alone.
+  function M.other_recipe(b, i, m)
+    local set = m.type == "assembling-machine" and m.get_recipe()
+    return set and set.name ~= b.recipes[i] or false
+  end
+
+  -- What `goal` says while machines of its column are set to another recipe, in words, or nil.
+  function M.recipes_changed(goal)
+    local b, surface, n = goal.block, game.surfaces[goal.surface], 0
+    for i in ipairs(surface and b and b.recipes and b.cells or {}) do
+      local m = util.standing_type(surface, nil, {"assembling-machine", "furnace"}, M.machine_pos(b, i))
+      if m and M.other_recipe(b, i, m) then n = n + 1 end
+    end
+    return n > 0 and words.say({code = "recipe_changed", n = n}) or nil
+  end
+
   -- Whether a machine can run where it stands: on power, or burning fuel (that's maintenance's job).
   function M.hooked_up(m)
     return not m.prototype.electric_energy_source_prototype or m.is_connected_to_electric_network()

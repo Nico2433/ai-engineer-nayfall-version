@@ -116,21 +116,21 @@ local function find_spot(rec, w, goal)
   local first = w.first[key(goal)] or w.first["loop:" .. goal.ore]
   local anchor, close = first and first.position, nil
   if not anchor then
-    local bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE))
+    local bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE, e.force))
     local ore = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
     -- (None but by a place work is kept from: another patch may lie right beside that one.)
     if not ore and next(rec.rests or {}) then
       close = 16
-      bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE), close)
+      bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE, e.force), close)
       ore = jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, bases)
     end
     if not ore then
-      local kept = next(rec.rests or {}) and jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE))
+      local kept = next(rec.rests or {}) and jobs.nearest(e.surface, {goal.ore}, s.home, nil, 256, util.enemy_bases(e.surface, s.home, 256 + util.NEST_CLEARANCE, e.force))
       return nil, {code = "no_safe_ore", ore = goal.ore, reach = 256, kept = kept and true or nil}
     end
     anchor = ore.position
   end
-  local bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, anchor, 30 + util.NEST_CLEARANCE), close)
+  local bases = how_near.kept_ground(rec, util.enemy_bases(e.surface, anchor, 30 + util.NEST_CLEARANCE, e.force), close)
   local ax, ay = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
   avoid = claims.round(avoid, geometry.box_around(anchor, 25))
   local ring = offsets()

@@ -135,7 +135,7 @@ local function by_row(rec, w, item, want)
   w.part = w.part or looking or left > 0
   if n > 0 then return (round(rec, {}, "fetching " .. item .. " for fuel (standing order)", {first = steps})) end
   if looking then return nil end
-  w.short = words.made(no) or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
+  w.short = supply.said(rec, no) or jobs.far_note and jobs.far_note(rec, item, want, true, true) or "no " .. item .. " left to take for the burners"
   w.reason = item .. ":" .. (no and no.code or "none")
 end
 
