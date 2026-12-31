@@ -344,6 +344,24 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     )
     .await?;
 
+    // The recipes goals have chosen are read from what they keep, not out of their trace's words.
+    case(
+        server,
+        "chosen_kept",
+        r#"local L = mod('goals_ledger')
+        local goal = {id = 'm13', kind = 'automate', item = 'iron-gear-wheel', surface = s.name, status = 'ACTIVE', trace = {},
+          tasks = {{kind = 'BUILD', target = 'iron-gear-wheel', item = 'iron-gear-wheel'}, {kind = 'BUILD', target = 'assembling-machine-1', item = 'iron-plate', executor = 'sort'}, {kind = 'VERIFY', target = 'iron-gear-wheel'}}}
+        local hung = {id = 'm14', kind = 'automate', item = 'electronic-circuit', surface = s.name, status = 'ACTIVE', trace = {}, hung = {block = 0, boxes = {}},
+          tasks = {{kind = 'BUILD', target = 'electronic-circuit', item = 'electronic-circuit', executor = 'hung'}}}
+        local list = L.book(rec.id).list
+        table.insert(list, goal) table.insert(list, hung)
+        local ok, chosen = pcall(G.chosen_recipes, rec)
+        table.remove(list) table.remove(list)
+        assert(ok, tostring(chosen))
+        assert(chosen['iron-gear-wheel'] == 'iron-gear-wheel' and not chosen['iron-plate'] and not chosen['electronic-circuit'], serpent.line(chosen))"#,
+    )
+    .await?;
+
     // No well anywhere: asking for less doesn't help, and isn't offered.
     step(
         server,
