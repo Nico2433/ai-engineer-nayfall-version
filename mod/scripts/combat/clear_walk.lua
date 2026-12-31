@@ -225,22 +225,17 @@ local function post(job, t, item, support)
 end
 -- The job's turrets back into the pack; `near`: only those in its hands' reach.
 local function pick_up(rec, job, near)
-  local e = rec.entity
   job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
-  local kept = {} -- (one taken back is off the list: what goes invalid on it was lost)
-  for _, t in ipairs(job.turrets) do
-    local at = t.valid and t.position
-    if at and (not near or e.can_reach_entity(t)) and e.mine_entity(t) then
-      job.recovered = job.recovered + 1
-      -- (Taken back on purpose: what stands there later is another's.)
-      for i = #(job.posts or {}), 1, -1 do
-        if job.posts[i].x == at.x and job.posts[i].y == at.y then table.remove(job.posts, i) end
-      end
-    else kept[#kept + 1] = t end
+  local took, kept = fight_turret.take_up(rec, job.turrets, near)
+  for _, at in ipairs(took) do
+    job.recovered = job.recovered + 1
+    -- (Taken back on purpose: what stands there later is another's.)
+    for i = #(job.posts or {}), 1, -1 do
+      if job.posts[i].x == at.x and job.posts[i].y == at.y then table.remove(job.posts, i) end
+    end
   end
-  local took = #job.turrets - #kept
-  job.turrets = kept
-  return took
+  job.turrets = kept -- (one taken back is off the list: what goes invalid on it was lost)
+  return #took
 end
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused

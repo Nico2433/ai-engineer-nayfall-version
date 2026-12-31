@@ -2538,7 +2538,8 @@
   },
   "fight_turret": {
     "fits": "function",
-    "put": "function"
+    "put": "function",
+    "take_up": "function"
   },
   "fluid_line": {
     "LOW_SAMPLES": "number",
