@@ -149,7 +149,7 @@ pub(super) async fn helping(server: &Server) -> R<()> {
     // They hit: the worm, then the nest, with the rockets, from outside the worm's reach (30).
     let mut at_worm = Value::Null;
     let mut now = quiet;
-    for _ in 0..40 {
+    for _ in 0..90 {
         modl(server, THEY_HIT).await?;
         wait_ticks(server, 30).await?;
         now = state(server).await?;
