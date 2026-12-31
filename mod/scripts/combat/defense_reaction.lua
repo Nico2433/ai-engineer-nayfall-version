@@ -3,7 +3,7 @@
 local util = require("scripts.core.util")
 local chain = require("scripts.core.job_chain")
 local claims = require("scripts.production.claims")
-local build_site = require("scripts.job.build_site")
+local fight_turret = require("scripts.combat.fight_turret")
 local enemies = require("scripts.core.enemies")
 local jobs = require("scripts.job.jobs")
 local engineer = require("scripts.crew.engineer")
@@ -25,7 +25,6 @@ local gunproto = require("scripts.core.gun_proto")
 local how_near = require("scripts.knowledge.calm")
 local match = require("scripts.combat.match")
 local ammo_for = defense_ammo.ammo_for
-local ammo_inventory = defense_ammo.ammo_inventory
 local ammo_count = defense_ammo.ammo_count
 local AMMO_LOW = defense_ammo.AMMO_LOW
 local TURRET_TYPES = defense_ammo.TURRET_TYPES
@@ -371,15 +370,13 @@ local function drop_turrets(rec, toward, taken_back)
     local base = toward and math.atan2(toward.y - e.position.y, toward.x - e.position.x) or 0
     local function facing(p) return toward and util.facing(proto, toward.x - p.x, toward.y - p.y) or nil end
     local function search(avoid)
-      local function fine(p) return not (avoid and avoid(proto, p)) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 end
+      local free = avoid and function(p) return not avoid(proto, p) end or nil
       for _, r in ipairs({2.5, 3.5, 4.5}) do
         for k = 0, 7 do
           local a = base + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 4
           local p = {x = math.floor(e.position.x + r * math.cos(a) + 0.5), y = math.floor(e.position.y + r * math.sin(a) + 0.5)}
-          if fine(p) and util.can_build(e.surface, e.force, proto.name, p, 0) then
-            local at = util.off_bodies(e.surface, e.force, proto.name, p, facing, fine)
-            if at then return at end
-          end
+          local at = fight_turret.fits(e, proto.name, p, facing, free)
+          if at then return at end
         end
       end
     end
@@ -390,12 +387,11 @@ local function drop_turrets(rec, toward, taken_back)
     local ctx = arms.turret_ctx(e.force, proto, {surface = e.surface, at = spot})
     local ammo
     if ctx then ctx.holder = util.for_turrets(e); ammo = arms.pick(ctx) end
-    local turret = build_site.place(rec, {name = proto.name, position = spot, force = e.force,
-      direction = facing(spot)}, {item = item})
+    -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
+    local turret = fight_turret.put(rec, {item = item, name = proto.name, at = spot, direction = facing(spot), ammo = ammo,
+      each = function(t) return (ammo_for(e, ammo, t.name, e.position, 2)) end})
     if not turret then break end
     if on_claims then claims.say_taken(rec, proto.name, spot) end
-    -- (From the pack first, else out of its own gun's slot, where a character keeps inserted magazines: less the gun's part.)
-    if ammo_inventory(turret) and ammo then M.load_turret(rec, nil, turret, ammo, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
     put[#put + 1] = turret
   end

@@ -214,8 +214,68 @@ const LOST_PARTS: &str = r#"for _, item in ipairs({'iron-gear-wheel', 'mall'}) d
     kit() goal.parts_checked = nil decide(goal) decide(goal) assert(there('container', chest) and not G.describe(goal, true).problem, 'said after it is back')
     -- (And with something put on the lost part's spot, in those words too: what the column answers then is a reason, not a sentence.)
     goal.status = 'COMPLETE' chest = lose('container') local pipe = s.create_entity{name = 'pipe', position = chest, force = f} goal.parts_checked = nil decide(goal)
-    local stands = tostring(G.describe(goal, true).problem) assert(stands:find('destroyed (1 ', 1, true) and stands:find('pipe at (', 1, true) and stands:find('machines go', 1, true), stands) pipe.destroy()
+    local stands = tostring(G.describe(goal, true).problem) assert(stands:find('pipe at (', 1, true) and stands:find('stands where', 1, true), stands) -- (It goes on now, so it says where the part goes, as every kind does: the part's spot, not the machines'.)
+    assert(goal.status == 'COMPLETE', goal.status) pipe.destroy()
   end fresh(58)"#;
+
+/// A column that stood and lost a part with something on its spot goes on with its other machines, says so once, shows it until the thing is
+/// gone and then puts the part back: finished, and still being measured. It is counted on for what its machines give meanwhile. A save
+/// with such a column BLOCKED comes back.
+const STAYS: &str = r#"local news = mod('news')
+  local tell, told = news.tell, {}
+  news.tell = function(r, text, ...) told[#told + 1] = text return tell(r, text, ...) end
+  local ok, err = pcall(function()
+  for _, how in ipairs({'COMPLETE', 'measured'}) do
+    fresh(58) e.teleport({-40, 40}) kit() e.insert{name = 'iron-plate', count = 2000} told = {}
+    put('electric-energy-interface', 0, -2) put('small-electric-pole', 0.5, 0.5)
+    local goal = G.add(rec, 'iron-gear-wheel', 240, 'PLAYER') plan_out(rec)
+    for i = 1, 900 do decide(goal) if goal.status ~= 'ACTIVE' or goal.block and goal.block.placed then break end end
+    local b = goal.block
+    assert(b and b.placed and #b.machines >= 2, how .. ': ' .. goal.status .. ' ' .. tostring(goal.reason) .. ' ' .. serpent.line({b and b.placed, b and b.machines, goal.waiting, select(2, decide(goal))}))
+    local function at(kind, p) return s.find_entities_filtered{type = kind, force = f, position = p}[1] end
+    local function count(kind) return s.count_entities_filtered{type = kind, force = f, area = b.area} end
+    local machines, arms = count('assembling-machine'), count('inserter')
+    if how == 'COMPLETE' then
+      for _, t in ipairs(goal.tasks) do if t.kind == 'BUILD' then t.status, t.built = 'COMPLETE', t.count or 1 end end
+      goal.evaluated, goal.status = game.tick, 'COMPLETE'
+    end
+    local spot = G.machine_pos(b, #b.machines)
+    local lost = assert(at('assembling-machine', spot), how .. ': no machine')
+    spot = {x = lost.position.x, y = lost.position.y}
+    lost.die()
+    local chest = assert(s.create_entity{name = 'wooden-chest', position = spot, force = f}, how .. ': no chest')
+    local arm for _, x in ipairs(s.find_entities_filtered{type = 'inserter', force = f, area = b.area}) do
+      if not arm or math.abs(x.position.y - spot.y) > math.abs(arm.position.y - spot.y) then arm = x end
+    end
+    local arm_at = {x = arm.position.x, y = arm.position.y} arm.die()
+    for _ = 1, 8 do decide(goal) end
+    local state = how .. ': ' .. goal.status .. ' ' .. tostring(goal.reason)
+    assert(goal.status ~= 'BLOCKED' and goal.block == b, state)
+    assert(at('inserter', arm_at), state .. ': the other parts are not put back')
+    local shows = tostring(G.describe(goal, true).problem)
+    assert(shows:find('wooden-chest at', 1, true) and not shows:find('resume', 1, true), state .. ': ' .. shows)
+    local n = 0 for _, t in ipairs(told) do if t:find('wooden-chest at', 1, true) then n = n + 1 end assert(not t:find('resume', 1, true), t) end
+    assert(n == 1, state .. ': said ' .. n .. ' times: ' .. serpent.line(told))
+    local gives = G.counts_for(rec, goal)
+    assert(math.abs(gives - goal.rate * (machines - 1) / machines) < 0.01, how .. ': counted on for ' .. gives .. ' of ' .. goal.rate)
+    chest.destroy()
+    for _ = 1, 8 do decide(goal) end
+    assert(at('assembling-machine', spot) and count('assembling-machine') == machines and count('inserter') == arms, how .. ': not back')
+    -- (A goal still being measured says it is short of the plates the case brings by hand.)
+    local after = tostring(G.describe(goal, true).problem) assert(not after:find('wooden-chest at', 1, true), how .. ': still said: ' .. after)
+    assert(G.counts_for(rec, goal) == goal.rate, how .. ': counted on for less with all back')
+    -- (As an earlier build left one: BLOCKED for the chest, which may still stand there.)
+    goal.status = 'COMPLETE' at('assembling-machine', spot).die()
+    chest = assert(s.create_entity{name = 'wooden-chest', position = spot, force = f}, how .. ': no chest again')
+    G.block(rec, goal, 'NO_PLACEMENT', 'set by the case') goal.was_complete, goal.ground_taken = true, game.tick
+    G.unstop_columns()
+    assert(goal.status == 'COMPLETE' and not goal.blockers and not goal.was_complete, how .. ' loaded: ' .. goal.status)
+    goal.parts_checked = nil for _ = 1, 3 do decide(goal) end
+    assert(goal.status ~= 'BLOCKED', how .. ' loaded, then: ' .. tostring(goal.reason))
+    chest.destroy() for _ = 1, 8 do decide(goal) end
+    assert(at('assembling-machine', spot), how .. ' loaded: not back')
+  end
+  end) news.tell = tell fresh(58) assert(ok, err)"#;
 
 /// A belt laid across a planned ore line, a drill or an arm facing another way, is not the line's own part: it is planned again.
 /// The same way (a player's faster belt) it is.
@@ -450,6 +510,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("crossing_line", CROSSING),
         ("kept_column", KEPT),
         ("lost_parts", LOST_PARTS),
+        ("column_stays", STAYS),
         ("foreign_part", FOREIGN),
         ("bounded_said", BOUNDED),
     ] {

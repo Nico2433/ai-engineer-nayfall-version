@@ -353,7 +353,7 @@ jobs.kinds.equip = {
       report.into_the_trunk = M.stock_trunk(rec, ride.entity, ride.ammo)
     end
     -- What the plan doesn't keep (fetched and unused, and what the new loadout replaced: old armor, guns, ammo, grid equipment) goes
-    -- back: to the chest it was fetched from, else the kit chest, else the first chest the owner pointed at.
+    -- back: to the chest it was fetched from, else a kit chest.
     local back = {}
     local origin = {}
     for _, w in ipairs(step.wants) do
@@ -361,7 +361,7 @@ jobs.kinds.equip = {
     end
     local items = {}
     for _, s in ipairs(M.kit.surplus(rec, step.wants.feeds, step.wants.holds)) do items[#items + 1] = {item = s.item, count = s.count, quality = s.quality} end
-    -- (Where it came from, then the kit chests, then the rest: a full chest passes it on; with every one full it says so once.)
+    -- (Where it came from, then the kit chests: a full chest passes it on; what none takes stays on it, said once.)
     local returns, left = M.kit.give_back(rec, items, origin, "return")
     for _, st in ipairs(returns) do
       if #back < 20 then
@@ -369,10 +369,9 @@ jobs.kinds.equip = {
         back[#back + 1] = st.item .. " x" .. st.count
       end
     end
-    local told = memory.full_said(rec, #left > 0, "Every chest I can use is full, so some gear stays on me: give me another chest (memory chest, role kit).")
+    local told = memory.full_said(rec, #left > 0, M.kit.keeping_words(rec))
     if told then report.chests_full = told end
-    report.returned_unused = #back > 0 and back or nil
-    report.put_back = report.returned_unused
+    report.to_put_back = #back > 0 and back or nil -- (planned: the steps that follow put it)
     return {equipped = true}
   end,
 }

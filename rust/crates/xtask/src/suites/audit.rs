@@ -378,7 +378,7 @@ async fn body(server: &Server) -> R<()> {
     )
     .await?;
     // The same with the column half built (the owner's: a line laid while parts were fetched): what the engineer put up of it
-    // comes down and the whole column moves. A finished one is left where it is until resume names a site.
+    // comes down and the whole column moves. A finished one is left where it is and says what is on the spot.
     case(
         server,
         "half",
@@ -451,18 +451,28 @@ async fn body(server: &Server) -> R<()> {
         assert(moved, "never built elsewhere")
         for _, m in ipairs(mine) do if m.valid then error("left behind: " .. m.name) end end
         for _, b in ipairs(belts) do assert(b.valid, "the owner's belt was touched") end
-        -- (Finished: a belt on a missing part blocks it where it stands.)
+        -- (Finished: a belt on a missing part stops nothing and moves nothing, like every other kind; it is shown until the belt is gone.)
         goal.status, goal.parts_checked = "COMPLETE", nil
         local at = G.machine_pos(goal.block, 1)
         local lone = put(planned, G.machine_pos(goal.block, 2).x, G.machine_pos(goal.block, 2).y)
         rec.built[lone.unit_number] = lone
         put("transport-belt", at.x, at.y)
-        cells.decide(rec, {}, goal, h)
-        assert(goal.status == "BLOCKED" and goal.reason:find("^NO_PLACEMENT: transport%-belt at") and lone.valid,
-          goal.status .. " " .. tostring(goal.reason))
-        mod('tools').run(0, "goal", {action = "resume", id = goal.id, x = 30, y = 30})
-        local a = job()
-        assert(a.args.steps[1].action == "pick_up", "resume with x, y moves what stands: " .. serpent.line(a.args.steps[1]))
+        -- (The column's other missing parts go up first.)
+        for _ = 1, 12 do
+          local a = cells.decide(rec, {}, goal, h)
+          if not a then break end
+          for _, st in ipairs(a.args.steps or {}) do
+            if st.action == "place" then
+              assert(math.abs(st.x - at.x) > 0.9 or math.abs(st.y - at.y) > 0.9, "a part on the belt")
+              local proto = prototypes.item[st.item].place_result
+              local m = s.create_entity{name = proto.name, position = {st.x, st.y}, direction = (st.direction or 0) * 4, force = f, recipe = st.recipe}
+              if m then rec.built[m.unit_number] = m end
+            end
+          end
+        end
+        local shows = tostring(G.describe(goal, true).problem)
+        assert(goal.status == "COMPLETE" and lone.valid and shows:find("transport-belt at", 1, true),
+          goal.status .. " " .. tostring(goal.reason) .. " " .. shows)
         storage.goals = {}"#,
     )
     .await?;

@@ -328,7 +328,7 @@ async fn again(
     case: &str,
 ) -> R<()> {
     let (started, said, after) = arm(server, feed, args, &format!("{case} again")).await?;
-    if !started["fetching"].is_null() || said.contains("returned_unused") || after != *first {
+    if !started["fetching"].is_null() || said.contains("to_put_back") || after != *first {
         bad.push(format!(
             "{case}: a second arming moved things: {first} then {after} ({started} / {said})"
         ));
@@ -470,7 +470,7 @@ async fn turrets(server: &Server, feed: &mut Feed, bad: &mut Vec<String>) -> R<(
             (Some(t), Some(e)) => gun.unwrap_or(0.0).max(200.0) + t * e,
             _ => f64::INFINITY,
         };
-        if magazines < wanted || said.contains("returned_unused") {
+        if magazines < wanted || said.contains("to_put_back") {
             bad.push(format!("{case}: wanted {wanted} magazines kept, none given back: {magazines} held, {after}; {sized} / {said}"));
         }
         again(server, feed, bad, args, &after, &case).await?;

@@ -72,7 +72,7 @@ Date: 26. 12. 2026
     - With that setting on, it takes from the base's chests, farm harvests and belts before chopping or digging by hand.
     - With that setting on, it also uses chests your belts or machines draw from, without asking, and leaves them half.
     - With that setting off, it takes only its own stock, what you gave or pinged and from where you send it, and says so.
-    - It leaves what you asked it to store in a chest alone unless a drill, inserter or loader fills that chest.
+    - It leaves what you asked it to store in a chest alone, one item or everything, unless a drill, inserter or loader fills that chest. What it puts away by itself stays its to use.
     - Before mining or a long walk it checks what is stored and goes for the quicker way.
     - Before building drills for an order it uses what the base has or makes. If that isn't its to take, it asks you.
     - Tell it "no drills, take it from the base" and it keeps to that for the order, saying what is missing and where.
@@ -122,14 +122,17 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A car it put up no longer passes for the new tank you ordered (or the other way about), and nor does one built on another planet than the lost one's.
     - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
     - With "Take from the force's production" on, it takes from the provider and storage chests on your bus too, not only from plain ones.
     - With it on, what the base's production doesn't bring comes from chests nothing fills or empties, instead of asking you first. It says which chest.
     - It no longer asks your leave for one chest when it may take the same thing from another.
     - A chest whose arm feeds a machine gives the same to every job now: it keeps half, a stack at least. Some jobs left it whole and others took half.
+    - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.
     - Spawner corpses that a mod lets you mine (Krastorio 2's, for biomass) can now be asked for: it sees them, gathers them all or a count, and says when none are left. Asked for by what they give, they are gathered first, before any other source.
     - A turret another mod swaps as it is placed (a mortar turned diagonally) is now loaded, counted and taken back. It stood empty and stayed behind.
     - A turret of a fight that is put up again where it fell (by robots, or by you) is loaded again and taken back with the others.
+    - Spare gear goes back only to the chest it came from or a kit chest, never into a chest a loader or inserter works on.
     - What is brought to the landing pad counts for the research step that asked for it, instead of being asked for again.
     - A belt line's fuel chest that you upgraded is still refilled.
     - A fight with a worm that outranges the gun is no longer judged worse just after a shot: the walk up to it is counted at a walking pace.

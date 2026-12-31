@@ -71,6 +71,19 @@ fn scenes() -> Vec<Scene> {
             asks!("{{'inserter',1}}"),
             &[HAS],
         ),
+        // (A harvest is there to be used, whoever asked for the farm: what a farm's goal names is no goods kept for its owner.)
+        Scene {
+            on: false,
+            ..scene(
+                "an asked farm's harvest is got with the force's production off",
+                concat!(
+                    "f.recipes['inserter'].enabled=false own(rec,chest(10.5,0.5,'inserter',5)) ",
+                    "storage.goals={[rec.id]={list={{id='g1',item='inserter',origin='PLAYER',status='PAUSED',surface=s.name,farm={tower='agricultural-tower',inserter='inserter',chest='steel-chest',seed='tree-seed',harvested=0,site={chest={x=10.5,y=0.5},tower={x=40,y=40},inserter={x=40,y=38}}}}}}}"
+                ),
+                asks!("{{'inserter',1}}"),
+                &[HAS],
+            )
+        },
         scene(
             "what an arm takes from its own machine into one that needs it stays there, by row `build` and for the getting",
             concat!(
