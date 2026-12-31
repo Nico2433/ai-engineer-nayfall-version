@@ -495,14 +495,17 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   end
   if not front then return nil, {code = "siege_no_turret"} end
   -- (Asked from where it will be laid: what is in the gun's way there is broken with rounds and seconds of its own.)
-  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, leap = true})
+  local own_shots = threat.rounds_for(gun.ammo, shots * SIEGE_SPARE)
+  local size = math.max(prototypes.item[gun.ammo].magazine_size or 1, 1)
+  local spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, leap = true,
+    rounds_spare = e.get_item_count(gun.ammo) * size - own_shots})
   if not (spot and spot.reached) then
     return nil, {code = "siege_no_ground", depth = math.floor(pos.depth)}
   end
-  local rounds = threat.rounds_for(gun.ammo, shots * SIEGE_SPARE) + spot.blocked
+  local rounds = own_shots + spot.blocked
   seconds = seconds + spot.blocked / gun.rate
   -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
-  local mags = math.ceil(rounds / math.max(prototypes.item[gun.ammo].magazine_size or 1, 1))
+  local mags = math.ceil(rounds / size)
   local own = {} -- (the gun's rounds are said first)
   lacking(e, short, own, gun.ammo, mags, e.get_item_count(gun.ammo) + craftable(e, gun.ammo))
   for _, part in ipairs(parts) do own[#own + 1] = part end

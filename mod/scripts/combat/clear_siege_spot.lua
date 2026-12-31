@@ -25,6 +25,7 @@ local COVER = 10   -- a body this near a turret of its siege is covered by it
 local OFF_FIRE = 8 -- tiles looked over for ground that doesn't burn
 -- A gun that reaches this far past what the group reaches stands at its full reach and leaps on from there; a shorter one as ever.
 local LEAP, LEAP_PAST, LEAP_COVER = 20, 3, 5
+local SHORT_STEP = 5 -- tiles: stands this much apart in how far short of the gun's distance they are count as the same
 
 -- Whether a turret of `proto` goes down about `at`, as placing it will ask. Ground not there yet counts: asked again once it is.
 local function takes(e, proto, at)
@@ -305,9 +306,11 @@ end
 -- doesn't; with none it reaches from, the least deep; and on a way it reaches from, it stands out of the biters' notice, or as
 -- far that way as it reaches, or as far as there is ground to stand on; a way that holds it all goes before one that doesn't),
 -- again (a way's `way`: that one first, no farther out than out of every reach), from (the sides are taken as seen from there,
--- not from where it stands). Nil: no way round takes turrets.
--- Of the ways round, in order from the engineer's own side: the first the gun reaches from with the fewest rounds in its way. A
--- shallower one farther round is no better for the gun, and is a longer walk past the nest.
+-- not from where it stands), rounds_spare (what is held past the siege's own shots, for what is in the way). Nil: no way
+-- round takes turrets.
+-- Of the ways round, in order from the engineer's own side, one the gun reaches from; of those, one whose rounds in the way can
+-- be spared; then the least short of the gun's distance (in SHORT_STEP), then the fewest rounds, then the least short. A near
+-- stand with a clear line is no answer to a far one with a tree or two in its way.
 function M.positions(e, group, opts)
   opts = opts or {}
   local first
@@ -330,9 +333,9 @@ function M.positions(e, group, opts)
     local dx, dy = out.x - f.x, out.y - f.y
     local must = depth_along(group, f, dx, dy, keep, types)
     local dist, short = must, 0
+    local leaps = opts.leap and opts.range - must >= LEAP
     if opts.range and not again then
       local want = math.max(must, math.min(depth_along(group, f, dx, dy, keep, types, true), opts.range - WALK_SHORT))
-      local leaps = opts.leap and opts.range - must >= LEAP
       if leaps then
         want = opts.range - LEAP_PAST
         -- (Out past another nest where the gun still reaches one of the group from there; else this way falls short.)
@@ -342,13 +345,14 @@ function M.positions(e, group, opts)
       dist = want
       while dist > must and not stands(e, geometry.toward(f, side, dist), 1) do dist = math.max(dist - 1, must) end
       short = want - dist
-      if leaps then
-        short = opts.range - LEAP_PAST - math.min(opts.range - LEAP_PAST, nearest_of(all, geometry.toward(f, side, dist)))
-        if short < 0.1 then short = 0 end
-      end
+    end
+    -- (By leaps a way taken again, shallower, is as short as it is.)
+    if leaps then
+      short = opts.range - LEAP_PAST - math.min(opts.range - LEAP_PAST, nearest_of(all, geometry.toward(f, side, dist)))
+      if short < 0.1 then short = 0 end
     end
     far = math.max(far, dist)
-    ways[#ways + 1] = {leaps = opts.leap and opts.range - must >= LEAP, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
+    ways[#ways + 1] = {leaps = leaps, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
   end
   if opts.again then add(true, opts.again.x, opts.again.y, true) end
   for _, turn in ipairs(TURNS) do
@@ -369,8 +373,12 @@ function M.positions(e, group, opts)
   local function better(pos, than)
     if not than then return true end
     if pos.reached ~= than.reached then return pos.reached end
-    if pos.reached then return pos.blocked < than.blocked or pos.blocked == than.blocked and pos.short < than.short end
-    return pos.depth < than.depth
+    if not pos.reached then return pos.depth < than.depth end
+    local paid, other = pos.blocked <= (opts.rounds_spare or math.huge), than.blocked <= (opts.rounds_spare or math.huge)
+    if paid ~= other then return paid end
+    local step, their = math.floor(pos.short / SHORT_STEP), math.floor(than.short / SHORT_STEP)
+    if paid and step ~= their then return step < their end
+    return pos.blocked < than.blocked or pos.blocked == than.blocked and pos.short < than.short
   end
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
@@ -398,7 +406,8 @@ function M.positions(e, group, opts)
       else
         if opts.proto and not clear_of_guns(e, pos.safe) then pos.safe = pos.stand end
         if better(pos, best) then best = pos end
-        if best.reached and (way.again or best.blocked == 0 and best.short == 0) then break end
+        -- (By leaps a way taken again ends nothing by itself: it may be a near one.)
+        if best.reached and (way.again and not way.leaps or best.blocked == 0 and best.short == 0) then break end
       end
     end
   end

@@ -49,6 +49,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(o, leaps).await?;
         session.server(options(), topped).await?;
         session.server(options(), keeps_off).await?;
+        session.server(options(), not_back_near).await?;
         let mut o = options();
         o.fixture_mods = vec![siege_supplies::stopped_fixture()];
         session.server(o, through_trees).await?;
@@ -150,13 +151,39 @@ async fn through_trees(server: &Server) -> R<()> {
         local n=s.create_entity{name='biter-spawner',position={100,0},force='enemy'} n.disabled_by_script=true \
         for i=0,719 do local a=math.rad(i/2) s.create_entity{name='tree-01',position={100+50*math.cos(a),50*math.sin(a)}} end \
         local p=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher'}) \
-        rcon.print(helpers.table_to_json{far=mod('util').distance(p.stand,n.position),blocked=p.blocked,reached=p.reached})").await?;
+        local q=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher',rounds_spare=0}) \\
+        rcon.print(helpers.table_to_json{far=mod('util').distance(p.stand,n.position),blocked=p.blocked,reached=p.reached,dry=q.blocked})").await?;
     let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
     println!("{case}: through trees {v}");
     check!(
         case,
-        v["far"].as_f64() >= Some(66.5) && v["reached"] == true && v["blocked"].as_i64() > Some(0),
+        v["far"].as_f64() >= Some(66.5)
+            && v["reached"] == true
+            && v["blocked"].as_i64() > Some(0)
+            && v["dry"] == 0,
         "it keeps the gun's distance with rounds in the way, and doesn't take a near stand for its clear line: {v}"
+    );
+    Ok(())
+}
+
+/// The far spot on its way took no turret, and that way is taken again, shallower: the near stand it gives doesn't beat a far
+/// one another way round.
+async fn not_back_near(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let _feed = kitnext::world(server).await?;
+    let got = modl(server, "local e=storage.engineers[0].entity local s=e.surface e.teleport({0,0}) \
+        s.request_to_generate_chunks({60,0},6) s.force_generate_chunk_requests() \
+        for _,v in pairs(s.find_entities_filtered{area={{-60,-140},{200,140}}}) do if v~=e then v.destroy() end end \
+        local tiles={} for x=-60,200 do for y=-140,140 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+        local n=s.create_entity{name='biter-spawner',position={100,0},force='enemy'} n.disabled_by_script=true \
+        local p=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,again={x=-1,y=0},bad={{x=35,y=0}}}) \
+        rcon.print(helpers.table_to_json{far=mod('util').distance(p.stand,n.position),reached=p.reached})").await?;
+    let v: Value = serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))?;
+    println!("{case}: taken again {v}");
+    check!(
+        case,
+        v["far"].as_f64() >= Some(66.5) && v["reached"] == true,
+        "a way taken again, near, doesn't beat a far one: {v}"
     );
     Ok(())
 }
