@@ -143,7 +143,9 @@ function stages.pick(rec, job)
       return
     end
     why = no and (why .. " - " .. words.say(no)) or why
-    if followed then
+    if followed == "settled" then
+      why = words.say({code = "settled_left", at = util.pos(group[1].position), because = why})
+    elseif followed then
       job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
       why = words.say({code = "survivor_fled", at = util.pos(group[1].position), because = why})
     end

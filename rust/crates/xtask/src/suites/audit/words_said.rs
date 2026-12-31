@@ -51,6 +51,8 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "gather_unseen"}, "I couldn't look through the base for what it takes"},
           {{code = "gather_short", items = {{item = "coal", n = 2}}}, "I can't make it either: no source I may use has 2 coal"},
           {{code = "gather_short", items = {{item = "coal", n = 2}}, because = "Put coal in a chest."}, "I can't make it either: I'm short of 2 coal. Put coal in a chest."},
+          {{code = "settled_left", at = {x = 1.5, y = -2}, because = "why it is"}, "at {x = 1.5, y = -2} stands what went up after the order and I can't take on: why it is"},
+          {{code = "settled_again", at = {x = 1.5, y = -2}, rounds = 3}, "nests or worms still go up at {x = 1.5, y = -2} after 3 rounds of taking the new ones: I stop here"},
           {{code = "survivor_fled", at = {x = 1.5, y = -2}, because = "why it is"}, "a survivor ran to the nest at {x = 1.5, y = -2} that I can't take on: why it is"},
           {{code = "artillery_left", n = 2, because = "it ran out"}, "the artillery left 2 standing: it ran out"},
           {{code = "hurt_retreat", nests = 2, worms = 3, at = {x = 1.5, y = -2}, ammo = "firearm-magazine", rounds = 120, shots = 40}, "I was getting badly hurt: 2 nests and 3 worms left at (1.5,-2); I had 120 rounds of firearm-magazine for about 40 shots. It takes better armor or shields, artillery or a tank"},
