@@ -89,8 +89,8 @@ end
 -- buildings, the chests given to it and the force's production hold of the item and of each intermediate is used
 -- after what's held and before crafting it, partly too; the third result says how much of each
 -- (name -> count) to collect.
-local function raw_for(e, item, count, stock, back)
-  local avail = {}
+local function raw_for(e, item, count, stock, back, avail)
+  avail = avail or {}
   for name, k in pairs(back or {}) do avail[name] = e.get_item_count(name) + k end
   local x = handcraft.expand(e, {{item, count}}, {stock = stock, avail = avail, totals = true})
   local top = x.crafts[#x.crafts]

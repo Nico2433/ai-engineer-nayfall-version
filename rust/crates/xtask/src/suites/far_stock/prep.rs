@@ -95,6 +95,14 @@ fn scenes() -> Vec<Scene> {
             "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=12,radius=12}) T.said=serpent.line(ok and r or {no=r})",
             &["T.said:find('more iron%-plate') and true or T.said"],
         ),
+        // (No light armor: with 45 plates in the pack it now and then starts crafting one, which takes 40 of them.)
+        scene(
+            "two kinds, each coverable alone by the plates in the pack and not both: the pack is spent once, and the 25 lacking are said",
+            true,
+            "f.recipes['light-armor'].enabled=false e.insert{name='iron-plate',count=45} e.insert{name='copper-plate',count=100} for _,n in ipairs({'transport-belt','inserter','electronic-circuit','copper-cable','iron-gear-wheel'}) do f.recipes[n].enabled=true end for x=-14,-10 do for y=8,12 do s.create_entity{name='iron-ore',position={x+0.5,y+0.5},amount=5000} end end for i=0,9 do s.create_entity{name='entity-ghost',inner_name='inserter',position={11.5+i,10.5},force=f} s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,13.5},force=f} s.create_entity{name='entity-ghost',inner_name='transport-belt',position={11.5+i,14.5},force=f} end",
+            "local ok,r=pcall(J.start,rec,'ghosts',{x=17,y=12,radius=12}) T.said=serpent.line(ok and r or {no=r})",
+            &["T.said:find('25 more iron%-plate') and true or T.said"],
+        ),
         scene(
             "better rounds: no walk for fewer than a turret is handed",
             true,

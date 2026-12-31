@@ -43,9 +43,9 @@ local P = {}
 local function patch_raw(rec, need, stock)
   local e = rec.entity
   local out = {}
-  local left, other = {}, {} -- (`left`: what of each ore is in store and no item has used yet)
+  local left, other, held = {}, {}, {} -- (`left`: what of each ore is in store and no item has used yet; `held`: of the pack)
   for _, item in ipairs(sorted.keys(need)) do
-    local raw, _, used = raw_for(e, item, need[item], stock)
+    local raw, _, used = raw_for(e, item, need[item], stock, nil, held)
     for name, n in pairs(used) do stock(name, n) end
     for _, name in ipairs(sorted.keys(raw)) do
       local from = raw_source(rec, name, raw[name], stock)
