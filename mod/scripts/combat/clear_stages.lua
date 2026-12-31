@@ -5,7 +5,6 @@ local util = require("scripts.core.util")
 local words = require("scripts.words.init")
 local enemies = require("scripts.core.enemies")
 local how_near = require("scripts.knowledge.calm")
-local built = require("scripts.core.built")
 local arms = require("scripts.knowledge.arms")
 local sorted = require("scripts.core.sorted")
 local jobs = require("scripts.job.jobs")
@@ -197,11 +196,11 @@ function stages.guard(rec, job)
     job.quiet_since = game.tick
     job.survivors = job.survivors or {turrets_put_down = 0}
     if nd < 30 and not job.guard_turrets then
-      local had = {}
-      for unit in pairs(built.here(rec)) do had[unit] = true end
-      for _ = 1, 2 do H.drop_turrets(rec, nearest.position, true) end
       job.guard_turrets = {}
-      for unit, t in pairs(built.here(rec)) do if not had[unit] then job.guard_turrets[#job.guard_turrets + 1] = t end end
+      for _ = 1, 2 do
+        local _, put = H.drop_turrets(rec, nearest.position, true)
+        for _, t in ipairs(put) do job.guard_turrets[#job.guard_turrets + 1] = t end
+      end
       table.sort(job.guard_turrets, function(a, b) return a.unit_number < b.unit_number end)
       job.survivors.turrets_put_down = #job.guard_turrets
     end
