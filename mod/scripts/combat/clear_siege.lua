@@ -49,7 +49,7 @@ local function reaches(proto)
 end
 local CLOSE_TILES = 8    -- short of the gun's reach by no more than this, it walks the rest itself
 local CLOSE_TICKS = 300  -- and no longer than this without a target
-local LEAP_CLOSE = 5     -- and of a siege by leaps no farther from its turrets than this
+local LEAP_CLOSE = 10    -- and of a siege by leaps no nearer the target than this past its turrets' stand
 -- How far round it is looked for who is coming, on the way in and laid short of the stand. 40: past what a biter or spitter
 -- notices it from (30), with ten tiles to spare - with nothing on the move nearer, nothing has it in sight.
 local QUIET_TILES = 40
@@ -324,12 +324,14 @@ local function close_on(e, left, range, from)
   -- (Its own group's reach isn't all there is: not where, or by where, another worm or gun reaches. Asked each tick, the
   -- straight step goes by this too.)
   local spot = geometry.toward(near.position, e.position, range - 3)
-  -- (By leaps never farther from its turrets than LEAP_CLOSE: as far toward there as that allows, if the gun reaches from it.)
-  if from and util.distance(from, spot) > LEAP_CLOSE then
+  -- (By leaps never more than LEAP_CLOSE nearer the target than its stand is - measured toward the target, so that walking
+  -- round its own row costs none of it: as far toward there as that allows, if the gun reaches from it.)
+  local function on(p) return util.distance(from, near.position) - util.distance(p, near.position) end
+  if from and on(spot) > LEAP_CLOSE then
     local most
     for d = 0.5, util.distance(e.position, spot), 0.5 do
       local p = geometry.toward(e.position, spot, d)
-      if util.distance(from, p) > LEAP_CLOSE then break end
+      if on(p) > LEAP_CLOSE then break end
       most = p
     end
     if not most or util.distance(most, near.position) > range - 1 then return nil end
