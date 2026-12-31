@@ -116,6 +116,17 @@ local function ghost_refusal(rec, job, ghost, grounded)
     direction = entity and util.direction_index(ghost.direction) or 0, own = job.goal, box = not entity and ghost_foot(ghost) or nil}, "ghosts"))
 end
 
+-- What planning a ghost's making counts as stocked (`stocked`'s shape, for jobs_making): what the take and "can't be had" go by
+-- (jobs.to_hand), so what a chest keeps isn't there. All but `item` itself is what it is made of.
+local function makings(rec, by, item)
+  local to_hand, memo = M.to_hand(rec, by), {}
+  return function(name, used)
+    local n = (memo[name] or to_hand(name, name ~= item)) - (used or 0)
+    memo[name] = n
+    return n
+  end
+end
+
 -- How many of each item an expansion left free for a smelt (what jobs.to_hand's can_gather takes): the pack's rest (`avail`), and the chests'
 -- less what it took of them (`used`). With `n`: a smelt takes so many, and the bill's next has the rest.
 local function free(rec, to_hand, avail, used)
@@ -178,6 +189,7 @@ local function ghost_unobtainable(rec, item, n, unreached, by)
   return "no " .. item .. " to be had here (not makeable or found near home" .. (short ~= "" and ("; " .. short .. " needed") or "") .. ")"
 end
 
+P.makings = makings
 P.GHOST_CHECKS = GHOST_CHECKS
 P.GHOST_JOB_TICKS = GHOST_JOB_TICKS
 P.GHOST_MAKING = GHOST_MAKING

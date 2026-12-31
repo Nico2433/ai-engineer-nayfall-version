@@ -1,6 +1,7 @@
 -- The one place the rest of the mod reaches the shared helpers. The parts in core/ hold the code; this facade
 -- re-exports each by assignment (same keys, same values) and keeps what is written from outside (`tower_ok`, set by
 -- knowledge/site.lua; `can_build` reads it through this table at call time).
+local barred = require("scripts.core.barred")
 local containers = require("scripts.core.containers")
 local geometry = require("scripts.core.geometry")
 local proto = require("scripts.core.proto")
@@ -121,13 +122,6 @@ M.lab_to_make = labs.lab_to_make
 M.NEST_CLEARANCE = enemies.NEST_CLEARANCE
 M.enemy_bases = enemies.enemy_bases
 M.base_near = enemies.base_near
-
--- How worrying an enemy at distance `d` is, in words (the AI misjudges raw tile distances).
-function M.threat(d)
-  if d <= 20 then return "close: in attack range" end
-  if d <= 50 then return "nearby: keep an eye on it" end
-  return "far: no threat, ignore unless it comes closer"
-end
 
 -- The world's fuel a burner inserter gets as it's placed (jobs' place; goals gather it first): an empty one
 -- where burner leech is on (Lignumis) takes fuel out of its furnace and can drop some into the output chest.
@@ -376,6 +370,7 @@ local function note_way(err)
   end
   return err
 end
+barred.note_way = note_way
 -- `pcall`, for a catch that reports what it caught as a fault.
 function M.try(fn, ...) return xpcall(fn, note_way, ...) end
 
@@ -419,7 +414,7 @@ function M.each_engineer(what, fn, order)
   for _, id in ipairs(order or M.engineer_order()) do
     local rec = storage.engineers[id] -- (the pass itself may remove one)
     if rec then
-      local _, done = M.guarded(what, id, fn, rec, id)
+      local _, done = M.guarded(what, id, barred.during, rec, fn, rec, id)
       if done then return end
     end
   end

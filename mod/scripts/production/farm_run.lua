@@ -340,7 +340,7 @@ function P.init(M, shared)
     for _, other in ipairs(goals.here(rec)) do
       local G = other.farm
       if G and other ~= goal and other.status ~= "CANCELLED" and G.product then wanted[G.product] = true end
-      if other ~= goal and other.status == "ACTIVE" and other.item then wanted[other.item] = true end
+      if other ~= goal and goals.building(other) and other.item then wanted[other.item] = true end
     end
     local fuel = goals.fuel_item(e.surface, e.force)
     local surplus = {}

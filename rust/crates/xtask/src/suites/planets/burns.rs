@@ -16,7 +16,7 @@ pub(super) async fn check_gleba(w: &World<'_>) -> R<String> {
             r#"{PRE}e.clear_items_inside() for n, c in pairs({{wood = 40, ["electric-mining-drill"] = 1, ["stone-furnace"] = 1, ["small-electric-pole"] = 1}}) do e.insert{{name = n, count = c}} end
             local p = e.position local plan = {{line = {{}}, pole = {{x = p.x + 4.5, y = p.y + 4.5}}, drill = {{x = p.x + 6.5, y = p.y + 4.5}}, furnace = {{x = p.x + 6, y = p.y + 7}}}}
             local a, why, steps = mod('autopilot_electric').epair_build(rec, seen(), plan, "probe") local last = steps and steps[#steps]
-            rcon.print(tostring(last and last.item or why) .. " " .. tostring(mod('goals').carried_fuel and mod('goals').carried_fuel(prototypes.entity["boiler"], e, p, 20)))"#
+            rcon.print(tostring(last and last.item or why) .. " " .. tostring(mod('goals').carried_fuel and mod('goals').carried_fuel(prototypes.entity["boiler"], rec, p, 20)))"#
         ))
         .await?;
     check_eq!(
@@ -133,7 +133,7 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
         .lua(&format!(
             r#"{PRE}s.request_to_generate_chunks({{0, 0}}, 6) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{{name = "coal"}}) do x.destroy() end for _, x in pairs(s.find_entities_filtered{{type = "simple-entity"}}) do x.destroy() end
             local function forget() storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {{}} end forget() -- (no event says what a script took away)
-            local G = mod('goals') local function again() local c = storage.fuel_items[s.name] if type(c) == "table" then c.till = 0 end storage.sources_seen = nil return G.fuel_item(s, f) end
+            local G = mod('goals') local function again() local c = storage.fuel_items[s.name .. '|' .. f.index] if type(c) == "table" then c.till = 0 end storage.sources_seen = nil return G.fuel_item(s, f) end
             -- (A patch within reach on ground not on the map.)
             f.clear_chart(s) rcon.print(1)"#
         ))
@@ -143,7 +143,7 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
     let got = w
         .lua(&format!(
             r#"{PRE}local function forget() storage.fuel_items, storage.sources_seen, storage.fuel_for, storage.had_here = nil, nil, nil, {{}} end forget()
-            local G = mod('goals') local function again() local c = storage.fuel_items[s.name] if type(c) == "table" then c.till = 0 end storage.sources_seen = nil return G.fuel_item(s, f) end
+            local G = mod('goals') local function again() local c = storage.fuel_items[s.name .. '|' .. f.index] if type(c) == "table" then c.till = 0 end storage.sources_seen = nil return G.fuel_item(s, f) end
             s.create_entity{{name = "coal", position = {{170.5, 0.5}}, amount = 1000}} local far = G.fuel_item(s, f)
             s.create_entity{{name = "coal", position = {{40.5, 40.5}}, amount = 1000}} f.chart(s, {{{{32, 32}}, {{63, 63}}}}) local near = again()
             -- (Coal of the first look, its patch run out.)
@@ -160,7 +160,7 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
     // Coal is the fuel and there's none in hand: the wood carried goes in before a trip for coal.
     let got = w
         .lua(&format!(
-            r#"{PRE}storage.fuel_items[s.name] = {{fuel = "coal", till = game.tick + 100000}} e.clear_items_inside() e.insert{{name = "wood", count = 40}}
+            r#"{PRE}storage.fuel_items[s.name .. '|' .. f.index] = {{fuel = "coal", till = game.tick + 100000}} e.clear_items_inside() e.insert{{name = "wood", count = 40}}
             local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}}
             rec.built = {{[m.unit_number] = m}} local a = mod('autopilot_upkeep').maintenance(rec, seen())
             local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end rcon.print(a and (table.concat(o, ",") .. " | " .. tostring(a.describe)) or "nothing")"#
@@ -205,7 +205,7 @@ pub(super) async fn check_wood_base(w: &World<'_>) -> R<String> {
     );
     let got = w
         .lua(&format!(
-            r#"{PRE}storage.fuel_items[s.name] = {{fuel = "wood", till = game.tick + 100000}} e.clear_items_inside() e.insert{{name = "coal", count = 40}}
+            r#"{PRE}storage.fuel_items[s.name .. '|' .. f.index] = {{fuel = "wood", till = game.tick + 100000}} e.clear_items_inside() e.insert{{name = "coal", count = 40}}
             local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}} m.get_fuel_inventory().insert{{name = "wood", count = 2}}
             rec.built = {{[m.unit_number] = m}} local a, why = mod('autopilot_upkeep').maintenance(rec, seen())
             rcon.print(tostring(a and (a.describe or a.kind)) .. " | " .. tostring(why))"#
@@ -232,9 +232,9 @@ pub(super) async fn check_coal_gone(w: &World<'_>) -> R<String> {
             e.clear_items_inside() e.insert{{name = "wood", count = 40}} storage.fuel_items = nil forget()
             local rock = s.create_entity{{name = "huge-rock", position = s.find_non_colliding_position("huge-rock", e.position, 30, 1)}}
             local found = G.fuel_item(s, f)
-            rock.destroy() forget() local c = storage.fuel_items[s.name] if type(c) == "table" then c.till = 0 end
+            rock.destroy() forget() local c = storage.fuel_items[s.name .. '|' .. f.index] if type(c) == "table" then c.till = 0 end
             local after = G.work_fuel(e, 5)
-            storage.fuel_items[s.name] = "coal" forget() local old = G.work_fuel(e, 5)
+            storage.fuel_items[s.name .. '|' .. f.index] = "coal" forget() local old = G.work_fuel(e, 5)
             local p = s.find_non_colliding_position("stone-furnace", e.position, 20, 1, true) local m = s.create_entity{{name = "stone-furnace", position = p, force = f}}
             rec.built = {{[m.unit_number] = m}} local a, why = mod('autopilot_upkeep').maintenance(rec, seen())
             local o = {{}} for _, st in ipairs(a and a.args and a.args.steps or {{}}) do o[#o + 1] = st.action .. " " .. tostring(st.item) end
@@ -253,7 +253,7 @@ pub(super) async fn check_coal_gone(w: &World<'_>) -> R<String> {
         .lua(&format!(
             r#"{PRE}local S, R = mod('knowledge.sources'), mod('knowledge.reach') local there, start, dear = S.there, S.start_fuel, R.fuel_for
             local function kept(a, b) S.there = function() return false end S.start_fuel = function() return a end R.fuel_for = function() return b end
-              storage.fuel_items = nil mod('goals').fuel_item(s, f) return storage.fuel_items[s.name].till - game.tick end
+              storage.fuel_items = nil mod('goals').fuel_item(s, f) return storage.fuel_items[s.name .. '|' .. f.index].till - game.tick end
             local ok, out = pcall(function() return kept("wood") .. " " .. kept(nil, "wood") .. " " .. kept() end)
             S.there, S.start_fuel, R.fuel_for = there, start, dear storage.fuel_items = nil rcon.print(ok and out or out)"#
         ))

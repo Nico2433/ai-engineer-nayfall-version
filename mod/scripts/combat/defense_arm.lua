@@ -1,5 +1,6 @@
 -- Defense `arm`: choosing the gun, ammo and armor held against the enemies at hand, and reporting it.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
@@ -119,7 +120,7 @@ function M.wear_best(rec)
   local best
   for i = 1, #main do
     local stack = main[i]
-    if stack.valid_for_read and stack.is_armor and M.may_wear(e, stack.name) and (not worn.valid_for_read or outclasses(stack.name, worn.name))
+    if stack.valid_for_read and stack.is_armor and not barred.has(stack.name) and M.may_wear(e, stack.name) and (not worn.valid_for_read or outclasses(stack.name, worn.name))
       and (not best or outclasses(stack.name, best.name)) then best = stack end
   end
   if not best then return nil end
@@ -146,7 +147,8 @@ local function unloaded_text(e, gun)
       " stands inside its blast; it is loaded once away from your buildings"
   end
   if name then return "no ammo loaded yet: " .. name .. " x" .. e.get_item_count(name) .. " held" end
-  return "no ammo held for it"
+  local out = barred.list()
+  return out and ("no ammo held for it that I may use (without " .. table.concat(out, ", ") .. ")") or "no ammo held for it"
 end
 local function weapons_text(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
@@ -420,7 +422,7 @@ function M.arm(rec, args)
   -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
   local worn = armor[1]
   local carried
-  local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
+  local best_armor, best = nil, worn.valid_for_read and not barred.has(worn.name) and armor_value(worn.name, incoming) or -1
   for _, a in ipairs(swapping and {} or items_of_type("armor")) do
     local s = armor_value(a, incoming)
     if s > best and main.get_item_count(a) > 0 and M.may_wear(e, a) then best_armor, best = a, s end

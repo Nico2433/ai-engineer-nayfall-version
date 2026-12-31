@@ -738,6 +738,14 @@
     "maintenance": "function",
     "report_stuck_drills": "function"
   },
+  "barred": {
+    "during": "function",
+    "has": "function",
+    "list": "function",
+    "note_way": "function",
+    "of": "function",
+    "on_body": "function"
+  },
   "base_supply": {
     "ASKED_TICKS": "number",
     "CELL": "number",
@@ -1479,6 +1487,7 @@
     "hurt": "function",
     "judge": "function",
     "load_up": "function",
+    "nearest_left": "function",
     "shoot": "function"
   },
   "clear_support": {
@@ -1824,7 +1833,8 @@
     "assess_route": "function",
     "describe": "function",
     "reach": "function",
-    "record_death": "function"
+    "record_death": "function",
+    "worry": "function"
   },
   "deaths": {
     "GEAR_BONUS": "number",
@@ -2319,6 +2329,7 @@
     "walk_counts": "function"
   },
   "engineer": {
+    "SCAN_EVERY": "number",
     "SCHEMA": "number",
     "aim": "function",
     "allocate": "function",
@@ -3691,6 +3702,7 @@
     "ghost_foot": "function",
     "ghost_refusal": "function",
     "ghost_unobtainable": "function",
+    "makings": "function",
     "unsafe_spot": "function"
   },
   "jobs_group": {},
@@ -4515,11 +4527,13 @@
     "cover_count": "function",
     "facts": "function",
     "fed": "function",
+    "fed_near": "function",
     "field": "function",
     "line": "function",
     "line_count": "function",
     "nearest": "function",
     "network": "function",
+    "network_fed": "function",
     "network_step": "function",
     "powered": "function",
     "source_filter": "function",
@@ -4823,6 +4837,7 @@
     "holds": "function",
     "kept_back": "function",
     "mark": "function",
+    "moved": "function",
     "prune": "function",
     "units": "function",
     "worked": "function"
@@ -5004,6 +5019,7 @@
   },
   "shot": {
     "BADLY_HURT": "number",
+    "SCAN_EVERY": "number",
     "choose": "function",
     "clear_to_fire": "function",
     "engage": "function",
@@ -5507,7 +5523,6 @@
     "status_name": "function",
     "stir": "function",
     "take": "function",
-    "threat": "function",
     "tile": "function",
     "tower_ok": "function",
     "try": "function",

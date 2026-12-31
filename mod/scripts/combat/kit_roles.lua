@@ -1,5 +1,6 @@
 -- Kit roles: prototype scans for guns, capsules and robots and the guns' ammo fill. (Which gun has which role is combat/gear's; which is in hand, crew/shot's.)
 -- (A part of scripts.combat.kit: same module table, see kit.lua.)
+local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local handcraft = require("scripts.core.handcraft")
 local threat = require("scripts.knowledge.threat")
@@ -21,7 +22,7 @@ local function roboport_items()
 end
 local function robot_items()
   cache.robot = cache.robot or sorted_items(function(it) local q = it.place_result return q and q.type == "construction-robot" end)
-  return cache.robot
+  return barred.of(cache.robot)
 end
 -- What a construction robot is worth beside a personal roboport (repairing and building near it), from its prototype: how fast it
 -- flies and what it carries, counted only as far as one charge takes it (energy over the cost of a tile: moving plus the standing
@@ -48,10 +49,11 @@ local function roboport_score(name)
 end
 local function thrown_items()
   if not cache.thrown then
-    cache.thrown = {}
-    for _, n in ipairs(arms.items_of_type("capsule")) do if threat.capsule(n) then cache.thrown[#cache.thrown + 1] = n end end
+    cache.thrown = {} -- (of every capsule there is: what is barred is left out as it is read)
+    for n in pairs(prototypes.get_item_filtered{{filter = "type", type = "capsule"}}) do if threat.capsule(n) then cache.thrown[#cache.thrown + 1] = n end end
+    table.sort(cache.thrown)
   end
-  return cache.thrown
+  return barred.of(cache.thrown)
 end
 -- What a capsule does a second when thrown at what stands in its area (hits only: the damage ones).
 local function capsule_dps(cap)
@@ -91,7 +93,7 @@ local function heal_names()
     cache.heal = {}
     for _, h in ipairs(threat.heal_items()) do cache.heal[#cache.heal + 1] = h.name end
   end
-  return cache.heal
+  return barred.of(cache.heal)
 end
 -- `read`: a table of the caller's for many kinds weighed in one go: what is round it is read once for them.
 local function thrown_score(n, e, read)

@@ -290,15 +290,22 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         ("half", BRING_HALF),
         // The same, said with `goal resume`: first with nothing brought.
         ("resume", BRING_PARTS),
+        // A column half up is billed and finished like the mall.
+        ("column", BRING_PARTS),
     ] {
         if !wanted("mall_midway") {
             break;
         }
         println!("mall_midway: {brought}");
+        let asked = if brought == "column" {
+            "G.add(rec, 'iron-gear-wheel', 240, 'PLAYER')"
+        } else {
+            "G.add_mall(rec, 'PLAYER')"
+        };
         run(format!(
             "{MALL_GROUND} for name, n in pairs({{['iron-plate'] = 800, ['copper-plate'] = 400, ['iron-gear-wheel'] = 200, ['electronic-circuit'] = 200, \
              ['assembling-machine-3'] = 30, inserter = 60, ['long-handed-inserter'] = 20, ['wooden-chest'] = 20, ['transport-belt'] = 100, pipe = 50, \
-             ['small-electric-pole'] = 40}}) do e.insert{{name = name, count = n}} end G.add_mall(rec, 'PLAYER') rcon.print(1)"
+             ['small-electric-pole'] = 40}}) do e.insert{{name = name, count = n}} end {asked} rcon.print(1)"
         ))
         .await?;
         until(

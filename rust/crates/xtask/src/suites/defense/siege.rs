@@ -546,6 +546,55 @@ pub(super) async fn atomic(server: &Server) -> R<()> {
         "the rocket was fetched from the chest and fired: {}",
         result["atomic"]
     );
+    // Where the rocket is had is the supply engine's word: in a chest it built itself (not given) it is fetched; one an order had put
+    // into a given chest stays there.
+    let chest = |mine: &str| {
+        format!(
+            "local e={E} e.remove_item{{name='atomic-bomb',count=10}} local r=storage.engineers[0] local k=e.surface.create_entity{{name='steel-chest',position={{6.5,6.5}},force='player'}} k.insert{{name='atomic-bomb',count=1}} {mine} storage.bombchest=k rcon.print(1)"
+        )
+    };
+    server.lua(&rocket_scene(true, false)).await?;
+    modl(server, &chest("mod('built').add(r,k)")).await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let own = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    println!("atomic from its own chest: {} {}", own.result, own.error);
+    let mut fired = json!(null);
+    if own.ok {
+        feed.until(server, "the atomic clear from its own chest", 400.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        if feed.count("job_done") > done {
+            fired = feed
+                .of("job_done")
+                .last()
+                .map(|e| e["data"]["result"]["atomic"].clone())
+                .unwrap_or_default();
+        }
+    }
+    server.lua(&rocket_scene(true, false)).await?;
+    modl(
+        server,
+        &chest("mod('memory').designate(r,k,'kit') mod('put_away').mark(r,k,'atomic-bomb')"),
+    )
+    .await?;
+    let away = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    println!(
+        "atomic with the rocket put away: {} {}",
+        away.result, away.error
+    );
+    check!(
+        "defense/atomic",
+        fired["used"] == json!(true)
+            && fired["fetched"].is_object()
+            && !away.ok
+            && away.error.contains("atomic rocket: none held"),
+        "its own chest's rocket is fetched ({} {}, {fired}), a put away one stays ({} {})",
+        own.result,
+        own.error,
+        away.result,
+        away.error
+    );
     Ok(())
 }
 

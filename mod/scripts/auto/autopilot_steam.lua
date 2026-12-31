@@ -140,7 +140,7 @@ local function steam(rec, w)
     s.plant = nil
     return nil, {code = "plant_clash", clash = clash}, true
   end
-  local fuel = goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
+  local fuel = goals.carried_fuel(prototypes.entity["boiler"], rec, s.home, 20)
   if not fuel then return nil, {code = "no_boiler_fuel"} end
   -- (The fuel goes in with the last of its parts. What has come to stand on a part's spot since is moved if it is the engineer's to move, else
   -- the plant is planned beside it at once.)
@@ -372,7 +372,7 @@ local function more_power(rec, w, load, limited)
     places[#places + 1] = {part[1], {position = part[2], direction = part[3]}}
     if part[1] == "boiler" then boiler = part[2] end
   end
-  local fuel = boiler and goals.carried_fuel(prototypes.entity["boiler"], e, s.home, 20)
+  local fuel = boiler and goals.carried_fuel(prototypes.entity["boiler"], rec, s.home, 20)
   if boiler and not fuel then return nil end
   -- (The way to a plant sited anew may take more than a trip: the fuel goes with the last of them.)
   local fill = boiler and {action = "insert", item = fuel, count = 20, x = boiler.x, y = boiler.y}
@@ -604,7 +604,7 @@ local function coal_mine(rec, w)
     plan = nil
     local anchor = s.mine_anchor
     if not anchor then
-      local bases = util.enemy_bases(e.surface, locate.home(rec), 256 + util.NEST_CLEARANCE)
+      local bases = util.enemy_bases(e.surface, locate.home(rec), 256 + util.NEST_CLEARANCE, e.force)
       local coal = jobs.nearest(e.surface, {"coal"}, locate.home(rec), nil, 256, bases)
       if not coal then
         s.skipped.coal_mine = true

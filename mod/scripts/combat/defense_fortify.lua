@@ -1,5 +1,6 @@
 -- Defense fortify: the turret and wall ring (spots, turret choice) and the result hooks of the tolerant jobs.
 -- (A part of scripts.combat.defense: same module table, see defense.lua.)
+local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local words = require("scripts.words.init")
 local claims = require("scripts.production.claims")
@@ -415,7 +416,7 @@ function M.fortify(rec, args)
     if entry.item ~= dropped then add_kind(entry.item, can_have(entry.item), entry.role) end
   end
   for _, st in ipairs(main.get_contents()) do
-    if st.name ~= dropped then add_kind(st.name, st.count) end
+    if st.name ~= dropped and not barred.has(st.name) then add_kind(st.name, st.count) end
   end
   do
     local have = {}

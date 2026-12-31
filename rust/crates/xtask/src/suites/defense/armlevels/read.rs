@@ -5,6 +5,7 @@ use super::*;
 pub(super) mod hand;
 mod making;
 mod onelist;
+mod without;
 
 /// The foes at (0, 70) a table is read against; "nobody" has none.
 const FOES: [(&str, &str, u32); 3] = [
@@ -558,6 +559,9 @@ pub(super) async fn scenes(server: &Server, feed: &mut Feed, bad: &mut Vec<Strin
     }
     if wanted("armbetter") {
         making::better(server, feed, bad).await?;
+    }
+    if wanted("armwithout") {
+        without::without(server, feed, bad).await?;
     }
     if wanted("armsome") {
         making::some(server, feed, bad).await?;

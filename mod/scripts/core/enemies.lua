@@ -85,30 +85,30 @@ function M.keeps_off(entity)
   return math.max(M.NEST_CLEARANCE, M.reach(entity, 8))
 end
 
--- A spawner with loaded turrets of ours by it holds ground only out to the nearest of them: beyond the turret is ours. Not a worm:
+-- A spawner with turrets of ours by it that can fire holds ground only out to the nearest of them: beyond the turret is ours. Not a worm:
 -- it shoots over them.
 local TURRETS = {"ammo-turret", "electric-turret", "fluid-turret"}
 local HELD_LEAST = 12
 local function held_to(spawner, reach, force)
   local at = spawner.position
   for _, t in ipairs(spawner.surface.find_entities_filtered{position = at, radius = reach, force = force, type = TURRETS}) do
-    if t.type ~= "ammo-turret" or not t.get_inventory(defines.inventory.turret_ammo).is_empty() then
+    if M.can_fire(t) then
       reach = math.min(reach, math.max(HELD_LEAST, geometry.distance(t.position, at)))
     end
   end
   return reach
 end
 
--- Positions of enemy nests and worms within `radius` of `position`, with the `reach` each holds against `force` (nil: the vanilla
--- enemy): those that would attack it unprovoked (M.attackers). `all`: every hostile one, for who goes to destroy them.
+-- Positions of enemy nests and worms within `radius` of `position`, with the `reach` each holds against `force`: those that would attack it unprovoked (M.attackers). `all`: every hostile one, for who goes to destroy them.
 function M.enemy_bases(surface, position, radius, force, all)
+  assert(force, "enemy_bases: whose engineer asks?") -- (left out, only the force named `enemy` was seen)
   local bases = {}
   local hostile = all and M.forces(force) or M.attackers(surface, force)
   if #hostile == 0 then return bases end
   for _, entity in ipairs(surface.find_entities_filtered{position = position, radius = radius, force = hostile,
     type = M.BASE_TYPES}) do
     local reach = M.keeps_off(entity)
-    if force and not all and entity.type == "unit-spawner" then reach = held_to(entity, reach, force) end
+    if not all and entity.type == "unit-spawner" then reach = held_to(entity, reach, force) end
     bases[#bases + 1] = {name = entity.name, position = entity.position, reach = reach}
   end
   return bases
@@ -424,7 +424,7 @@ function M.settled(surface, position, entity)
     at[surface.index .. "|" .. force.index .. "|" .. cx .. "," .. cy .. ",s"] = nil
   end
   for key in pairs(at) do
-    if key:find("^0|%d+|guns|") then at[key] = nil end
+    if key:find("^0|%d+|guns,") then at[key] = nil end
   end
 end
 
