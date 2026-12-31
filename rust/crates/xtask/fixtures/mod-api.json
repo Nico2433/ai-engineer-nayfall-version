@@ -5658,6 +5658,7 @@
     "N": "number",
     "SIDE": "number",
     "STEP": "number",
+    "crosses": "function",
     "flood": "function",
     "free": "function",
     "ground_of": "function",
