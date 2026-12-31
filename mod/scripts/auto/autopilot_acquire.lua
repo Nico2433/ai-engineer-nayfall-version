@@ -193,11 +193,11 @@ P.still_coming = still_coming
 -- The engineer's own outlets for `ore`: its drills (burner or electric) on this surface that drop into a chest of its own, with that chest. The one
 -- list both waiting for an outlet and collecting from it read.
 function P.outlets(rec, ore)
-  local out, built = {}, rec.built or {}
+  local out = {}
   for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     if entity.valid then
       local target = util.drill_target(entity)
-      if target and target.valid and containers.is_chest(target.type) and target.unit_number and built[target.unit_number] == target
+      if target and target.valid and containers.is_chest(target.type) and target.unit_number and by_type.get(rec, target.unit_number) == target
           and ore_under(entity) == ore and not M.base.barred(rec, target) then
         out[#out + 1] = {drill = entity, chest = target}
       end
