@@ -112,11 +112,12 @@ const HELP: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,
 const STATE: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local U=mod('util') \
   local function hp(x) return x.valid and x.health or 0 end if storage.worm.valid then storage.near=math.min(storage.near,U.distance(e.position,storage.worm.position)) end \
   local mags=0 for _,i in ipairs{e.get_main_inventory(),e.get_inventory(defines.inventory.character_ammo)} do for k=1,#i do local s=i[k] if s.valid_for_read and s.name=='firearm-magazine' then mags=mags+(s.count-1)*10+s.ammo end end end \
-  rcon.print(helpers.table_to_json{worm=hp(storage.worm),nest=hp(storage.nest),rockets=e.get_item_count('rocket'),bullets=mags,near=storage.near,off=U.distance(e.position,f.position),biters=#s_biters()})";
+  local far={} for _,u in ipairs(s_biters()) do far[#far+1]=math.floor(U.distance(e.position,u.position)) end \
+  rcon.print(helpers.table_to_json{worm=hp(storage.worm),nest=hp(storage.nest),rockets=e.get_item_count('rocket'),bullets=mags,near=storage.near,off=U.distance(e.position,f.position),biters=#s_biters(),gun=e.selected_gun_index,at=e.shooting_state.position,shoot=e.shooting_state.state,far=far})";
 
 async fn state(server: &Server) -> R<Value> {
     let lua = STATE.replace(
-        "#s_biters()",
+        "s_biters()",
         "e.surface.find_entities_filtered{type='unit',force='enemy'}",
     );
     modj(server, &lua).await
@@ -181,6 +182,7 @@ pub(super) async fn helping(server: &Server) -> R<()> {
         if s["biters"] == json!(0) {
             break;
         }
+        println!("biters: {s}");
         with_biters = s;
     }
     check!(
