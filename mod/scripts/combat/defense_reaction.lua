@@ -14,7 +14,7 @@ local threat = require("scripts.knowledge.threat")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local step_pick = require("scripts.combat.step_pick")
-local wrap, choose = step_pick.wrap, step_pick.choose
+local wrap, choose, by_worms = step_pick.wrap, step_pick.choose, step_pick.by_worms
 local reload_safety = require("scripts.combat.reload_safety")
 local arms = require("scripts.knowledge.arms")
 local flight = require("scripts.knowledge.refuge")
@@ -268,6 +268,7 @@ end
 local function probe(e, fires)
   fires = fires or hazards(e)
   local inside = burning(fires, e.position, 1.6) > 0
+  local worms = how_near.worms_by(e)
   local out = {}
   for i, d in ipairs(STEP_DIRS) do
     local a = math.rad(d[1])
@@ -275,7 +276,9 @@ local function probe(e, fires)
     local entry = {a = a, dir = defines.direction[d[2]], free = false, cost = 0}
     if standable(e, target) then
       local on = burning(fires, target, 1.6)
-      local beyond = burning(fires, {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}, 1.6)
+      local further = {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}
+      local beyond = burning(fires, further, 1.6)
+      entry.enters, entry.leaves = by_worms(worms, e.position, target, further)
       entry.free, entry.cost = true, (inside and 2 or 1.5) * math.min(on, 3) + (inside and 1 or 0.5) * math.min(beyond, 3)
     end
     out[i] = entry

@@ -1230,6 +1230,7 @@
     "turret": "number",
     "way": "function",
     "withdraw": "number",
+    "worms_by": "function",
     "would_help": "function"
   },
   "calm_round": {
@@ -5203,6 +5204,7 @@
     "kind": "function"
   },
   "step_pick": {
+    "by_worms": "function",
     "choose": "function",
     "wrap": "function"
   },
