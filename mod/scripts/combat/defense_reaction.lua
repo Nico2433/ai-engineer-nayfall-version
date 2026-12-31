@@ -414,13 +414,22 @@ local function evade(rec, job, tag)
   job.started, job.last_seen = game.tick, game.tick
   jobs.over(rec, tag or "evade", job)
 end
+-- Whether `en` is after `e` or what it sits in: what distracts it says before what it was told.
+local function after(en, e)
+  local c = en.commandable
+  local order = c and (c.distraction_command or c.command)
+  local at = order and order.target
+  return at ~= nil and (at == e or at == e.vehicle)
+end
 -- Which of `list` send it off before a hit, or hold its escape. While it helps who it follows (struck.helping) only what can bite
--- it within two seconds, and the worms and guns that have it in reach: biters on them are no attack on it. How it flees counts all.
+-- IT: within a second anything, in the second after only what is after it, and the worms and guns that have it in reach. Biters on
+-- them are no attack on it (one that turns round counts from a second off). How it flees counts all.
 local function counted(rec, list)
   if not struck.helping(rec) then return list end
-  local out = {}
+  local e, out = rec.entity, {}
   for _, en in ipairs(list) do
-    if enemies.is_gun(en.type) or threat.can_bite(en, rec.entity.position, 2) then out[#out + 1] = en end
+    local at = e.position
+    if enemies.is_gun(en.type) or threat.can_bite(en, at, 1) or (threat.can_bite(en, at, 2) and after(en, e)) then out[#out + 1] = en end
   end
   return out
 end
@@ -441,7 +450,8 @@ function M.engaged(rec, target)
   if now == "standing" then return end
   rec.defense = d
   M.kit_comes_on(d)
-  evade(rec, {stance = now, early = true,
+  -- (Begun early while it helps it puts no turrets down: `dropped` says that is done with.)
+  evade(rec, {stance = now, early = true, dropped = struck.helping(rec) and 0 or nil,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 -- The look before the trigger, on the tick the engineer's own defence has (job/jobs.lua): `target` is what that is about to fire at.

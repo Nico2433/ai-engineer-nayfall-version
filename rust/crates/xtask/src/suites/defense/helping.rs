@@ -461,6 +461,61 @@ async fn helphurt(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Helping, its escape puts no turrets down (it carries them, and would for a biter that outruns it).
+async fn helpnoturrets(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helpnoturrets", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface e.insert{name='gun-turret',count=6} e.insert{name='firearm-magazine',count=40} \
+      f.teleport({0,0}) storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x,e.position.y-10},force='enemy'} storage.biter.disabled_by_script=true mod('defense').engaged(r,storage.biter) rcon.print(1)").await?;
+    check_eq!(
+        "defense/helpnoturrets",
+        job_of_first(server).await?,
+        "evade",
+        "it keeps its distance"
+    );
+    for _ in 0..8 {
+        modl(server, THEY_HIT).await?;
+        wait_ticks(server, 15).await?;
+    }
+    let turrets = modl(server, "local e=storage.engineers[0].entity rcon.print(#e.surface.find_entities_filtered{name='gun-turret'}..' '..e.get_item_count('gun-turret'))").await?;
+    check_eq!(
+        "defense/helpnoturrets",
+        turrets.trim(),
+        "0 6",
+        "turrets down, turrets carried"
+    );
+    Ok(())
+}
+
+/// Helping, a biter that could bite it only in the second second counts when it is the engineer it is after.
+async fn helpafter(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helpafter", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface e.insert{name='gun-turret',count=6} e.insert{name='firearm-magazine',count=40} \
+      f.teleport({0,0}) storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    modl(server, "local e=storage.engineers[0].entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x,e.position.y-20},force='enemy'} storage.biter.disabled_by_script=true rcon.print(1)").await?;
+    for (whom, job) in [
+        (None, "follow"),
+        (Some("storage.engineers[1].entity"), "follow"),
+        (Some("storage.engineers[0].entity"), "evade"),
+    ] {
+        if let Some(whom) = whom {
+            modl(server, &format!("storage.biter.commandable.set_command{{type=defines.command.attack,target={whom},distraction=defines.distraction.none}} rcon.print(1)")).await?;
+        }
+        modl(
+            server,
+            "mod('defense').engaged(storage.engineers[0],storage.biter) rcon.print(1)",
+        )
+        .await?;
+        check_eq!(
+            "defense/helpafter",
+            job_of_first(server).await?,
+            job,
+            "after {whom:?}"
+        );
+    }
+    Ok(())
+}
+
 pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpevade") {
         session
@@ -475,6 +530,16 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helphurt") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helphurt)
+            .await?;
+    }
+    if wanted("helpnoturrets") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpnoturrets)
+            .await?;
+    }
+    if wanted("helpafter") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpafter)
             .await?;
     }
     if wanted("helping") {
