@@ -135,6 +135,12 @@ pub(super) async fn crossfire(server: &Server) -> R<()> {
                 .is_some_and(|(now, then)| now - then <= 4),
         "stepped onto the line: {got}, moved at {moved:?}"
     );
+    // (The cases after it on this server take the first character they find for the engineer.)
+    modl(
+        server,
+        "if storage.other.valid then storage.other.destroy() end rcon.print(1)",
+    )
+    .await?;
     Ok(())
 }
 
@@ -144,6 +150,12 @@ pub(super) async fn handrefused(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-handrefused"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(120, true)).await?;
+    // (Its old body first: the cases after it on this server take the first character they find for the engineer.)
+    modl(
+        server,
+        "storage.engineers[0].entity.destroy() rcon.print(1)",
+    )
+    .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     modl(server, "local r=storage.engineers[0] local e=r.entity local s,p=e.surface,e.position r.defense={kit_on=false} e.clear_items_inside() \
