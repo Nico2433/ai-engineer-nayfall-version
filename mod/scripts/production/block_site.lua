@@ -197,7 +197,11 @@ end
 local function next_place(search, why, far)
   search.trying = nil
   search.why, search.far = search.why or {}, search.far or {}
-  if not search.why[search.s] then search.why[search.s], search.far[search.s] = why, far end
+  -- (The first place's reason is the side's, but a line that ends before it says nothing of the places where it runs.)
+  local was = search.why[search.s]
+  if not was or type(was) == "table" and was.code == "bus_line_short" and not (type(why) == "table" and why.code == "bus_line_short") then
+    search.why[search.s], search.far[search.s] = why, far
+  end
   search.k = search.k + 1
   if search.k <= #search.places then return false end
   search.k, search.s = 1, search.s + 1
