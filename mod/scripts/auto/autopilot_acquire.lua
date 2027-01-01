@@ -11,6 +11,7 @@ local crafts_queue = require("scripts.crew.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply = require("scripts.job.supply")
+local choice = require("scripts.knowledge.supply_choice")
 local words = require("scripts.words.init")
 local supply_goal_chests = require("scripts.job.supply_goal_chests")
 local chest_spare = require("scripts.job.chest_spare")
@@ -665,7 +666,17 @@ local function get_items(rec, w, list, label, opts)
   local raw, crafts, unknown = looks(plan_crafts, rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, {code = "for_label", label = label, because = {code = "seeing_what_is_had"}}, true end
-  if unread then
+  -- (Not read isn't none. But the furnaces it empties were left out of the asks above: with each thing asked for there
+  -- near by, nothing waits for the base.)
+  local function in_its_furnaces()
+    local furnaces = {furnaces = w.furnaces}
+    for _, item in ipairs(list) do
+      local short = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
+      if short > swept_ready(rec, furnaces, spare, item[1], choice.NEAR) then return false end
+    end
+    return true
+  end
+  if unread and not in_its_furnaces() then
     -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
     state(rec).base_look_at = game.tick
     return nil, {code = "for_label", label = label, because = {code = "base_unread", item = unread}}, true
