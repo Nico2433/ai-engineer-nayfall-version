@@ -183,7 +183,7 @@ local function carried_turret(e)
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt, swamped, or under another force's guns), "to turrets" (melee enemies faster than it,
 -- and turrets to fight by: standing loaded ones, or ones it carries), "standing" (the same with no turret to be had), else
--- "fighting" on the move.
+-- "fighting" on the move. `spare`: the ones it carries stay with it.
 -- Whether `en` can hit the engineer where it stands (its own reach plus a little).
 local function reaches_me(e, en)
   return util.distance(e.position, en.position) <= (range_of(en) or 0) + 2
@@ -204,7 +204,7 @@ local function gun_reach(e)
   local gun, slot = e.get_inventory(defines.inventory.character_guns)[i], e.get_inventory(defines.inventory.character_ammo)[i]
   return gun and gun.valid_for_read and arms.range_with(gunproto.attack(gun.prototype), slot.valid_for_read and slot.name or nil) or 15
 end
-local function stance(rec, hostile)
+local function stance(rec, hostile, spare)
   local e = rec.entity
   local list = attackers(e, hostile)
   -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
@@ -226,7 +226,7 @@ local function stance(rec, hostile)
       local _, proto = carried_turret(e)
       -- (A turret a mod would take away where it stands is none.)
       local turret = would_flee(rec, list).turret
-      if turret and turret.valid and util.distance(e.position, turret.position) <= 60 or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
+      if turret and turret.valid and util.distance(e.position, turret.position) <= 60 or (proto and not spare and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end
@@ -366,17 +366,24 @@ local function after(en, e)
   local at = order and order.target
   return at ~= nil and (at == e or at == e.vehicle)
 end
+-- Whether it helps who it follows, or got away while it did and isn't back yet.
+local function beside(rec) return struck.helping(rec) ~= nil or rec.job ~= nil and rec.job.helped == true end
 -- Which of `list` send it off before a hit, or hold its escape. While it helps who it follows (struck.helping) only what can bite
 -- IT: within a second anything, in the second after only what is after it, and the worms and guns that have it in reach. Biters on
 -- them are no attack on it (one that turns round counts from a second off). How it flees counts all.
 local function counted(rec, list)
-  if not (struck.helping(rec) or rec.job and rec.job.helped) then return list end
+  if not beside(rec) then return list end
   local e, out = rec.entity, {}
   for _, en in ipairs(list) do
     local at = e.position
     if enemies.is_gun(en.type) or threat.can_bite(en, at, 1) or (threat.can_bite(en, at, 2) and after(en, e)) then out[#out + 1] = en end
   end
   return out
+end
+-- No turrets are put down to help: whether those it carries stay with it, in an escape (`job`) until something bites it.
+local function spares(rec, job)
+  local bit = ((rec.defense or {}).hit or {}).tick or -1
+  return beside(rec) and (not job or job.early and bit < job.started) or false
 end
 -- Before the first hit: its gun has `target` in reach (`look`, every 15 ticks). What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
@@ -391,13 +398,11 @@ function M.engaged(rec, target)
   local hostile = hostile_near(e, 32)
   -- (Its gun may reach farther than it looks round: nothing near that would attack it, nothing to leave for.)
   if #counted(rec, attackers(e, hostile)) == 0 then return end
-  local now = stance(rec, hostile)
+  local now = stance(rec, hostile, spares(rec))
   if now == "standing" then return end
   rec.defense = d
   M.kit_comes_on(d)
-  -- (Begun early while it helps it puts no turrets down, `dropped` saying that is done with, until something bites it.)
-  local spared = struck.helping(rec) and true or nil
-  evade(rec, {stance = now, early = true, spared = spared, dropped = spared and 0,
+  evade(rec, {stance = now, early = true,
     describe = target.name .. " in reach: keeping the distance (" .. now .. ")"})
 end
 -- The look before the trigger, on the tick the engineer's own defence has (job/jobs.lua): `target` is what that is about to fire at.
@@ -457,7 +462,6 @@ function M.engineer_hit(character, event)
       engineer.struck(rec, event.cause)
       -- (Only on its way out of burning ground, below: a hit is a fight of its own.)
       if rec.job and rec.job.out then jobs.abandon(rec) end
-      if rec.job and rec.job.spared then rec.job.spared, rec.job.dropped = nil, nil end
       local pool_reach = widened(rec.job and rec.job.pool_reach, e, event.source)
       if rec.job then rec.job.pool_reach = pool_reach end
       local d = rec.defense or {}
@@ -670,10 +674,13 @@ jobs.kinds.evade = {
       local fires = hazards(e, job.pool_reach)
       local inside = burning(fires, e.position) > 0
       if full or not job.stance then
-        local now_, guns = stance(rec, hostile)
+        local spare = spares(rec, job)
+        local now_, guns = stance(rec, hostile, spare)
         -- (Once out of their range it doesn't go back to fight them.)
         if guns then job.keep = "retreating" end
         job.stance = job.keep or now_
+        -- (Nothing to gain by moving any more: it helps from where it stands.)
+        if spare and job.stance == "standing" then return {survived = true, health = math.floor(e.health)} end
       end
       if job.stance == "fighting" then
         rec.defense = rec.defense or {}
@@ -698,14 +705,8 @@ jobs.kinds.evade = {
         if job.stance == "to turrets" or job.stance == "retreating" then
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
-            -- (Helping began during an escape nobody has bitten: no turrets from here either, until something bites it.)
-            local bit = ((rec.defense or {}).hit or {}).tick
-            if job.early and (bit or -1) < job.started and struck.helping(rec) then
-              job.spared, job.dropped = true, 0
-            else
-              local nearest = nearest_of(e, list)
-              job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
-            end
+            local nearest = nearest_of(e, list)
+            job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
           elseif turret or job.stance == "retreating" then
             local at, where, near = flee_to(rec, job, list, now)
             job.to = where

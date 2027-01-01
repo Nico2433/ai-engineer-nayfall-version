@@ -483,8 +483,8 @@ async fn helpnoturrets(server: &Server) -> R<()> {
     check_eq!(
         "defense/helpnoturrets",
         job_of_first(server).await?,
-        "evade",
-        "it keeps its distance"
+        "follow",
+        "it outruns it and its turrets stay with it: it helps from where it stands"
     );
     for _ in 0..8 {
         modl(server, THEY_HIT).await?;
@@ -497,7 +497,7 @@ async fn helpnoturrets(server: &Server) -> R<()> {
         "0 6",
         "turrets down, turrets carried"
     );
-    // (Bitten on that escape, it is its own life.)
+    // (Bitten, it is its own life.)
     modl(server, "local e=storage.engineers[0].entity e.damage(1,'enemy','physical',storage.biter) rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
     let turrets = modl(server, "local e=storage.engineers[0].entity rcon.print(#e.surface.find_entities_filtered{name='gun-turret'}..' '..e.get_item_count('gun-turret'))").await?;
@@ -520,12 +520,12 @@ async fn helplate(server: &Server) -> R<()> {
     ] {
         let got = modl(server, &format!("local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity \
           storage.biter=e.surface.create_entity{{name='big-biter',position={{e.position.x,e.position.y-10}},force='enemy'}} storage.biter.disabled_by_script=true storage.biter.destructible=false \
-          storage.struck=nil mod('defense').engaged(r,storage.biter) local began=r.job.kind..' '..tostring(r.job.spared) {bitten}\
+          storage.struck=nil mod('defense').engaged(r,storage.biter) local began=r.job.kind {bitten}\
           storage.worm.damage(1,'player','physical',f,f) rcon.print(began)")).await?;
         check_eq!(
             "defense/helplate",
             got.trim(),
-            "evade nil",
+            "evade",
             "it begins before they hit"
         );
         for _ in 0..4 {
@@ -548,7 +548,7 @@ async fn helplate(server: &Server) -> R<()> {
 
 /// Helping, a biter that could bite it only in the second second counts when it is the engineer it is after.
 async fn helpafter(server: &Server) -> R<()> {
-    let _feed = helped(server, "defense-helpafter", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface e.insert{name='gun-turret',count=6} e.insert{name='firearm-magazine',count=40} \
+    let _feed = helped(server, "defense-helpafter", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface local t=s.create_entity{name='gun-turret',position={e.position.x-40,0},force='player'} t.insert{name='firearm-magazine',count=10} \
       f.teleport({0,0}) storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
     wait_ticks(server, 60).await?;
     modl(server, "local e=storage.engineers[0].entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x,e.position.y-20},force='enemy'} storage.biter.disabled_by_script=true rcon.print(1)").await?;
