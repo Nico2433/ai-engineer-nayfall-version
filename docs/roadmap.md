@@ -210,6 +210,7 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 - **The walk back for a siege's turrets crosses burning ground.** A leap asks the ground; the walk that picks the turrets up afterwards doesn't (4 health lost in a scene; `combat/clear_stages.lua`, `recover`).
 - **Slow to come back after helping.** 30 s after their hits were over it was 41 to 49 tiles off in 3 plays of 6: an escape counts everybody again by then. Let the care last as long as the edge.
 - **A real chase while it helps.** An escape begun before a hit can take it over 100 tiles off, and it helps little that time (one play fired at their nests and worms 14% of the time).
+- **A bite that barely scratches a tank.** What can bite within a second is shot first, from a vehicle's seat too: in a tank a small biter 12 tiles off comes before a behemoth at 20. Not counting a bite that does the vehicle next to nothing as one would mend it (`knowledge/threat.lua` `can_bite`, `priority`; read, not measured).
 - **Idle within a worm's reach.** When a job ends and none follows, it stays where a worm reaches until the first hit, flees and goes back.
 - **One finder for the way round.** `knowledge/calm_round` has a walk's search and a clear's wider one; measure the wider one for walks too.
 - **Its own work keeps off ten or more units** that would hurt it, so twelve small biters are refused to a body that beats them.
