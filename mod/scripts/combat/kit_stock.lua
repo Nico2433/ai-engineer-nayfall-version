@@ -560,6 +560,8 @@ local STAGES = {
     return M.refill(rec, e) -- (own_trips)
   end,
   function(rec, e)
+    -- (The base not read yet: arming and the gun stage would make what may lie there. The pass ends; it is over in seconds.)
+    if not supply.look_over(rec) then return true end
     local before = wearing(e)
     defense.arm(rec, {surplus = true, quiet = true, unread = true})
     say_swaps(rec, e, before)

@@ -19,6 +19,9 @@ pub(super) async fn audit_cases(session: &Session) -> R<()> {
     if wanted("reloadends") {
         session.server(own(), reload_ends).await?;
     }
+    if wanted("kitguns") {
+        session.server(own(), kit_guns).await?;
+    }
     Ok(())
 }
 
@@ -162,6 +165,50 @@ pub(super) async fn reload_ends(server: &Server) -> R<()> {
         case,
         rounds > 0 || x < 10,
         "it goes on to the turret or gets back, and doesn't stop half-way: x {x}, rounds {rounds}"
+    );
+    Ok(())
+}
+
+/// The base not read yet: no gun is made of spare plates, since the better one may lie there.
+pub(super) async fn kit_guns(server: &Server) -> R<()> {
+    let case = "defense/kitguns";
+    let _feed = world(server).await?;
+    lay(
+        server,
+        "local c=s.create_entity{name='steel-chest',position={8.5,0.5},force=e.force} c.insert{name='submachine-gun',count=1} c.insert{name='modular-armor',count=1} \
+         settings.global['ai-engineer-use-force-production']={value=true} mod('supply').ready(r) \
+         for _,i in ipairs({{'iron-plate',200},{'copper-plate',200},{'iron-gear-wheel',100},{'steel-plate',100},{'electronic-circuit',100},{'advanced-circuit',50}}) do e.insert{name=i[1],count=i[2]} end",
+    )
+    .await?;
+    server
+        .until(&format!("{case}: the base read"), 30.0, async || {
+            Ok((modl(
+                server,
+                "rcon.print(tostring(mod('supply').ready(storage.engineers[0])))",
+            )
+            .await?
+            .trim()
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local d=r.defense local S=mod('supply') \
+         d.kit_on=true d.kit_run={stage=5,sig='',tick=game.tick-1,unit=e.unit_number,surface=e.surface.index} \
+         local v=storage.base_supply.views[e.unit_number] v.cur,v.build,v.answered,v.began,v.asked=nil,nil,nil,game.tick,game.tick \
+         local before=tostring(S.look_over(r)) for i=1,2 do if d.kit_run then d.kit_run.tick=game.tick-1 mod('defense').kit.step_all() end end \
+         local q={} for _,x in pairs(e.crafting_queue or {}) do q[#q+1]=x.recipe end \
+         local guns=e.get_inventory(defines.inventory.character_guns) local worn=0 for i=1,#guns do if guns[i].valid_for_read then worn=worn+1 end end \
+         rcon.print(before..' '..worn..' '..e.get_inventory(defines.inventory.character_armor).get_item_count()..' ['..table.concat(q,',')..'] '..tostring(r.job and r.job.describe))",
+    )
+    .await?;
+    println!("kit guns: {got}");
+    check_eq!(
+        case,
+        got.trim(),
+        "false 0 0 [] nil",
+        "not read yet: nothing is made or put on"
     );
     Ok(())
 }
