@@ -225,6 +225,9 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 - A fleet clear counts nests and worms put up after the order as left, but doesn't send the spidertrons at them.
 - A guest's clear opens the gear chests, as the owner's does; the owner's to decide.
 - The rifle can fire at a big enemy 7 tiles off while others bite.
+- A clear on foot takes its targets by what does the most harm, not worms first as a siege does.
+- Helping who it follows from a vehicle's seat or with turrets, and the gun kept for the nests when it isn't helping: not done.
+- `combat/clear_late` asks `is_enemy` itself where `clear_estimate.fired_at` answers the same, and `combat/clear_walk` writes the sally's `done` by hand.
 - A lone spidertron's rockets are judged launcher by launcher, so a clear can refuse as too few with plenty held.
 - Caught by biters while it still fetches and crafts for a siege, it falls back and the clear ends. Once on its way to the stand it lays its turrets where it stands.
 - A siege's estimate of a wide group can say "from 72 tiles" where the stand was asked at 67. The figure is measured to the nest or worm nearest where the engineer set out, the stand from the nearest of all (`siege_summary`; `clear_siege_spot` `positions`; read, not replayed).
