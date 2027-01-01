@@ -78,12 +78,31 @@ function M.blockers(scenery, from, to, width)
 end
 -- The rounds it takes to clear the lines from `from` to each of `targets`: every thing in them broken once.
 function M.rounds_to_clear(scenery, from, targets, info, mult)
+  -- (Asked once a way round, of the same things: where each stands and how wide it is are read from the game once for the list,
+  -- which lives for one choice. Asked for every target of every way, that was most of the choosing.)
+  local at = scenery.at
+  if not at then
+    at = {}
+    for i, ent in ipairs(scenery) do
+      local p = ent.position
+      at[i] = {x = p.x, y = p.y, within = util.body_radius(ent.prototype) + info.stopped.width / 2}
+    end
+    scenery.at = at
+  end
   local seen, rounds = {}, 0
   for _, t in ipairs(targets) do
-    for _, ent in ipairs(M.blockers(scenery, from, t.position, info.stopped.width)) do
-      if not seen[ent] then
-        seen[ent] = true
-        rounds = rounds + math.ceil(ent.health / math.max(threat.per_shot(info, threat.resistances(ent.prototype), mult), 1))
+    local to = t.position
+    local ax, ay = to.x - from.x, to.y - from.y
+    local len = math.sqrt(ax * ax + ay * ay)
+    if len >= 0.5 then
+      for i, s in ipairs(at) do
+        local bx, by = s.x - from.x, s.y - from.y
+        local along = (bx * ax + by * ay) / len
+        if not seen[i] and along > 0.5 and along < len - 0.5 and math.abs(bx * ay - by * ax) / len < s.within then
+          seen[i] = true
+          local ent = scenery[i]
+          rounds = rounds + math.ceil(ent.health / math.max(threat.per_shot(info, threat.resistances(ent.prototype), mult), 1))
+        end
       end
     end
   end

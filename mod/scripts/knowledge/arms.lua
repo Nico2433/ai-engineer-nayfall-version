@@ -667,7 +667,7 @@ local function candidates(force, entity_type, held_of, e, at, expect)
   local out, why = {}, {}
   for _, it in ipairs(placing_items(entity_type)) do
     local n = it.name
-    if not barred.has(n) and (not it.power or (at and e and M.powered(e, at, it.proto))) then
+    if not barred.has(n) and (not it.power or (at and e and M.powered(e, at, it.proto))) and not (expect and expect.front and not gunproto.holds_front(it.proto)) then
       local recipe = handcraft.enabled_for(force, n)
       local held = held_of(n) > 0
       if held or (recipe and recipe.enabled) then
@@ -718,8 +718,8 @@ end
 
 -- The item placing a turret or wall, from the prototypes: one held, else one that can be crafted now, else one researched. Walls go by
 -- health; a turret by turret_value (names never decide: a mod's early turret and the vanilla one are weighed the same way). `expect`:
--- {enemies (the list threat.enemies gives, or built from entries), bearing (the threat's direction, if known)}; without it the enemies
--- near the engineer are read. Second result: the reasoning for the choice (what each candidate was worth, the best first).
+-- {enemies (the list threat.enemies gives, or built from entries), bearing (the threat's direction, if known), front (only a turret that
+-- holds_front)}; without it the enemies near the engineer are read. Second result: the reasoning for the choice (what each candidate was worth, the best first).
 function M.item_for(force, entity_type, held_of, e, at, expect)
   expect = expecting(entity_type, e, at, expect)
   local list, why = candidates(force, entity_type, held_of, e, at, expect)

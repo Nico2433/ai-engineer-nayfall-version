@@ -192,8 +192,12 @@ function stages.pick(rec, job)
       job.support_told = true
       util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear", result = note})
     end
-    if plan.support and plan.support.fetch then
-      job.support_fetched, job.fetching = true, plan.support.fetch
+    local trips = {}
+    for _, list in ipairs({plan.support and plan.support.fetch or {}, plan.second or {}}) do
+      for _, want in ipairs(list) do trips[#trips + 1] = want end
+    end
+    if trips[1] then
+      job.support_fetched, job.fetching = true, trips
       job.judged_from = {x = rec.entity.position.x, y = rec.entity.position.y} -- (the side it was judged from)
       next_stage(job, "siege_fetch")
     else next_stage(job, "siege_prepare") end
@@ -327,7 +331,7 @@ function stages.siege_fetch(rec, job)
     return next_stage(job, "siege_prepare")
   end
   defense.kit.lend(rec, want.item, want.count, want.chest)
-  obtain.start(rec, job, {item = want.item, need = want.count, row = "gear"})
+  obtain.start(rec, job, {item = want.item, need = want.count, row = want.row or "gear"})
 end
 function stages.flee(rec, job)
   engineer.running(rec, job, job.to_turrets and job.safe or nil)
@@ -437,6 +441,19 @@ function stages.recover(rec, job)
   elseif hurt(rec, job) then return end
   -- (Within its hands' reach of them, not on the stand: its own turrets can stand on that very spot, and no path is no reason to
   -- leave them there.)
+  -- (A siege of several stands: each is walked to, the nearest first, for what it holds.)
+  local stands, at = job.siege and job.siege.stands, nil
+  for i = #(stands or {}), 1, -1 do -- (one with nothing left of it isn't walked to)
+    local any = false
+    for _, t in ipairs(stands[i].turrets) do any = any or t.valid end
+    if not any then table.remove(stands, i) end
+  end
+  if stands and stands[1] then
+    for i, stand in ipairs(stands) do
+      if not at or util.distance(rec.entity.position, stand.at) < util.distance(rec.entity.position, stands[at].at) then at = i end
+    end
+    job.stand = stands[at].at
+  end
   local there, why = walk(rec, job, job.stand, true, true, 4, true)
   if why then return finish(rec, job, why) end
   if not there then return end
@@ -447,6 +464,12 @@ function stages.recover(rec, job)
     job.packing = job.packing or game.tick
     if game.tick - job.packing < TAKE_UP_WAIT and how_near.foe(e.surface, e.force, e.position, "take_up", enemies.ROAMING_TYPES, true) then return end
   end
+  if at then
+    if clear_walk.fetch_stand(rec, job, stands[at]) then table.remove(stands, at) end
+    job.current = nil
+    return
+  end
+  if job.siege then job.siege.stands = nil end
   clear_walk.tally(job)
   clear_walk.pick_up(rec, job)
   standing(job) -- (the ones picked up are gone from the list)

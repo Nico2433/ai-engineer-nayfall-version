@@ -453,9 +453,10 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/clear.lua` | Facade: the `clear` tool, nests and worms |
 | `combat/clear_shared.lua` | Its table |
 | `combat/clear_scan.lua` | The groups to take on |
-| `combat/clear_estimate.lua` | Whether and how a group can be beaten |
+| `combat/clear_estimate.lua` | Whether and how a group can be beaten, and whether it may die there |
 | `combat/match.lua` | Whether it comes through units on foot, all at once or crowd by crowd |
-| `combat/clear_siege_spot.lua` | Where a siege is laid from: the side of the nest whose ground takes turrets and has the fewest trees and rocks in the long gun's way, and the rounds to break them |
+| `combat/clear_siege_spot.lua` | Where a siege is laid from: the side of the nest whose ground takes turrets and has the fewest trees and rocks in the long gun's way, and the rounds to break them; the next stand of a siege by leaps; the step off fire or out of a reach; a support turret's spot |
+| `combat/clear_siege_leap.lua` | A siege by leaps: when it goes on to a nearer stand and what goes along, its old turrets left standing |
 | `combat/clear_support.lua` | A siege's support turrets: which kind, how many, what to fetch |
 | `combat/clear_vehicle.lua` | Which vehicle and which of its guns can take a group |
 | `combat/clear_stages.lua` | The fight's stages |

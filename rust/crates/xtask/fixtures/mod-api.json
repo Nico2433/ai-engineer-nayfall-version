@@ -1483,13 +1483,24 @@
     "summary": "function",
     "tool": "function"
   },
+  "clear_siege_leap": {
+    "bring": "function",
+    "feed": "function",
+    "idle": "function",
+    "lighten": "function",
+    "ready": "function"
+  },
   "clear_siege_spot": {
+    "LEAP_PAST": "number",
     "OFF_FIRE": "number",
     "clear_to_lay": "function",
     "gap": "function",
+    "leap_spot": "function",
+    "least_reach": "function",
     "off_fire": "function",
     "positions": "function",
     "safe_names": "function",
+    "stands_of": "function",
     "step_out": "function",
     "support_spot": "function"
   },
@@ -1503,6 +1514,8 @@
     "shoot": "function"
   },
   "clear_support": {
+    "kinds": "function",
+    "second": "function",
     "support": "function"
   },
   "clear_vehicle": {
@@ -1527,6 +1540,7 @@
     "away": "function",
     "count_dead": "function",
     "fall_back": "function",
+    "fetch_stand": "function",
     "fighting": "function",
     "finish": "function",
     "flee_spot": "function",
@@ -1546,6 +1560,7 @@
     "stock": "function",
     "tally": "function",
     "turret_spot": "function",
+    "unshut": "function",
     "walk": "function"
   },
   "combat_words": {
@@ -1629,6 +1644,7 @@
     "match_resisted": "function",
     "match_rounds": "function",
     "match_too_much": "function",
+    "may_die": "function",
     "may_end_short": "function",
     "no_artillery_in_range": "function",
     "no_safe_side": "function",
@@ -1658,6 +1674,7 @@
     "settled_left": "function",
     "siege_cant_hurt": "function",
     "siege_early": "function",
+    "siege_first": "function",
     "siege_left": "function",
     "siege_no_ground": "function",
     "siege_no_gun": "function",
@@ -1672,7 +1689,10 @@
     "spacing_no_splash": "function",
     "stuck_on_way_back": "function",
     "support_no_ground": "function",
+    "support_no_room": "function",
     "support_not_worth": "function",
+    "support_rounds_short": "function",
+    "support_short": "function",
     "support_trip_long": "function",
     "support_trip_unquiet": "function",
     "support_unread": "function",

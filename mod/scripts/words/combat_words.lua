@@ -117,13 +117,19 @@ return {
   -- `support`: {n, item} or nil.
   siege_summary = function(r)
     return r.gun .. " (" .. r.reach .. " tiles) from " .. r.depth .. " tiles, about " .. r.seconds .. " s and " .. r.shots .. " shots, " .. r.n .. " " .. r.turret ..
-      " for the waves" .. (r.support and (" and " .. r.support.n .. " " .. r.support.item .. " in support") or "") .. ", nothing inside any reach"
+      " for the waves" .. (r.support and (" and " .. r.support.n .. " " .. r.support.item .. " in support") or "") .. ", nothing inside any reach" ..
+      (r.stands and (", " .. r.stands .. " stands, the last about " .. r.last .. " tiles off; " .. r.n .. " " .. r.turret .. " a stand: with " ..
+        2 * r.n .. " none behind is taken up on the way") or "")
   end,
   assault_cant = function() return "the assault can't be done" end,
   assault_way_unsafe = function() return "the way to the assault's spot is not safe" end,
   assault_dashes = function() return "the assault stands in a worm's reach, the siege never does" end,
   assault_crowd = function(r) return "the assault needs " .. r.n .. " turrets at once" end,
-  assault_quicker = function() return "the assault crosses no reach and needs few turrets: it's quicker" end,
+  assault_quicker = function() return "the assault crosses no reach and needs few turrets: it costs less than a siege from this near" end,
+  siege_first = function() return "it is taken first when my gun reaches well past all of them and has rounds enough: a siege never stands in any reach" end,
+  may_die = function(r)
+    return "I may die there: " .. r.ammo .. " doesn't hurt a " .. r.by .. ", and what the nests' units do to me isn't counted. Better rounds or more damage research is what helps"
+  end,
   on_vehicle_way = function(r) return "the " .. r.name .. " at " .. serpent.line(r.at) .. " is on a vehicle's straight way: clear it first" end,
   -- What a vehicle holds (`held`: clear_vehicle.held_report's list, or nil where it has no gun) and why some of it can't go in.
   veh_held = function(r, to, say)
@@ -266,8 +272,17 @@ return {
   clear_unread = function() return "I haven't read what the base's chests hold yet, so I choose this fight by what I carry and what's near" end,
   support_unread = function(r) return "the " .. r.item .. " is left out: I have too few rounds for it in my pack, and the base still isn't read for them" end,
   support_no_ground = function(r) return "the " .. r.item .. " is left out: I found no ground it could shoot the nest from in safety" end,
+  support_short = function(r)
+    return "the " .. r.item .. " is left out: it reaches " .. r.range .. " tiles, and with the " .. r.gun .. " (" .. r.reach .. " tiles) I stand farther from the nests than that"
+  end,
+  support_no_room = function(r)
+    return r.laid .. " of the " .. r.n .. " " .. r.item .. " go up here: there is no room for more that reaches the nests from behind my turrets"
+  end,
+  support_rounds_short = function(r)
+    return "each " .. r.item .. " gets " .. r.each .. " " .. r.ammo .. " of the " .. r.need .. " it would fire: there are no more in my pack or that I may take"
+  end,
   support_not_worth = function(r) return "the " .. r.item .. " is left out: it would save less than laying it takes" end,
-  support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than it saves" end,
+  support_trip_long = function(r) return "the " .. r.item .. " is left out: going for it would take longer than the siege" end,
   support_trip_unquiet = function(r) return "the " .. r.item .. " is left out: with enemies about me or on the way, I don't go for it" end,
   grid_roboport_idle = function() return "a roboport with no construction robots to charge stays out" end,
   grid_left_out = function() return "the grid's plan left it out" end,

@@ -372,7 +372,8 @@ local function roamer_alarm(rec, job)
       for _, t in ipairs(job.all or {}) do if t.valid then nests[#nests + 1] = t.position end end
     end
     local at = u.position
-    local theirs = job.first ~= nil and util.distance(job.first, at) < 60
+    -- (A siege stands as far off as its gun reaches: what comes from as far is the nest's.)
+    local theirs = job.first ~= nil and util.distance(job.first, at) < math.max(60, job.siege and job.plan.range + 30 or 0)
     for _, p in ipairs(nests) do
       if theirs or util.distance(p, at) < 40 then theirs = true break end
     end
@@ -773,7 +774,7 @@ function M.tool(rec, args)
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.set_off = clear_walk.announce(rec, job, plan, found[1])
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why and words.say(plan.why), may_end_short = plan.may_end_short, against = against, estimate = plan.estimate, turret_choice = plan.choice,
+    vehicle = plan.vehicle and route.name(plan.vehicle), why = plan.why and words.say(plan.why), may_end_short = plan.may_end_short, warning = plan.may_die and words.say(plan.may_die), against = against, estimate = plan.estimate, turret_choice = plan.choice,
     spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
   -- (Area ammo wished for and not held: said here, with how much more it would do against what is there.)
   if plan.vehicle and plan.vehicle.valid then

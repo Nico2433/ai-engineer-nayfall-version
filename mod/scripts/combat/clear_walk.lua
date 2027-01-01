@@ -31,8 +31,12 @@ local function stock(rec, job)
   local v = job.plan.vehicle
   return defense.carried(rec, v, job.plan.ammo)
 end
--- Magazines gone from the job's turrets (fired, or lost with one), added to `ammo_used` as they are seen to go: whoever puts some
+-- Rounds gone from the job's turrets (fired, or lost with one), each kind by its name (`ammo_by`), as they are seen to go: whoever puts some
 -- in (its reload, the fight's top-up, a player) is never taken for firing in reverse. Every tick: a few inventories, no search.
+local function spend(job, name, n)
+  job.ammo_used, job.ammo_by = job.ammo_used + n, job.ammo_by or {}
+  job.ammo_by[name] = (job.ammo_by[name] or 0) + n
+end
 local function tally(job)
   local seen = job.seen or {}
   job.seen = seen
@@ -42,14 +46,16 @@ local function tally(job)
   for unit, s in pairs(seen) do
     local inv = s.t.valid and arms.ammo_inventory(s.t)
     local n = inv and inv.get_item_count() or 0
-    if n < s.n then job.ammo_used = job.ammo_used + s.n - n end
+    if n < s.n then spend(job, s.name or "rounds", s.n - n) end
+    if n > s.n and inv[1].valid_for_read then s.name = inv[1].name end
     s.n = n
     if not s.t.valid then seen[unit] = nil end
   end
 end
 local function settle(rec, job)
   if job.turrets then tally(job) end
-  if job.rounds then job.ammo_used = job.ammo_used + math.max(job.rounds - stock(rec, job), 0) end
+  local fired = job.rounds and job.rounds - stock(rec, job) or 0
+  if fired > 0 then spend(job, job.plan.ammo or "rounds", fired) end
   job.rounds = nil
 end
 -- Loose enemy units (of any force that is an enemy's) near `center`.
@@ -112,6 +118,7 @@ local function announce(rec, job, plan, group)
     end
     against = nests .. " nests and " .. worms .. " worms at " .. geometry.short_text(util.pos(alive(group)[1].position))
   else against = "the loose units there" end
+  if plan.may_die then risk = (risk and (risk .. "; ") or "") .. words.say(plan.may_die) end
   job.set_off = "Setting off against " .. against .. ": " .. how .. "." .. (risk and (" Risk: " .. risk .. ".") or "")
   gui.tell(rec, job.set_off)
   return job.set_off
@@ -138,7 +145,7 @@ local function report(rec, job, stopped)
       units_that_came_near = job.siege.near},
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     by_script = (job.placed > 0 or job.recovered > 0) and "turrets put down and picked up at once by script (no build or mining time)" or nil,
-    ammo_used = job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
+    ammo_used = job.ammo_by or job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
     ammo_swaps = job.ammo_swaps, ammo_swapped_because = job.ammo_notes,
     stopped = stopped, left_vehicle = job.left_vehicle, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
@@ -247,6 +254,24 @@ local function pick_up(rec, job, near, only)
   for _, t in ipairs(rest) do kept[#kept + 1] = t end
   job.turrets = kept -- (one taken back is off the list: what goes invalid on it was lost)
   return #took
+end
+-- Takes back what its hands reach of a siege's `stand` ({at, turrets}); true when that is done with: its last turret in the
+-- pack, or one that twice can't be had from beside it (the end's report names it). Else `stand.at` is where to stand next.
+local function fetch_stand(rec, job, stand)
+  tally(job)
+  local took = pick_up(rec, job, true, stand.turrets)
+  local left = {}
+  for _, t in ipairs(stand.turrets) do if t.valid then left[#left + 1] = t end end
+  stand.turrets = left
+  if not left[1] then return true end
+  stand.missed = took == 0 and (stand.missed or 0) + 1 or 0
+  if stand.missed >= 2 then return true end
+  stand.at = {x = left[1].position.x, y = left[1].position.y}
+  return false
+end
+-- Whether it has a way out of where it stands: then a doubt of being shut in (`job.shut`) is none, and nothing is taken back for it.
+local function unshut(rec, job)
+  if job.shut and walkable.flood(walkable.survey(rec.entity)).out then job.shut = nil end
 end
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when no safe way exists. The
 -- path the pathfinder gave is checked (`check`); one through a reach is taken round it by a waypoint (detour_via), and only refused
@@ -446,4 +471,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {fetch_stand = fetch_stand, unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

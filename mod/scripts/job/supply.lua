@@ -385,7 +385,7 @@ function P.where(rec, ask)
       -- (`own_far`: its own alone, the force's aren't looked for.)
       local far, why, no
       if row.far then
-        far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force)
+        far, why, no = base_supply.far(rec, item, need, away, chests_with, gone and "|calm", not row.force, row.unweighed)
         refused = no
         for _, p in ipairs(forces(far, true)) do out[#out + 1] = p end
       end

@@ -2,7 +2,7 @@
 # It may only shrink: `cargo xtask reasons --write` lowers the numbers; a new line is written by hand. `either` ends at 0.
 # A why that begins "stays, because" is closed: it is counted by form, and says why it is no work to do.
 1 said auto/autopilot_core: stays, because what a set-aside job says, only told
-2 said combat/clear_walk: held by another lane
+2 said combat/clear_walk: stays, because both are the clear's words for why it stopped, only told
 1 said job/blueprint_place: stays, because reply field (a short row of the answer), read by nobody
 1 said job/jobs_policy: stays, because a label (who it is), beside the code
 1 said job/kind_deconstruct: stays, because reply field (the skipped list of the answer), read by nobody

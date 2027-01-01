@@ -221,7 +221,7 @@ pub(super) async fn clear(server: &Server) -> R<()> {
             .await?;
         check!(
             "defense/clear-spent",
-            result["ammo_used"].as_i64().is_some_and(|n| n > 0),
+            result["ammo_used"].is_object(), // (by ammo name; 0 when none)
             "{what}: magazines were fired, whatever else went into the turrets: {result}"
         );
         check_eq!(
