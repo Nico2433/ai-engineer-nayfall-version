@@ -484,6 +484,47 @@ async fn barred(server: &Server, feed: &mut Feed) -> R<()> {
     Ok(())
 }
 
+/// The rounds in a chest of the force's nobody gave it, its production open to it: they are fetched from there like any other.
+async fn from_production(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/c79-ammo";
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.insert{{name='gun-turret',count=4}} e.insert{{name='submachine-gun'}} \
+             storage.base_supply,storage.find_index,storage.standing=nil,nil,nil settings.global['ai-engineer-use-force-production']={{value=true}} \
+             local c=s.create_entity{{name='storage-chest',position={{30.5,0.5}},force='player'}} c.insert{{name='firearm-magazine',count=400}} storage.from=c \
+             r.defense=r.defense or {{}} r.defense.last=nil mod('supply').ready(r) rcon.print(1)"
+        ))
+        .await?;
+    server
+        .until(&format!("{case}: the base read"), 30.0, async || {
+            let ready = "rcon.print(tostring(mod('supply').ready(storage.engineers[0])))";
+            Ok((modl(server, ready).await?.trim() == "true").then_some(()))
+        })
+        .await?;
+    let done = feed.count("job_done");
+    let first = tool(
+        feed,
+        "fortify",
+        json!({"x": 0, "y": 0, "radius": 8, "turrets": 4, "walls": false}),
+    )
+    .await?;
+    feed.until(server, "the fortify out of production", 240.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let end = modl(server, "local n=0 for _,t in ipairs(game.surfaces[1].find_entities_filtered{type='ammo-turret',force='player'}) do if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then n=n+1 end end \
+        rcon.print(n..' '..tostring(storage.from.get_item_count()<400)) settings.global['ai-engineer-use-force-production']={value=false} storage.from.destroy()").await?;
+    println!("c79 ammo, out of production: {} ; {first}", end.trim());
+    check_eq!(
+        case,
+        end.trim(),
+        "4 true",
+        "four loaded out of the force's chest"
+    );
+    Ok(())
+}
+
 pub(super) async fn c79_ammo(server: &Server, feed: &mut Feed) -> R<()> {
     tidy(server).await?;
     server
@@ -532,6 +573,7 @@ pub(super) async fn c79_ammo(server: &Server, feed: &mut Feed) -> R<()> {
     );
 
     barred(server, feed).await?;
+    from_production(server, feed).await?;
 
     // The engineer's guns and the turrets in its reach, topped up from the pack in a fight.
     tidy(server).await?;

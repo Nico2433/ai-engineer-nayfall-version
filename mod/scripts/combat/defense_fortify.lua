@@ -666,8 +666,9 @@ function M.fortify(rec, args)
     local who = jobs_policy.by_itself(rec) and "work" or "order"
     local have, refused, empty, used = {}, nil, 0, 0
     for _, t in ipairs(takes) do
-      local may = need_items[t.item] and how_near.may(e, {x = t.x, y = t.y}, who)
-      if may and not may.go then refused = refused or {at = {x = t.x, y = t.y}, item = t.item, v = may.v}
+      local at = t.from or t -- (the force's: a round of collecting, with its first place)
+      local may = need_items[t.item] and how_near.may(e, {x = at.x, y = at.y}, who)
+      if may and not may.go then refused = refused or {at = {x = at.x, y = at.y}, item = t.item, v = may.v}
       elseif may then have[t.item] = (have[t.item] or 0) + t.count end
     end
     for _, st in ipairs(refused and steps or {}) do
