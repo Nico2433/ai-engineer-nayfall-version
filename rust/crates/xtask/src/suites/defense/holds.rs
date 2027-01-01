@@ -23,6 +23,9 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("holdblast") {
         session.server(options(), blast).await?;
     }
+    if wanted("holdback") {
+        session.server(options(), back).await?;
+    }
     Ok(())
 }
 
@@ -208,6 +211,60 @@ async fn blast(server: &Server) -> R<()> {
         "the chest whole and the job over within 100 s: {state} ({} {})",
         started.ok,
         started.error
+    );
+    Ok(())
+}
+
+async fn until(server: &Server, what: &str, code: &str) -> R<()> {
+    server
+        .until(what, 180.0, async || {
+            Ok((modl(server, code).await?.trim() == "true").then_some(()))
+        })
+        .await
+}
+
+/// Two guns 80 tiles apart, one empty: the nest falls while it walks to that one, and it holds the gun it says it holds.
+async fn back(server: &Server) -> R<()> {
+    let case = "defense/holdback";
+    let feed = kitnext::world(server).await?;
+    field(
+        server,
+        "{'artillery-shell',60},{'gun-turret',14},{'firearm-magazine',400},{'submachine-gun',1}",
+    )
+    .await?;
+    modl(server, &format!(
+        "local e={E} local s=e.surface game.forces.player.chart(s,{{{{-64,-64}},{{320,64}}}}) \
+         local a=s.create_entity{{name='artillery-turret',position={{4,4}},force='player'}} a.insert{{name='artillery-shell',count=1}} storage.held=a \
+         local b=s.create_entity{{name='artillery-turret',position={{84,4}},force='player'}} a.artillery_auto_targeting=false b.artillery_auto_targeting=false \
+         storage.nest=s.create_entity{{name='biter-spawner',position={{250,0}},force='enemy'}} rcon.print(1)"
+    ))
+    .await?;
+    let started = feed
+        .game
+        .tool(
+            "defense",
+            json!({"action": "artillery", "mode": "fire", "x": 250, "y": 0}),
+        )
+        .await?;
+    println!("{case}: {} {}", started.result, started.error);
+    check!(case, started.ok, "fires and holds: {}", started.error);
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    until(server, "the volley", "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.kind=='volley' and j.shots~=nil))").await?;
+    modl(server, "for _,g in pairs(game.surfaces[1].find_entities_filtered{name='artillery-turret'}) do if g.position.x>40 then g.get_inventory(defines.inventory.artillery_turret_ammo).clear() end end rcon.print(1)").await?;
+    server
+        .until("it walks to the empty gun", 120.0, async || {
+            let n = modl(server, "local e=storage.engineers[0].entity local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.kind=='volley' and j.going~=nil and e.position.x>40))").await?;
+            Ok((n.trim() == "true").then_some(()))
+        })
+        .await?;
+    modl(server, "storage.nest.destroy() rcon.print(1)").await?;
+    wait_ticks(server, 600).await?;
+    let away: f64 = modl(server, "local e=storage.engineers[0].entity local p=storage.engineers[0].job.at rcon.print(math.sqrt((e.position.x-p.x)^2+(e.position.y-p.y)^2))").await?.trim().parse().map_err(|e| format!("no number: {e}"))?;
+    println!("{case}: {away:.0} tiles from the gun it holds");
+    check!(
+        case,
+        away <= 12.0,
+        "it is back by the gun it holds: {away:.0} tiles off"
     );
     Ok(())
 }
