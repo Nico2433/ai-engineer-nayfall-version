@@ -156,8 +156,8 @@ async fn helpturn(server: &Server) -> R<()> {
         from > -46.0 && from < -20.0,
         "on its way to the edge: {from}"
     );
-    modl(server, "local e=storage.engineers[0].entity for i=1,30 do local u=e.surface.create_entity{name='big-biter',position={e.position.x+20+i%3,e.position.y-15+i},force='enemy'} u.disabled_by_script=true end rcon.print(1)").await?;
-    let (mut back, mut turned, mut stopped) = (from, Value::Null, false);
+    modl(server, "local e=storage.engineers[0].entity for i=1,30 do local u=e.surface.create_entity{name='big-biter',position={e.position.x+26+i%3,e.position.y-15+i},force='enemy'} u.disabled_by_script=true end rcon.print(1)").await?;
+    let (mut back, mut turned, mut stopped, mut fled) = (from, Value::Null, false, false);
     for i in 0..48 {
         if i % 6 == 0 {
             they_hit(server).await?;
@@ -166,13 +166,20 @@ async fn helpturn(server: &Server) -> R<()> {
         let got = modj(server, LOOK).await?;
         back = back.min(got["x"].as_f64().unwrap_or(-999.0));
         stopped |= got["stopped"] == json!(true);
+        fled |= got["kind"] == "evade";
         if got["turned"] != json!(false) {
             turned = got["turned"].clone();
         }
     }
     let got = modj(server, LOOK).await?;
     println!(
-        "helpturn: set off at {from:.1}, farthest back {back:.1}, turned {turned}, stopped {stopped}, then {got}"
+        "helpturn: set off at {from:.1}, farthest back {back:.1}, turned {turned}, stopped {stopped}, escaped {fled}, then {got}"
+    );
+    // (The wave stands off far enough that no escape moves it here: one would carry it back as a turn does, 20 tiles.)
+    check!(
+        "defense/helpturn",
+        !fled,
+        "an escape, not a turn, moved it: from {from:.1} back to {back:.1}"
     );
     check!(
         "defense/helpturn",
