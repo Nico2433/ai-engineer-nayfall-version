@@ -71,7 +71,7 @@ local function say_turned(rec, holder, label, turned)
   local them = n == 1 and "it" or "them"
   ap_core.tell_once(rec, key, "T" .. names:sub(2) .. " of the " .. label .. (n == 1 and " was" or " were") .. " turned round: turn " .. them ..
     " back, or take " .. them .. " out and have me put " .. them .. " back (" ..
-    (holder and holder.id and ("resume goal " .. holder.id) or "turn autopilot off and on") .. ")")
+    "resume goal " .. (holder and holder.id or "works") .. ")")
 end
 
 -- The quality of what `holder` lost where its plan has `name`, or nil: nothing of that name was lost there.
@@ -98,7 +98,7 @@ local function missing(rec, places, label, works)
   -- (What a player took out of the goal being decided, or of the works, is not put back: knowledge/parts.lua.)
   local holder = works or rec.deciding_goal
   local open = parts.filter(rec, holder, places)
-  if works and #open < #places then steps.out = label .. ": part of it was taken out by hand and stays out; put it back, or turn autopilot off and on" end
+  if works and #open < #places then steps.out = label .. ": part of it was taken out by hand and stays out; put it back, or ask me to (resume goal works)" end
   -- (What was destroyed and the base's robots are putting back isn't built by hand too.)
   local robots = holder and holder.lost and jobs.robots_leave(rec, holder, parts.lost(holder)) or {}
   local theirs = 0

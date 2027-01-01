@@ -273,7 +273,7 @@ function M.works_news(works)
   for _, c in pairs(news.counts) do n = n + c end
   return M.counts_text(news.counts) .. " of the base's own lines and power " .. (n == 1 and "was" or "were") ..
     (news.before and " missing before this version kept count, so I take it for taken out by hand" or
-      " taken out" .. (news.by and (" by " .. news.by) or " by hand")) .. ": not put back, the rest goes on. To have it back, put it back or turn autopilot off and on"
+      " taken out" .. (news.by and (" by " .. news.by) or " by hand")) .. ": not put back, the rest goes on. To have it back, put it back or ask me to (resume goal works)"
 end
 
 -- What a build of `goal` may place of `places` ({item, {position, ...}}, autopilot_place.stage): nothing a player

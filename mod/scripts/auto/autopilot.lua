@@ -612,7 +612,6 @@ function M.reset(rec, on)
   s.idle = nil
   goals.keep_busy_changed(rec, on)
   if on then goals.retry_blocked(rec) end
-  if on and s.works then M.parts.restore(s.works) end
   if not on then jobs.drop_where(rec, function(job) return job.auto ~= nil and job.auto.origin ~= "PLAYER" end) end
   if not on then machines_on() end -- (at once, not at the next pass)
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an

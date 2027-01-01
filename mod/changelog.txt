@@ -380,7 +380,7 @@ Date: 26. 12. 2026
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.
-    - On an older save, lost autopilot parts come back only where remains or ghosts lie. Turn autopilot off and on for the rest.
+    - On an older save, lost autopilot parts come back only where remains or ghosts lie. Ask it to put back the rest.
     - Opus 5.6 needs 30-day data retention on your Anthropic account, unless it is cleared for zero data retention.
     - Claude Code and Codex don't start on a disk without file permissions (exFAT, some shares); the app's log says how.
 ---------------------------------------------------------------------------------------------------

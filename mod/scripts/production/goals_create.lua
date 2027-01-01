@@ -241,7 +241,7 @@ function P.init(M, shared)
         if goal.kind == "automate" and goal.item == item and goal.surface == e.surface.name and goal.origin == "AUTONOMOUS"
             and not (goal.succeeded or goal.key:find("#", 1, true))
             and (goal.status == "BLOCKED" or M.building(goal)) and M.holds(goal) then
-          M.go_on(rec, goal)
+          M.go_on(rec, goal, true)
           return goal, true
         end
       end

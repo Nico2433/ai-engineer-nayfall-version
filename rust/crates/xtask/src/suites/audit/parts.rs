@@ -159,6 +159,35 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(not goal.parts and not next(storage.parts.units) and not next(storage.parts.tiles[s.name]), serpent.line(storage.parts))"#,
     )
     .await?;
+    // Autopilot off and on, or a blocked goal of its own it tries again by itself: what was taken out stays out (25 poles of a line
+    // taken down came back, 2027-01-01). Asked for, it comes back.
+    run(
+        "part_switch",
+        r#"local A, busy = mod('autopilot'), storage.keep_busy
+        local lamp = put("small-electric-pole", 8.5, 0.5)
+        rec.auto = rec.auto or {}
+        local mine = {works = true, status = "BUILT", owner = rec.id, surface = s.name, parts = {}}
+        rec.auto.works = mine
+        parts.bind(rec.id, mine, lamp) parts.taken(lamp.unit_number) lamp.destroy()
+        assert(parts.removed(mine) == 1, "not taken out")
+        goal.origin = "AUTONOMOUS" take("asm") goals.block(rec, goal, "EXECUTOR_ERROR", "the test")
+        local ok, err = pcall(function()
+          A.switch(rec.id, false) A.switch(rec.id, true)
+          assert(parts.removed(mine) == 1 and #parts.lost(mine) == 0, "the works' pole is to be put back")
+          assert(parts.removed(goal) == 1 and left() == "", "the goal's machine is to be put back: " .. left())
+          assert(goal.status == "ACTIVE", "the goal wasn't tried again: " .. goal.status)
+          take("asm2") take("chest") take("pole") goals.block(rec, goal, "EXECUTOR_ERROR", "the test")
+          A.switch(rec.id, false) A.switch(rec.id, true)
+          assert(goal.status == "BLOCKED" and parts.removed(goal) == 4, "taken down whole: " .. goal.status .. " " .. parts.removed(goal))
+          local got = mod('tools_common').tools.goal(rec, {action = "resume", id = "works"})
+          assert(#parts.lost(mine) == 1 and got.put_back == "1 small-electric-pole", serpent.line(got))
+          local again, no = pcall(mod('tools_common').tools.goal, rec, {action = "resume", id = "works"})
+          assert(not again and util.words(no):find("Nothing", 1, true), "nothing is out any more: " .. tostring(util.words(no)))
+        end)
+        storage.keep_busy = busy
+        assert(ok, err)"#,
+    )
+    .await?;
     // A save from before: what each kind had bound is taken on, and nothing is removed by loading.
     run(
         "part_adopted",

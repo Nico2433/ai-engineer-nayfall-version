@@ -297,15 +297,15 @@ function P.init(M, shared)
   end
 
   -- A blocked goal asked for again that has something to go on with does, as it stands, never a second one beside it.
-  -- Whether it did.
-  function M.go_on(rec, goal)
-    if goal.status ~= "BLOCKED" or not M.holds(goal) then return false end
+  -- Whether it did. `itself`: nobody asked, so what a player took out stays out, and one taken down whole isn't gone on with.
+  function M.go_on(rec, goal, itself)
+    if goal.status ~= "BLOCKED" or not M.holds(goal) or itself and not parts.stands(goal) then return false end
     local resume = goal_kinds.of(goal).resume
     if resume then
       if not resume(goal) then return false end
     -- (A plan that can't stand is never gone on with as it is: what `goal resume` does of one, cells_upkeep's.)
     elseif M.blocked_by(goal, "LAYOUT_CONFLICT") then M.resume_conflict(rec, goal) end
-    M.asked_again(rec.id, goal)
+    if not itself then M.asked_again(rec.id, goal) end
     M.take_up(rec.id, goal)
     goal.awaits, goal.seen_outside = nil, nil
     return true
@@ -787,11 +787,11 @@ function P.init(M, shared)
   end
 
   -- Keep-busy's blocked goals, so turning it on again tries them again: one with something standing goes on with it, the
-  -- rest are forgotten.
+  -- rest are forgotten. (One a player took down whole is left as it is: forgotten, it would be built anew.)
   function M.retry_blocked(rec)
     for _, goal in ipairs(ledger.book(rec.id).list) do
       if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then
-        if M.holds(goal) then M.go_on(rec, goal) else M.cancel(rec.id, goal) end
+        if M.holds(goal) then M.go_on(rec, goal, true) else M.cancel(rec.id, goal) end
       end
     end
   end

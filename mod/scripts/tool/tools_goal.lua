@@ -128,6 +128,16 @@ tools.goal = function(rec, args)
     if at then return group_judge.ask(rec, at.x, at.y) end
     return {goals = goals.summary(rec.id) or "none"}
   end
+  -- (Autopilot's own lines and power: what a player took out of them goes back in only here, never by the switch.)
+  if args.id == "works" and action == "resume" then
+    local works = rec.auto and rec.auto.works
+    local n, by_name = parts.removed(works or {})
+    if n == 0 then util.fail("Nothing is taken out of the base's own lines and power here") end
+    parts.restore(works)
+    util.stir()
+    return {put_back = parts.counts_text(by_name), note = (storage.keep_busy or {})[rec.id] and "It goes back in between the other work."
+      or "It goes back in once your owner turns autopilot on."}
+  end
   local goal = goals.get(rec.id, args.id)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
   -- (A goal paused while blocked is blocked again, and resumed as one.)
