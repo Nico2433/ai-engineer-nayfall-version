@@ -466,9 +466,10 @@ jobs.kinds.clear = {
   fighting = clear_walk.fighting,
   -- (What it keeps back is said as it stands at the end of each of its ticks.)
   tick = function(rec, job)
-    local done, result = run(rec, job)
+    local ok, done = util.try(run, rec, job)
+    if not ok then done = clear_walk.failed(rec, job, done) end
     M.keeps(job)
-    return done, result
+    return done
   end,
 }
 
@@ -574,7 +575,7 @@ end
 -- A blocker met on a walk: its cluster is taken first when the estimate says it can be (`clear_walk.walk` asks). True when adopted.
 function M.adopt(rec, job, t)
   job.adopted = job.adopted or {}
-  if not t.valid or job.adopted[t.unit_number] then return false end
+  if job.over or not t.valid or job.adopted[t.unit_number] then return false end -- (an end that met a nest is an end)
   job.adopted[t.unit_number] = true
   local e = rec.entity
   local known = {}

@@ -4,6 +4,7 @@
 use super::siege_guns::gear;
 use super::*;
 
+mod errors;
 mod leaves;
 mod settled;
 
@@ -41,6 +42,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("clearfleet") {
         session.server(options(), fleet_home).await?;
     }
+    errors::cases(session, options).await?;
     settled::cases(session, options).await?;
     leaves::cases(session, options).await
 }

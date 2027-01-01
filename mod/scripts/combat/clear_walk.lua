@@ -22,6 +22,7 @@ local clear_scan = require("scripts.combat.clear_scan")
 local clear_late = require("scripts.combat.clear_late")
 local built = require("scripts.core.built")
 local words = require("scripts.words.init")
+local route = require("scripts.crew.vehicle_route")
 local alive = clear_scan.alive
 local counts = clear_scan.counts
 local targets = clear_scan.targets
@@ -201,6 +202,28 @@ local function finish(rec, job, stopped)
   -- (A hunt has no nests to count: what it killed is what it got done.)
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 and (job.killed or 0) == 0 then util.fail("Not cleared: " .. stopped .. (job.fleet and fleets.words(job) or "")) end
   return report(rec, job, stopped)
+end
+-- An error out of a clear's tick (no way on foot, stuck, a fault of ours) is an end like any other: with turrets of its own standing
+-- it goes for them as after every end (`finish`; already over, it reports them), and the vehicle it left on the way in is said.
+local function failed(rec, job, err)
+  if type(err) == "table" and err.pending then error(err, 0) end
+  local v, message = job.plan and job.plan.vehicle, util.words(err)
+  if not (v and v.valid and (job.stage == "drive" or job.stage == "combat" or job.stage == "leave")) then v = nil end
+  if v then job.left_vehicle = job.left_vehicle or {vehicle = route.name(v), at = util.pos(v.position), why = message, health = math.floor(v.health)} end
+  for _, t in ipairs(job.turrets or {}) do
+    if t.valid then
+      util.unexpected("clear", err, rec.id)
+      job.detour = nil
+      return finish(rec, job, message)
+    end
+  end
+  if not v then error(err, 0) end
+  local said = words.say({code = "veh_stays", vehicle = route.name(v), at = geometry.short_text(util.pos(v.position))})
+  if type(err) == "table" and err.expected then
+    err.message = message .. ". " .. said
+    error(err, 0)
+  end
+  error(message .. ". " .. said, 0)
 end
 -- The group it dashes at, which a clear's walk may pass (the estimate counted it), as calm's `but`.
 local function own_group(job, dashing)
@@ -471,4 +494,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {fetch_stand = fetch_stand, unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {fetch_stand = fetch_stand, unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, failed = failed, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

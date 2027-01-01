@@ -117,6 +117,7 @@ local function load_up(rec, group, plan)
 end
 
 function stages.pick(rec, job)
+  job.after_recover = nil -- (a walk for turrets left half-way for a new group: its own comes after its fight)
   if job.look_at and game.tick < job.look_at then return end
   settle(rec, job)
   local group, followed
