@@ -1,8 +1,19 @@
 use super::*;
 
+/// The cases of this file that were asked for, on the default world's server.
+pub(super) async fn cases(server: &Server) -> R<()> {
+    if start(server, "crossfire").await? {
+        crossfire(server).await?;
+    }
+    if start(server, "handrefused").await? {
+        handrefused(server).await?;
+    }
+    Ok(())
+}
+
 /// Pellets and somebody of ours on their way: past a target they fly to the gun's full reach, and the trigger stays held between
 /// two looks. A biter that stands, the engineer that never leaves (calm), a character of ours that walks nowhere by itself.
-pub(super) async fn crossfire(server: &Server) -> R<()> {
+async fn crossfire(server: &Server) -> R<()> {
     let at = (-150.0, -150.0);
     const SEEN: &str = "local r=storage.engineers[0] local e=r.entity local o=storage.other local i=e.selected_gun_index local a=e.get_inventory(defines.inventory.character_ammo)[i] local b=storage.biter rcon.print(helpers.table_to_json{biter=b and b.valid and b.health or 0, gun=i, mags=e.get_item_count('firearm-magazine'), hurt=o and (o.max_health-o.health) or 0, shoot=e.shooting_state.state, ammo=a.valid_for_read and a.name or '', rounds=(e.get_item_count('shotgun-shell')-1)*10+(function() for k=1,3 do local m=e.get_inventory(defines.inventory.character_ammo)[k] if m.valid_for_read and m.name=='shotgun-shell' then return m.ammo end end return 0 end)(), tick=game.tick})";
     let set = async |items: &str, biter: f64, other: Option<(f64, f64)>| -> R<()> {
@@ -146,7 +157,7 @@ pub(super) async fn crossfire(server: &Server) -> R<()> {
 
 /// A blast refused for something of ours (a clear's guard) leaves no trace the hand trips over: an order that fetches from a chest
 /// of its own afterwards is done.
-pub(super) async fn handrefused(server: &Server) -> R<()> {
+async fn handrefused(server: &Server) -> R<()> {
     let mut feed = Feed::new(server.game("defense-handrefused"));
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(120, true)).await?;

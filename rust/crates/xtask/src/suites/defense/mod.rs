@@ -101,7 +101,6 @@ use c79::*;
 use capsules::*;
 use clear::*;
 use combatfix::*;
-use crossfire::*;
 use fights::*;
 use fortify::*;
 use ground::*;
@@ -782,12 +781,7 @@ async fn body(server: &Server) -> R<()> {
     if start(server, "shotgun").await? {
         shotgun(server).await?;
     }
-    if start(server, "crossfire").await? {
-        crossfire(server).await?;
-    }
-    if start(server, "handrefused").await? {
-        handrefused(server).await?;
-    }
+    crossfire::cases(server).await?;
     if start(server, "crafted").await? {
         crafted(server, &mut feed).await?;
     }
