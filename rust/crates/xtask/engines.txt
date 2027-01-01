@@ -7,7 +7,7 @@
 4 admin net/bridge_test_ops: stays, because it is a test case's fake player
 1 blast combat/capsule: stays, because a throw is its own rule (a cloud spares buildings, and the thrower is farther off than a gun)
 1 blast combat/clear_estimate: stays, because it is the atomic rocket's plan, with its own margin
-2 blast combat/clear_siege_spot: which support ammo and target suit a spot not yet taken
+2 blast combat/clear_siege_spot: stays, because it asks what a support turret may be told to shoot, and whether something of ours stands by its first target: a turret picks by name, and shot.clear_to_fire judges a gun's shot
 3 blast combat/defense_artillery: stays, because it picks an artillery target and the spot to fire from, not a gun's shot
 2 blast combat/defense_vehicle: stays, because it loads near home with no target known, so what is by the vehicle stays out of its guns
 1 blast combat/wear: stays, because it is putting gear on, so what is by the engineer stays out of its own guns
@@ -135,7 +135,7 @@
 2 gear-choice auto/autopilot_defend: stays, because one is a turret's rounds, and the other (gun_ammo) asks for enough of any kind that hurts what is coming, the soonest made; the better kind is the kit's, and both choose by the figures of knowledge/arms
 1 gear-choice combat/ammo_upgrade: stays, because these are a turret's rounds, not what it carries
 1 gear-choice combat/arm_better: stays, because it only tells the report which gun standing somewhere beats the carried one; combat/gear says what is worn
-5 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
+5 gear-choice combat/clear_estimate: stays, because three are the plans' turret rounds and two the siege plan's pick of gun and rounds for its stand; what is worn and loaded is combat/gear's
 1 gear-choice combat/clear_support: stays, because these are the support turrets' rounds, not what it carries
 5 gear-choice combat/defense_arm: stays, because it picks what to make and says why no ammo is loaded; whether a better gun is worn is gear's to say (would_wear)
 2 gear-choice combat/defense_artillery: stays, because these are a turret's and a vehicle's rounds, not what it carries
