@@ -498,6 +498,7 @@ end
 
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
+local LONG = 30 -- seconds of hand crafting waited for before setting out, not at the spot
 local ASKS = 4 -- times its places are asked for one item in one decision (supply_choice.lua says which)
 
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
@@ -711,6 +712,10 @@ local function get_items(rec, w, list, label, opts)
     -- (Refused, or the game can't start it: said, not waited for in silence.)
     if not crafts_queue.busy(rec) then
       return nil, {code = "for_label", label = label, because = {code = "craft_wont_start", item = crafts[1][1]}}, true
+    end
+    -- (A short craft is done on the way. Six minutes of belts, waited for at the spot, left the drills cold and the labs dry.)
+    if not urgent and crafts_queue.hand_seconds(rec) > LONG then
+      return nil, {code = "for_label", label = label, because = {code = "waiting_for_crafting"}}, true
     end
   end
   return nil, nil, false

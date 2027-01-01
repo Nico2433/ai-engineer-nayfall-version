@@ -303,6 +303,7 @@ async fn body(server: &Server) -> R<()> {
     second::ordered_chest(server).await?;
     place_gets::cases(server).await?;
     second::role_chests(server).await?;
+    second::long_craft(server).await?;
     waits::starved_maker(server).await?;
     waits::spare_maker(server).await?;
     waits::set_aside(server).await?;

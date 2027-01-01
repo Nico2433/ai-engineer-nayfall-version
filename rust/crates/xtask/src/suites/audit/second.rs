@@ -182,3 +182,35 @@ pub(super) async fn role_chests(server: &Server) -> R<()> {
     )
     .await
 }
+
+/// What takes minutes to craft is waited for before setting out, with the rest of the work going on; a short craft is done on the way.
+pub(super) async fn long_craft(server: &Server) -> R<()> {
+    case(
+        server,
+        "long_craft",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil rec.defense = {kit_on = false}
+        e.teleport({0, 0}) e.clear_items_inside()
+        local was, built = rec.auto, rec.built
+        rec.auto, rec.built = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}
+        local AP, said = mod('autopilot'), {}
+        local function ask(n)
+          mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+          e.insert{name = "iron-plate", count = 600}
+          local a, why, busy = AP.get_items(rec, AP.survey(rec), {{"transport-belt", n}}, "x")
+          assert(not a, "the scene: something to fetch")
+          said[#said + 1] = tostring(why and mod('words.init').say(why))
+          return busy, mod('crafts').busy(rec)
+        end
+        local ok, err = pcall(function()
+          local busy, crafting = ask(10)
+          assert(crafting and not busy, "ten belts aren't crafted on the way: " .. said[1])
+          busy, crafting = ask(300)
+          assert(crafting and busy, "it sets out with minutes of belts to craft, and waits for them at the spot: " .. said[2])
+        end)
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil
+        rec.auto, rec.built = was, built e.clear_items_inside()
+        assert(ok, err)"#,
+    )
+    .await
+}
