@@ -439,6 +439,30 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         end) rec.auto = was assert(ok, err)"#,
     )
     .await?;
+    // A line's belts over the engineer's own pole, its neighbours a wire's length off on both sides: the way round goes up first, and what
+    // the pole joined stays joined.
+    bare(
+        "belt_pole_round",
+        r#"local function pole_at(x, y) return own(put("small-electric-pole", x, y)) end
+        local near, old, far = pole_at(0.5, 12.5), pole_at(0.5, 19.5), pole_at(0.5, 26.5)
+        assert(near.electric_network_id == far.electric_network_id, "one line of poles")
+        local places = {} for _, y in ipairs({13.5, 16.5, 19.5}) do for x = -9.5, 9.5 do places[#places + 1] = {"transport-belt", {position = {x = x, y = y}, direction = 4}} end end
+        local function up(steps, n)
+          for i = 1, n do
+            local x = steps[i]
+            if x.action == "pick_up" then s.find_entities_filtered{position = {x.x, x.y}, radius = 0.3, force = f}[1].destroy()
+            elseif x.item ~= "transport-belt" then
+              for _, pl in ipairs(places) do assert(math.abs(pl[2].position.x - x.x) >= 1 or math.abs(pl[2].position.y - x.y) >= 1, "on the line's ground: " .. serpent.line(x)) end
+              own(assert(s.create_entity{name = x.item, position = {x.x, x.y}, force = f}, serpent.line(x)))
+            end
+          end
+        end
+        local steps = mod('autopilot_footprint').clear_way(rec, {{action = "place", item = "transport-belt", x = 0.5, y = 19.5}}, places) local out for i, x in ipairs(steps) do if x.action == "pick_up" then out = i end end
+        assert(out == #steps - 1, "the pole comes out last, before its belt: " .. serpent.line(steps))
+        up(steps, out)
+        assert(not old.valid and near.electric_network_id == far.electric_network_id, "what the pole joined is cut: " .. serpent.line(steps))"#,
+    )
+    .await?;
     // The pairs the ore lines replace come out with the poles that only served them; one that powers or holds something else stays.
     bare(
         "pair_poles",

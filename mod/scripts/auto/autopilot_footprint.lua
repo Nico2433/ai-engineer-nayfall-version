@@ -181,9 +181,9 @@ function P.spent_poles(rec, drill, gone, kept)
 end
 
 -- Place steps with what of the engineer's is in each part's way moved first, right before that part (so
--- drills and furnaces it replaces keep working till then): picked up, and a pole only after a bypass pole
--- that keeps powering what it did (pole_swap) is up, so nothing loses power; with no spot for one it's
--- picked up anyway. What the base runs on stays (the power plant, belts, inserters, assemblers, labs, the
+-- drills and furnaces it replaces keep working till then): picked up, and a pole only after the poles
+-- that take over from it (pole_bypass) are up, so nothing loses power; with no way round it's picked up
+-- anyway. What the base runs on stays (the power plant, belts, inserters, assemblers, labs, the
 -- radar), as does everything the owner built: those steps fail as before.
 function P.clear_way(rec, steps, places)
   local e = rec.entity
@@ -229,8 +229,7 @@ function P.clear_way(rec, steps, places)
           seen[id] = true
           local item = other.prototype.items_to_place_this and other.prototype.items_to_place_this[1]
           if other.type == "electric-pole" then
-            local to = pole_swap(e, other, off())
-            if to and item then
+            for _, to in ipairs(item and pole_bypass(e, other, off()) or {}) do
               out[#out + 1] = {action = "place", item = item.name, x = to.x, y = to.y}
               avoid[#avoid + 1] = {{to.x - 0.5, to.y - 0.5}, {to.x + 0.5, to.y + 0.5}}
             end
