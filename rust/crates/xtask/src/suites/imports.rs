@@ -373,6 +373,26 @@ async fn every(w: &World<'_>) -> R<Value> {
     w.server.lua_json(&format!("{PRE}{EVERY}")).await
 }
 
+/// `every`, once no goal says it is still looking through the base: till it is read, nothing is asked of the owner or said to be kept.
+async fn every_once_read(w: &World<'_>) -> R<Value> {
+    let mut v = every(w).await?;
+    for _ in 0..30 {
+        let looking = v["list"].as_array().is_some_and(|a| {
+            a.iter().any(|g| {
+                g["reason"]
+                    .as_str()
+                    .is_some_and(|r| r.contains("still looking"))
+            })
+        });
+        if !looking {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        v = every(w).await?;
+    }
+    Ok(v)
+}
+
 fn pick(v: &Value, who: u64, item: &str) -> Value {
     v["list"]
         .as_array()
@@ -454,7 +474,7 @@ async fn one_pile(w: &World<'_>) -> R<()> {
     w.game
         .tool_ok("goal", json!({"item": "iron-stick", "per_minute": 10}))
         .await?;
-    let v = every(w).await?;
+    let v = every_once_read(w).await?;
     let (gears, sticks) = (pick(&v, 0, "iron-gear-wheel"), pick(&v, 0, "iron-stick"));
     let parts = gears["parts"]["iron-plate"].as_u64().unwrap_or(0);
     let count = gears["finite"].as_u64().unwrap_or(0);
@@ -546,15 +566,28 @@ async fn helper_yields(w: &World<'_>) -> R<()> {
     w.game
         .tool_ok("goal", json!({"action": "cancel", "id": id}))
         .await?;
-    let late = w
+    let mut late = w
         .lua(&format!(
             "{PRE}local g=mod('goals').add(rec,'iron-stick',10,'PLAYER',nil,'supply:late') rcon.print(g.id..' '..g.status..' '..tostring(g.reason))"
         ))
         .await?;
+    // (While the base is being read again it is refused with that as the reason, and says whose the pile is once it is read.)
+    let new = late.split(' ').next().unwrap_or("").to_string();
+    for _ in 0..30 {
+        if !late.contains("still looking") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        late = w
+            .lua(&format!(
+                "{PRE}for _,g in ipairs(storage.goals[0].list) do if g.item=='iron-stick' and g.status~='CANCELLED' then rcon.print(g.id..' '..g.status..' '..tostring(g.reason)) end end"
+            ))
+            .await?;
+    }
     check!(
         "imports/helper-late",
         !late.starts_with(&format!("{id} "))
-            && late.contains(" BLOCKED ")
+            && late.starts_with(&format!("{new} BLOCKED "))
             && late.contains("kept for the iron-gear-wheel goal"),
         "a new one added later is refused at once: {late}"
     );
@@ -678,7 +711,7 @@ async fn fuel(server: &Server) -> R<()> {
     w.game
         .tool_ok("goal", json!({"item": "stone-brick", "per_minute": 10}))
         .await?;
-    let v = every(&w).await?;
+    let v = every_once_read(&w).await?;
     let goal = pick(&v, 0, "stone-brick");
     let asked = goal["awaits"][0].as_str().unwrap_or("").to_string();
     check!(
@@ -704,7 +737,7 @@ async fn fuel(server: &Server) -> R<()> {
         tokio::time::sleep(Duration::from_secs(1)).await;
         now = server.lua_json(&state).await?;
     }
-    let v = every(&w).await?;
+    let v = every_once_read(&w).await?;
     println!("fuel from the pad ({asked}): {now}");
     check!(
         "imports/fuel",

@@ -450,9 +450,24 @@ local function lost(rec, goal)
   end
 end
 
+-- A waited-for item seen here: kept, so the goal planned again knows it came from elsewhere.
+local function seen_here(rec, item)
+  local handed, key = data().handed or {}, key_of(rec.entity.surface, rec.entity.force)
+  data().handed, handed[key] = handed, handed[key] or {}
+  handed[key][item] = true
+  fuel_tick = nil -- (a fuel answered "none" earlier this tick is asked again)
+end
+
 local function waiting(rec, book, goal)
   if goal.unread then
-    if supply.look_over(rec) then goal.unread = nil goals.replan_now(rec, book) end
+    if supply.look_over(rec) then
+      goal.unread = nil
+      -- (What was handed over meanwhile, or before the ask: the plan made now says the goal lives off it.)
+      for _, item in ipairs(goal.awaits or {}) do
+        if M.have(rec, item) > 0 then seen_here(rec, item) end
+      end
+      goals.replan_now(rec, book)
+    end
     return
   end
   local all, coming, more = true, true, false
@@ -462,12 +477,7 @@ local function waiting(rec, book, goal)
     local rate = M.rate(rec, item)
     if rate == 0 then coming = false end
     if have == 0 and rate == 0 then all = false end
-    if have > 0 then
-      local handed, key = data().handed or {}, key_of(rec.entity.surface, rec.entity.force)
-      data().handed, handed[key] = handed, handed[key] or {}
-      handed[key][item] = true
-      fuel_tick = nil -- (a fuel answered "none" earlier this tick is asked again)
-    end
+    if have > 0 then seen_here(rec, item) end
     local least = goal.short_of and goal.short_of[item]
     if least and (have - claimed(rec, goal, item) >= least or rate - select(2, claimed(rec, goal, item)) > 0) then more = true end
   end
