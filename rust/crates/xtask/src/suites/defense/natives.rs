@@ -404,7 +404,8 @@ pub(super) async fn storm_work(server: &Server) -> R<()> {
             json!({"item": "automation-science-pack", "per_minute": 1}),
         )
         .await?;
-    w.lua("game.speed = 10 rcon.print(1)").await?;
+    // (Noon until the storm of the case: a night of the world's own before it killed it once, and it was waited for to mine.)
+    w.lua("game.speed = 10 game.surfaces.fulgora.daytime = 0 game.surfaces.fulgora.freeze_daytime = true rcon.print(1)").await?;
     let strikes = async |silenced: bool| -> R<(String, Vec<Value>)> {
         // (Mining, in the open: where the goal sends it.)
         server
