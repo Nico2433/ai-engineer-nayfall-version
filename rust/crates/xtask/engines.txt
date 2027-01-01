@@ -6,7 +6,7 @@
 1 admin net/bridge_ops: stays, because it tells the host alone that an app waits: the pairing's rule
 4 admin net/bridge_test_ops: stays, because it is a test case's fake player
 1 blast combat/capsule: stays, because a throw is its own rule (a cloud spares buildings, and the thrower is farther off than a gun)
-1 blast combat/clear_estimate: the atomic rocket's plan, its own margin
+1 blast combat/clear_estimate: stays, because it is the atomic rocket's plan, with its own margin
 2 blast combat/clear_siege_spot: which support ammo and target suit a spot not yet taken
 3 blast combat/defense_artillery: stays, because it picks an artillery target and the spot to fire from, not a gun's shot
 2 blast combat/defense_vehicle: stays, because it loads near home with no target known, so what is by the vehicle stays out of its guns
@@ -51,8 +51,8 @@
 3 destroy production/block_parts: stays, because they are the block's own ghosts (others' are marked `theirs` and left)
 1 seat crew/ship: stays, because it seats the engineer as a cargo pod's passenger
 1 seat job/travel_ride: stays, because it leaves the pod on arrival
-1 enemy combat/clear_estimate: is_enemy is the engine's answer, cease-fire and friends included
-2 enemy combat/clear_late: the order's own answer (clear_estimate.fired_at, above), so the last look takes what the order would have
+1 enemy combat/clear_estimate: stays, because is_enemy is the engine's answer, cease-fire and friends included
+2 enemy combat/clear_late: stays, because it is the order's own answer (clear_estimate.fired_at), so the last look takes what the order would have
 1 first-product core/group: stays, because what a recipe is for is core/proto.product's: the first product only names a fluid's recipe, which has no item
 2 first-product core/smelter: stays, because it is only a tie-break, the recipe named as its main product first
 1 first-product job/kind_mine: stays, because it is what an entity drops when mined, not a recipe's product
@@ -73,7 +73,7 @@
 1 free combat/kit_stock: stays, because a pass that did nothing is remembered as such, and claims nothing
 1 free job/tasks: stays, because it says once that a task waits for another planet, and claims nothing
 1 free tool/tools_deconstruct: stays, because it is a player's tool refusing over an order that runs
-2 guard combat/clear_walk: a sally's end writes `done` on the place it went to: waits for combat/sally's list to join the guard's record
+2 guard combat/clear_walk: stays, because it marks sally's own place done
 6 guard combat/sally: stays, because it is the list of places bitten lately, which combat/guards asks (sally.holds)
 5 guard knowledge/guard_places: stays, because these are an older save's per-engineer lists, taken in once
 1 item-recipe tool/tools_recipes: stays, because it is the last fallback, for a recipe's own name typed as an item
@@ -86,7 +86,7 @@
 1 powered core/smelter: stays, because it asks by id on purpose: a network with nothing producing still counts
 1 powered knowledge/power: stays, because it is the power engine's own side
 3 powered production/cells_labs: stays, because these are its own column's labs and poles; unconnected means nothing powers it
-1 put-down combat/clear_siege: walls put up in a fight, at once and within reach: no walk, no clearing
+1 put-down combat/clear_siege: stays, because walls go up in a fight, at once and within reach: no walk, no clearing
 1 put-down combat/fight_turret: stays, because it is a turret put up in a fight, at once and within reach
 1 put-down combat/storm: stays, because it is a rod put up in a storm, at once and within reach
 3 put-down production/block_taps: stays, because it swaps a belt of a running bus, in one tick or not at all
@@ -136,7 +136,7 @@
 1 gear-choice combat/ammo_upgrade: stays, because these are a turret's rounds, not what it carries
 1 gear-choice combat/arm_better: stays, because it only tells the report which gun standing somewhere beats the carried one; combat/gear says what is worn
 5 gear-choice combat/clear_estimate: the siege's own gun: the siege's; theirs: its turrets' and vehicles' rounds, stays
-1 gear-choice combat/clear_support: theirs: the support turrets' rounds, stays
+1 gear-choice combat/clear_support: stays, because these are the support turrets' rounds, not what it carries
 5 gear-choice combat/defense_arm: stays, because it picks what to make and says why no ammo is loaded; whether a better gun is worn is gear's to say (would_wear)
 2 gear-choice combat/defense_artillery: stays, because these are a turret's and a vehicle's rounds, not what it carries
 7 gear-choice combat/defense_fortify: stays, because these are a turret's rounds, not what it carries

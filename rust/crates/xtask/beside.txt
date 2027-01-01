@@ -19,7 +19,7 @@
 3 order-waits auto/autopilot: stays, because job/jobs_break decides who gets a free engineer; this only weighs whether keep-busy's look is due
 1 order-waits auto/autopilot_decide: stays, because job/jobs_break decides; this is keep-busy's own choice of what to decide next and never cuts an order
 1 order-waits tool/tools: stays, because it refuses a player's tool while their own order is refuelling: nothing takes the engineer
-1 range-margin combat/clear_scan: how far out it stands to take a worm (way 5)
+1 range-margin combat/clear_scan: stays, because the spot it waits at is picked for a fight, out of every reach: not a walk calm judges
 1 range-margin combat/clear_siege: a spot a worm reaches is no stand (way 5)
-1 range-margin combat/clear_siege_spot: a siege's support turret is taken by its own reach (way 5)
-1 range-margin combat/clear_stages: the ground it stands on while a clear waits (way 5)
+1 range-margin combat/clear_siege_spot: stays, because a support turret's ground is picked for a fight, out of every worm's reach: not a walk calm judges
+1 range-margin combat/clear_stages: stays, because the spot it falls back to is picked for a fight, out of the target's reach: not a walk calm judges
