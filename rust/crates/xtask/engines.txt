@@ -77,7 +77,7 @@
 6 guard combat/sally: stays, because it is the list of places bitten lately, which combat/guards asks (sally.holds)
 5 guard knowledge/guard_places: stays, because these are an older save's per-engineer lists, taken in once
 1 item-recipe tool/tools_recipes: stays, because it is the last fallback, for a recipe's own name typed as an item
-2 job-chain combat/defense_reaction: the escape alone cuts a reload: that one slot is read
+2 job-chain combat/defense_reaction: stays, because the escape alone cuts a reload: that one slot is read
 1 job-chain job/tasks: stays, because saves from before 0.2.80 still load, and their chain had that shape
 1 mods net/bridge_ops: stays, because it is its own version, told in the hello
 1 orders job/blueprint_place: stays, because it takes back the marks this blueprint made, on undo
@@ -140,7 +140,7 @@
 5 gear-choice combat/defense_arm: stays, because it picks what to make and says why no ammo is loaded; whether a better gun is worn is gear's to say (would_wear)
 2 gear-choice combat/defense_artillery: stays, because these are a turret's and a vehicle's rounds, not what it carries
 7 gear-choice combat/defense_fortify: stays, because these are a turret's rounds, not what it carries
-2 gear-choice combat/defense_reaction: theirs: a turret's rounds, stays
+2 gear-choice combat/defense_reaction: stays, because it is a turret's rounds, not what it carries
 5 gear-choice combat/defense_upkeep: stays, because these are a turret's rounds, not what it carries
 4 gear-choice combat/defense_vehicle: stays, because these are a vehicle's rounds, not what it carries
 1 gear-choice combat/guards: stays, because these are a turret's rounds, not what it carries

@@ -39,6 +39,7 @@ Date: 26. 12. 2026
     - It can upgrade what it wears: the old armor, gun or grid piece comes off for the craft and the new one goes on.
     - Choose each model's reasoning effort where you choose the model, from the levels that model says it takes.
     - The app saves several games' RCON connections: add yours and a friend's once, then pick one in Settings.
+    - While it follows you, it helps when you attack a nest or a worm, from outside the worms' reach.
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
     - Ordering a goal in a base with many pipes freezes the game for much less.
