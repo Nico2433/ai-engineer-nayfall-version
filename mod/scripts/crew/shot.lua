@@ -60,7 +60,11 @@ function M.clear_to_fire(rec, ammo_name, position, by)
   local body = by.body or e
   local info = threat.ammo(ammo_name)
   -- (With the force's friendly fire off, a shot never hurts what is ours: tested with a shotgun and a wall.)
-  if position and not by.body and info.line and e.force.friendly_fire and arms.own_in_line(e, position, info.scatter, info.strikes) then return false end
+  if position and not by.body and info.line and e.force.friendly_fire then
+    local _, reach = arms.launcher(e.get_inventory(defines.inventory.character_guns), ammo_name)
+    reach = reach or by.range or threat.reach_of(threat.category(ammo_name))
+    if arms.own_in_line(e, position, info.scatter, info.strikes, reach) then return false end
+  end
   if info.own <= 0 then return true end
   -- (A clear's atomic rocket is fired by its own plan, which doesn't ask here.)
   if threat.bomb(ammo_name) and not e.vehicle and not by.body then return false end
@@ -325,6 +329,34 @@ local function engaged(rec, row, index, range)
   end
   return geometry.nearest(row.who(rec, e.position, range), e.position)
 end
+-- Who counts for cutting into a job's shot: everything hostile that walks about, and that it may fire at.
+local function moving(rec, from, range)
+  local e, out = rec.entity, {}
+  for _, u in ipairs(enemies.near(e.surface, e.force, from, range)) do
+    if enemies.moves(u.type) and M.may_shoot(rec, u) then out[#out + 1] = u end
+  end
+  return out
+end
+-- Whether somebody can bite whoever stands at `at` (it, who it follows): dealt with before what is being attacked.
+local function bites_now(rec, at, round)
+  for _, u in ipairs(moving(rec, at, threat.bite_range())) do
+    if threat.can_bite(u, at, round) then return true end
+  end
+  return false
+end
+-- `target` with the gun worth the most against it of those that reach it from here; nil when none does.
+local function shot_at(rec, guns, target)
+  local e = rec.entity
+  local d = util.distance(e.position, target.position)
+  local pick, value = nil, 0
+  for _, s in ipairs(guns) do
+    local v = d <= s.range - 1 and M.clear_to_fire(rec, s.ammo, target.position) and worth(e, s, target) or 0
+    if v > value then pick, value = s, v end
+  end
+  if not pick then return nil end
+  if e.selected_gun_index ~= pick.slot then F.aim(rec, {slot = pick.slot, defence = true}) end
+  return {target = target, slot = pick.slot, range = pick.range, held = rec.engage}
+end
 -- The best gun in hand first (M.select), then what that gun fires at; no target with nothing to fire at, or with no shot it may take.
 local function best(rec, row, ask)
   M.select(rec, ask and ask.without)
@@ -336,18 +368,21 @@ local function best(rec, row, ask)
   local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
   local target = row.order(rec, row, index, range)
   -- (Area weapons stay quiet with its own buildings in their blast.)
-  if target and not M.clear_to_fire(rec, ammo.name, target.position) then target = nil end
+  -- (Refused, another loaded gun that may fire at it takes it: the one kept for something else only when no other may, and
+  -- something can bite it.)
+  if target and not M.clear_to_fire(rec, ammo.name, target.position) then
+    local free, kept_gun = {}, {}
+    for _, s in ipairs((ready(rec, index))) do
+      local to = s.slot == (ask and ask.without) and kept_gun or free
+      to[#to + 1] = s
+    end
+    local got = shot_at(rec, free, target) or kept_gun[1] and bites_now(rec, e.position, 1) and shot_at(rec, kept_gun, target)
+    if got then return got end
+    target = nil
+  end
   -- (Rounds a siege counts on are its own: `reserved`.)
   if target and F.reserved(rec) == ammo.name then target = nil end
   return {target = target, slot = index, range = range, held = rec.engage}
-end
--- Who counts for cutting into a job's shot: everything hostile that walks about, and that it may fire at.
-local function moving(rec, from, range)
-  local e, out = rec.entity, {}
-  for _, u in ipairs(enemies.near(e.surface, e.force, from, range)) do
-    if enemies.moves(u.type) and M.may_shoot(rec, u) then out[#out + 1] = u end
-  end
-  return out
 end
 -- The one that matters most to what is worn (threat.priority).
 local function priority(rec, row, ask)
@@ -467,19 +502,34 @@ local function spare(rec, _, ask)
 end
 local DEFENCE = {who = roaming, order = engaged, gun = best} -- on foot, by itself
 local FEW = 10   -- rounds left in the gun kept for them: under this they are for its own life
--- Whether somebody can bite whoever stands at `at` (it, who it follows): dealt with before what is being attacked.
-local function bites_now(rec, at, round)
+-- Of those who can bite whoever stands at `at` within a round, the one that matters most to what is worn, among those a gun of
+-- `rec`'s reaches from here.
+local function biting(rec, at, round, range)
+  local e, out = rec.entity, {}
   for _, u in ipairs(moving(rec, at, threat.bite_range())) do
-    if threat.can_bite(u, at, round) then return true end
+    if threat.can_bite(u, at, round) and util.distance(e.position, u.position) <= range - 1 then out[#out + 1] = u end
   end
-  return false
+  return out[1] and threat.priority(out, e.position, threat.worn(e), nil, range) or nil
 end
--- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are). The loaded gun worth the most
--- against the worm of the group (the nest, with none) is kept for the group: who comes near is shot with another. Else the group's
--- target (line, worm, nearest), with the best of those that reach it from here; none reaches: its own defence, without the kept one.
+-- Coming up to a group no gun of its reaches yet: a gun held down slows the walk, so only what could bite it within a second.
+local function nearing(rec, from, range)
+  local out = {}
+  for _, u in ipairs(roaming(rec, from, range)) do
+    if threat.can_bite(u, rec.entity.position, 1) then out[#out + 1] = u end
+  end
+  return out
+end
+local function nearest_of(rec, row, _, range) return geometry.nearest(row.who(rec, rec.entity.position, range), rec.entity.position) end
+local NEARING = {who = nearing, order = nearest_of, gun = best}
+-- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are; `ask.hurt`: they are under
+-- BADLY_HURT). The loaded gun worth the most against the worm of the group (the nest, with none) is kept for the group: what can
+-- bite it is shot with another. Else, they badly hurt, what bites them; else the group's target (line, worm, nearest); either with
+-- the best of the guns that reach it from here. None reaches: its own defence, without the kept one; walking up, NEARING's.
 local function kept(rec, row, ask)
   local e = rec.entity
   local guns, widest, round = ready(rec)
+  local closest = geometry.nearest(ask.group, e.position)
+  local reaches = closest and util.distance(e.position, closest.position) <= widest
   local foes = row.who(rec, ask.from, widest, ask)
   local first
   for _, t in ipairs(foes) do
@@ -491,6 +541,10 @@ local function kept(rec, row, ask)
     local v = first and worth(e, s, first) or 0
     if v > most or v == most and own and s.range > own.range then own, most = s, v end
   end
+  if not reaches then
+    local theirs = ask.hurt and not bites_now(rec, e.position, 1) and biting(rec, ask.with, round, widest)
+    return theirs and shot_at(rec, guns, theirs) or best(rec, e.walking_state.walking and NEARING or DEFENCE, own and #guns > 1 and {without = own.slot} or nil)
+  end
   if not own then return best(rec, DEFENCE) end
   if own.count * (prototypes.item[own.ammo].magazine_size or 1) < FEW then
     local got = best(rec, DEFENCE)
@@ -498,24 +552,26 @@ local function kept(rec, row, ask)
     return got
   end
   local other = #guns > 1 and {without = own.slot} or nil
-  if bites_now(rec, e.position, round) or bites_now(rec, ask.with, round) then return best(rec, DEFENCE, other) end
-  local target = row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
-  local pick, value = nil, 0
-  if target then
-    local d = util.distance(e.position, target.position)
-    for _, s in ipairs(guns) do
-      local v = d <= s.range - 1 and M.clear_to_fire(rec, s.ammo, target.position) and worth(e, s, target) or 0
-      if v > value then pick, value = s, v end
-    end
+  if bites_now(rec, e.position, round) then return best(rec, DEFENCE, other) end
+  local target = ask.hurt and biting(rec, ask.with, round, widest)
+    or row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
+  return target and shot_at(rec, guns, target) or best(rec, DEFENCE, other)
+end
+-- Getting away while who it follows is badly hurt (`ask.with`: where they are): with nothing that could bite it within a second,
+-- what bites them comes first, at whatever its guns reach.
+local function fleeing(rec, row, ask)
+  if ask and ask.with and not bites_now(rec, rec.entity.position, 1) then
+    local guns, widest, round = ready(rec)
+    local theirs = biting(rec, ask.with, round, widest)
+    local got = theirs and shot_at(rec, guns, theirs)
+    if got then return got end
   end
-  if not pick then return best(rec, DEFENCE, other) end
-  if e.selected_gun_index ~= pick.slot then F.aim(rec, {slot = pick.slot, defence = true}) end
-  return {target = target, slot = pick.slot, range = pick.range, held = rec.engage}
+  return best(rec, row, ask)
 end
 local ROWS = {
   defence = DEFENCE,
   helping = {who = group, order = line_worm_nearest, gun = kept}, -- beside who it follows, as they attack
-  escape = {who = escaping, order = engaged, gun = best}, -- the same, in an escape
+  escape = {who = escaping, order = engaged, gun = fleeing}, -- the same, in an escape
   seat = {who = roaming, order = priority, gun = seated}, -- by itself, from a vehicle
   cut_in = {who = moving, order = nearest, gun = other}, -- into a job's shot
   siege = {who = group, order = line_worm_nearest, gun = given}, -- a siege's nest

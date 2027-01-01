@@ -129,17 +129,23 @@ local function barred(rec, job, at)
   return true
 end
 
-local EDGE_TICKS = 30 -- the edge of the worms' reach is looked for this often
+local EDGE_TICKS = 30 -- the edge of what reaches the spot behind them is looked for this often
 -- While who it follows attacks nests or worms (knowledge/struck) it goes no nearer than where none reaches: behind them when
--- that spot is out of reach, else as far as that on the way there. Whether it is held back there now.
+-- that spot is out of reach, else as far as that on the way there. Their hits over, the edge stays until nothing reaches that spot,
+-- what runs about there too (calm.short_of): they stop hitting for the biters on them, and still stand there. Whether it is held
+-- back there now.
 local function held_back(rec, job, at)
-  if not struck.by(job.with, 600) then job.edge = nil return false end
+  local helping = struck.helping(rec)
+  if not (helping or job.edge) then return false end
   local e, edge = rec.entity, job.edge
   if not edge or game.tick - edge.tick >= EDGE_TICKS or util.distance(edge.at, at) > FOLLOW_MOVED then
     local spot = behind(e.surface, e.name, at, e.position)
+    local out = calm.may(e, spot, "reload").go -- (out of the worms' reach)
     edge = {tick = game.tick, at = {x = at.x, y = at.y}}
-    if not calm.may(e, spot, "reload").go then edge.spot = calm.short_of(e, spot) or {x = e.position.x, y = e.position.y} end
+    if not (out and helping) then edge.spot = calm.short_of(e, spot, out) or util.pos(e.position) end
+    if out and not helping and util.distance(edge.spot, spot) <= FOLLOW_SLACK then edge = nil end
     job.edge = edge
+    if not edge then return false end
   end
   if not edge.spot then return false end
   if util.distance(e.position, edge.spot) > FOLLOW_SLACK then

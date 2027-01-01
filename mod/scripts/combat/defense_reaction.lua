@@ -11,10 +11,13 @@ local engineer = require("scripts.crew.engineer")
 local motion = require("scripts.crew.motion")
 local M = require("scripts.combat.defense_shared")
 local threat = require("scripts.knowledge.threat")
+local struck = require("scripts.knowledge.struck")
 local locate = require("scripts.core.where")
 local ship = require("scripts.crew.ship")
 local step_pick = require("scripts.combat.step_pick")
-local wrap, choose, by_worms = step_pick.wrap, step_pick.choose, step_pick.by_worms
+local wrap, choose = step_pick.wrap, step_pick.choose
+local burning, hazards, hazards_at, probe, step_toward = step_pick.burning, step_pick.hazards, step_pick.hazards_at, step_pick.probe, step_pick.step_toward
+local widened = step_pick.widened
 local reload_safety = require("scripts.combat.reload_safety")
 local arms = require("scripts.knowledge.arms")
 local flight = require("scripts.knowledge.refuge")
@@ -76,7 +79,7 @@ local function would_flee(rec, list)
   end
   return kept
 end
-local RANGED, range_of, ranged, outruns, standable = flight.RANGED, flight.range_of, flight.ranged, flight.outruns, flight.standable
+local RANGED, range_of, ranged, outruns = flight.RANGED, flight.range_of, flight.ranged, flight.outruns
 -- Where a flight goes is knowledge/refuge's to say: here it is kept while it is good. A place is given up for a reason - they
 -- are between it and the body, or it got home and they are on it still, or the turrets fell - and isn't taken again this
 -- flight: going back and forth goes nowhere and is bitten all the while. A turret right beside is taken whatever was given up,
@@ -180,7 +183,7 @@ local function carried_turret(e)
 end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt, swamped, or under another force's guns), "to turrets" (melee enemies faster than it,
 -- and turrets to fight by: standing loaded ones, or ones it carries), "standing" (the same with no turret to be had), else
--- "fighting" on the move.
+-- "fighting" on the move. `spare`: the ones it carries stay with it.
 -- Whether `en` can hit the engineer where it stands (its own reach plus a little).
 local function reaches_me(e, en)
   return util.distance(e.position, en.position) <= (range_of(en) or 0) + 2
@@ -201,7 +204,7 @@ local function gun_reach(e)
   local gun, slot = e.get_inventory(defines.inventory.character_guns)[i], e.get_inventory(defines.inventory.character_ammo)[i]
   return gun and gun.valid_for_read and arms.range_with(gunproto.attack(gun.prototype), slot.valid_for_read and slot.name or nil) or 15
 end
-local function stance(rec, hostile)
+local function stance(rec, hostile, spare)
   local e = rec.entity
   local list = attackers(e, hostile)
   -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
@@ -223,95 +226,12 @@ local function stance(rec, hostile)
       local _, proto = carried_turret(e)
       -- (A turret a mod would take away where it stands is none.)
       local turret = would_flee(rec, list).turret
-      if turret and turret.valid and util.distance(e.position, turret.position) <= 60 or (proto and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
+      if turret and turret.valid and util.distance(e.position, turret.position) <= 60 or (proto and not spare and not util.kept_out(e.surface, e.force, proto.name, e.position)) then return "to turrets" end
       -- (One that leaves a cloud where it dies isn't met standing: it would die on the engineer, and the cloud open on it.)
       if not threat.death(en.prototype).cloud then return "standing" end
     end
   end
   return "fighting"
-end
-local STEP_DIRS = {}
-for i, name in ipairs(geometry.DIRECTIONS) do STEP_DIRS[i] = {(i - 1) * 45, name} end
--- Burning ground near the engineer (acid splashes, flames: the `fire` entities, any mod's): where not to walk.
--- And the clouds that hurt (a dying toxic biter leaves one, a poison capsule makes one): each as {position, radius}, read from the
--- cloud's own damaging action (data-final-fixes.lua). `pool_reach` (the job's, `widened`): kept on the list, for `burning`.
-local function hazards_at(surface, position, radius, pool_reach)
-  local list = surface.find_entities_filtered{type = "fire", position = position, radius = radius}
-  list.pool_reach = pool_reach
-  if prototypes.mod_data["ai-engineer-clouds"] then
-    for _, c in ipairs(surface.find_entities_filtered{type = "smoke-with-trigger", position = position, radius = radius + 6}) do
-      local info = threat.cloud(c.name)
-      if info and info.harm then list[#list + 1] = {position = c.position, radius = (info.radius or 3) + 1} end
-    end
-  end
-  return list
-end
-local function hazards(e, pool_reach)
-  return hazards_at(e.surface, e.position, 8, pool_reach)
-end
--- Tiles from a pool's middle a body is taken to be in it, until that pool has hurt it from farther: no prototype says how far a
--- pool reaches, and one that later spits came down by is fed by them and hurts where they landed too.
-local POOL = 1.6
--- How far from `pool`'s middle a body is in it, by what the job has seen of it (`seen`: {pool, far} each, or nil). A fire has no
--- unit number: a pool is told by its entity.
-local function pool_far(seen, pool)
-  for _, s in ipairs(seen or {}) do
-    if s.pool == pool then return s.far end
-  end
-  return POOL
-end
--- `seen` with this hit taken in (`source`, if a pool: half a tile past where it hurt) and the pools that are gone dropped.
-local function widened(seen, e, source)
-  if not (source and source.valid and source.type == "fire") then return seen end
-  local far = util.distance(source.position, e.position) + 0.5
-  if far <= pool_far(seen, source) then return seen end
-  local out = {{pool = source, far = far}}
-  for _, s in ipairs(seen or {}) do
-    if s.pool.valid and s.pool ~= source then out[#out + 1] = s end
-  end
-  return out
-end
--- How much of `list` is within `within` of `position`: a fire counts one; a cloud one to three, the deeper in, the more. No `within`:
--- whether a body there is in it, each pool as far as it has shown (`list.pool_reach`).
-local function burning(list, position, within)
-  local n = 0
-  for _, f in ipairs(list) do
-    local d = util.distance(f.position, position)
-    -- (A cloud is a plain table with a radius; a fire is an entity, which has no such field to ask for.)
-    if type(f) == "table" then
-      if d <= math.max(within or POOL, f.radius) then n = n + 1 + 2 * math.max(0, 1 - d / f.radius) end
-    elseif d <= (within or pool_far(list.pool_reach, f)) then
-      n = n + 1
-    end
-  end
-  return n
-end
--- The eight directions as the walk can take them: whether the step ahead is ground to stand on, and what burning ground costs on
--- it (the step ahead and the one after); standing in it already, the way out matters more than the way wanted. One probe is eight
--- searches of the ground, so a fight takes one every 10 ticks and chooses from it every 5 (`choose`).
-local function probe(e, fires)
-  fires = fires or hazards(e)
-  local inside = burning(fires, e.position) > 0
-  local worms = how_near.worms_by(e)
-  local out = {}
-  for i, d in ipairs(STEP_DIRS) do
-    local a = math.rad(d[1])
-    local target = {x = e.position.x + math.cos(a) * 1.6, y = e.position.y + math.sin(a) * 1.6}
-    local entry = {a = a, dir = defines.direction[d[2]], free = false, cost = 0}
-    if standable(e, target) then
-      local on = burning(fires, target)
-      local further = {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}
-      local beyond = burning(fires, further)
-      entry.enters, entry.leaves = by_worms(worms, e.position, target, further)
-      entry.free, entry.cost = true, (inside and 2 or 1.5) * math.min(on, 3) + (inside and 1 or 0.5) * math.min(beyond, 3)
-    end
-    out[i] = entry
-  end
-  return out
-end
--- The best of the eight directions toward (dx, dy) whose next step is ground to stand on, keeping off burning ground.
-local function step_toward(e, dx, dy, fires)
-  return (choose(probe(e, fires), math.atan2(dy, dx)))
 end
 local function nearest_of(e, list) return geometry.nearest(list, e.position) end
 -- Where to walk while fighting on the move, as a direction: never standing still while something can shoot it. Spit and worm
@@ -435,7 +355,35 @@ local function evade(rec, job, tag)
   job.kind = "evade"
   job.defense = "evade"
   job.started, job.last_seen = game.tick, game.tick
+  -- (Begun while it helps, it keeps helping's count when they stop hitting: those about are no more after it than before.)
+  job.helped = struck.helping(rec) and true or nil
   jobs.over(rec, tag or "evade", job)
+end
+-- Whether `en` is after `e` or what it sits in: what distracts it says before what it was told.
+local function after(en, e)
+  local c = en.commandable
+  local order = c and (c.distraction_command or c.command)
+  local at = order and order.target
+  return at ~= nil and (at == e or at == e.vehicle)
+end
+-- Whether it helps who it follows, or got away while it did and isn't back yet.
+local function beside(rec) return struck.helping(rec) ~= nil or rec.job ~= nil and rec.job.helped == true end
+-- Which of `list` send it off before a hit, or hold its escape. While it helps who it follows (struck.helping) only what can bite
+-- IT: within a second anything, in the second after only what is after it, and the worms and guns that have it in reach. Biters on
+-- them are no attack on it (one that turns round counts from a second off). How it flees counts all.
+local function counted(rec, list)
+  if not beside(rec) then return list end
+  local e, out = rec.entity, {}
+  for _, en in ipairs(list) do
+    local at = e.position
+    if enemies.is_gun(en.type) or threat.can_bite(en, at, 1) or (threat.can_bite(en, at, 2) and after(en, e)) then out[#out + 1] = en end
+  end
+  return out
+end
+-- No turrets are put down to help: whether those it carries stay with it, in an escape (`job`) until something bites it.
+local function spares(rec, job)
+  local bit = ((rec.defense or {}).hit or {}).tick or -1
+  return beside(rec) and (not job or job.early and bit < job.started) or false
 end
 -- Before the first hit: its gun has `target` in reach (`look`, every 15 ticks). What a
 -- player does is not stand and trade shots but keep the distance while shooting, so the same reaction as under a hit begins now
@@ -448,7 +396,9 @@ function M.engaged(rec, target)
   if game.tick < (d.calm_until or 0) then return end
   if not enemies.moves(target.type) then return end
   local hostile = hostile_near(e, 32)
-  local now = stance(rec, hostile)
+  -- (Its gun may reach farther than it looks round: nothing near that would attack it, nothing to leave for.)
+  if #counted(rec, attackers(e, hostile)) == 0 then return end
+  local now = stance(rec, hostile, spares(rec))
   if now == "standing" then return end
   rec.defense = d
   M.kit_comes_on(d)
@@ -717,17 +667,20 @@ jobs.kinds.evade = {
         for _, en in ipairs(job.snap) do if en.valid then hostile[#hostile + 1] = en end end
       end
       local list = attackers(e, hostile)
-      if M.flight_over(job, list, now) then
+      if M.flight_over(job, counted(rec, list), now) then
         (rec.defense or {}).calm_until = now + CALM
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped, turrets_left = take_back(rec, job)}
       end
       local fires = hazards(e, job.pool_reach)
       local inside = burning(fires, e.position) > 0
       if full or not job.stance then
-        local now_, guns = stance(rec, hostile)
+        local spare = spares(rec, job)
+        local now_, guns = stance(rec, hostile, spare)
         -- (Once out of their range it doesn't go back to fight them.)
         if guns then job.keep = "retreating" end
         job.stance = job.keep or now_
+        -- (Nothing to gain by moving any more: it helps from where it stands.)
+        if spare and job.stance == "standing" then return {survived = true, health = math.floor(e.health)} end
       end
       if job.stance == "fighting" then
         rec.defense = rec.defense or {}

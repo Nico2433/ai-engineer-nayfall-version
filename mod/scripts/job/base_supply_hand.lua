@@ -91,13 +91,13 @@ return function(M, H)
     return m.unit_number ~= nil and m.type ~= "cargo-landing-pad" and anothers(rec, m.unit_number, containers.is_chest(m.type))
   end
 
-  -- Whether the hand refused `rec` this building on its last trip and still would (`rec.refused`: by unit number, what it was taken for). It opens
+  -- Whether the hand refused `rec` this building on its last trip and still would (`rec.hand_refused`: by unit number, what it was taken for). It opens
   -- again once the answer is another one: a mark, a goal or the setting changed.
   function M.refused(rec, m)
-    local no = rec.refused and rec.refused[m.unit_number]
+    local no = rec.hand_refused and rec.hand_refused[m.unit_number]
     if not no then return false end
     if not M.may_take(rec, m, no.as, nil, no.item) then return true end
-    rec.refused[m.unit_number] = nil
+    rec.hand_refused[m.unit_number] = nil
     return false
   end
 
@@ -242,9 +242,9 @@ return function(M, H)
     if not ok then
       -- (Not gone to again before that changes: M.barred. What is gone since is dropped.)
       local kept = {}
-      for unit, no in pairs(rec.refused or {}) do if no.entity.valid then kept[unit] = no end end
+      for unit, no in pairs(rec.hand_refused or {}) do if no.entity.valid then kept[unit] = no end end
       if m.valid and m.unit_number then kept[m.unit_number] = {entity = m, as = as, item = item} end
-      rec.refused = kept
+      rec.hand_refused = kept
       util.unexpected("taking " .. item .. " from the " .. (m.valid and (m.name .. " at " .. geometry.short_text(m.position)) or "building"), words.say(why))
       return 0, why
     end

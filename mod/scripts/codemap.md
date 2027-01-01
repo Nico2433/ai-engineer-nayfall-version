@@ -88,8 +88,8 @@ Data decides, words only tell (docs/architecture.md).
 | `crew/engineer_care.lua` | When unarmored, chooses held armor before hand-craftable armor from the prototypes; fish and healing |
 | `crew/engineer_kit.lua` | The starting kit, by planet |
 | `crew/engineer_migrate.lua` | Old saves: engineers get ids, and a home that is another planet's becomes one of its own planet |
-| `crew/engineer_reflex.lua` | Shooting back at the nearest enemy |
-| `crew/shot.lua` | What it fires at and with which gun: the gun in hand, the priority target; doesn't shoot when it would hit its own, nor by itself at a player who hasn't struck it |
+| `crew/engineer_reflex.lua` | Shooting back at the nearest enemy, or beside who it follows; lets go of a held trigger when somebody of ours walks into the line |
+| `crew/shot.lua` | What it fires at and with which gun: the gun in hand, the priority target; doesn't shoot when it would hit its own, nor by itself at a player who hasn't struck it; keeps the priority gun for the nests and worms of who it follows |
 | `crew/roster.lua` | Selection, creation, removal, naming, assignment and `/ai color` for the selected engineer's owner |
 | `crew/memory.lua` | Chests by role, vehicles, places with a radius, ship, orders, notes; `followed` checks a guest's access |
 | `crew/memory_stores.lua` | Which chest takes or gives an item (arm, stow, returns) |
@@ -227,7 +227,7 @@ To add a job kind:
 | `knowledge/base_types.lua` | What a base is made of, by the game's types, read from its prototypes: what is watched for bites and losses |
 | `knowledge/guard_places.lua` | The places guarded (`storage.guard`): what was lost, bitten, damaged or has the cloud at it, ordered rings, what was spent |
 | `knowledge/raids.lua` | What there is of a raid: an attacker's group, what the spawners keep out, the nests of a reading that reach a spot |
-| `knowledge/struck.lua` | Who hit which nest or worm and when (told by the damage event, nothing looked for): the nests and worms round what a body or its player hit lately, which says that somebody followed is attacking |
+| `knowledge/struck.lua` | Who hit which nest or worm and when (told by the damage event, nothing looked for): the nests and worms round what a body or its player hit lately, which says that somebody followed is attacking, and whom the engineer helps now |
 | `knowledge/reach.lua` | What the force can really make where it stands |
 | `knowledge/reach_salvage.lua` | What only comes out of a recycler, and the step that gives it |
 | `knowledge/remnants.lua` | Remnants a character can mine (some mods give the nests' corpses products): which by the prototype, where they lie, what leaves them. No source of anything planned |
@@ -259,7 +259,7 @@ To add a job kind:
 | `knowledge/threat.lua` | What weapons do and what enemies resist, from prototypes |
 | `knowledge/threat_first.lua` | Which enemy comes first: whoever can bite already, then what it deals and how soon it is on us (part of `threat`) |
 | `knowledge/arms.lua` | The one owner of which ammo, gun or turret |
-| `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, and the trees and rocks that take a flying round that doesn't pierce |
+| `knowledge/arms_line.lua` | What stands in a line of fire: what of ours it would hit, whether anybody of ours who moves is about, and the trees and rocks that take a flying round that doesn't pierce |
 | `knowledge/milestones.lua` | What comes next on other planets; expiring skips and outstanding import requests |
 | `knowledge/churn.lua` | A build that puts the same part down again and again: counted at every part placed, the job ends as failed |
 
@@ -445,7 +445,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `combat/defense_volley.lua` | Group fire for artillery and `clear`: aim, shells in flight, reload walks and mode restoration |
 | `combat/defense_attack.lua` | What counts as an attack; records base attacks, marks repairs and checks trips away from the fight; a building a vehicle of ours ran into is noted |
 | `combat/defense_reaction.lua` | What it does when attacked: the hits on it and its vehicle, and getting away |
-| `combat/step_pick.lua` | Which of the eight probed directions a step takes |
+| `combat/step_pick.lua` | Where a step can go: the eight directions, what burning ground and worms cost on each, and which one it takes |
 | `combat/defense_vehicle.lua` | Vehicle weapons and loading |
 | `combat/mend.lua` | Mending a damaged building of ours by hand: the job `repair` and the look that starts it |
 | `combat/vehicle.lua` | The `drive` tool |

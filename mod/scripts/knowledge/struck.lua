@@ -126,4 +126,15 @@ function M.by(body, ticks)
   return out[1] and out or nil
 end
 
+local HELPS = 600 -- ticks after a hit of theirs that it still helps them
+
+-- Whom it helps now, {with = who it follows, group = the nests and worms they are at}; nil when nobody. Also with the follow set
+-- aside (an escape): the shot, the edge and the escape all ask this.
+function M.helping(rec)
+  local job = chain.find(rec, function(j) return j.kind == "follow" end)
+  local with = job and job.with
+  local group = with and with.valid and M.by(with, HELPS)
+  return group and {with = with, group = group} or nil
+end
+
 return M

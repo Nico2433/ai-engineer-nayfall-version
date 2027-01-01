@@ -1,12 +1,31 @@
 -- Its own defence: aiming at the biter that matters most (on foot with no gun picked: the nearest), a vehicle's gun reach (hooks set by defense/kit/capsule are read through the facade).
 local containers = require("scripts.core.containers")
+local threat = require("scripts.knowledge.threat")
 local gunproto = require("scripts.core.gun_proto")
 local arms = require("scripts.knowledge.arms")
+local arms_line = require("scripts.knowledge.arms_line")
 local struck = require("scripts.knowledge.struck")
 local BADLY_HURT = require("scripts.crew.shot").BADLY_HURT
 local M = {}
 local F -- (the engineer facade: its hooks shoot_guard, wear_best, choose, use_capsules are read through it when called)
 function M.init(facade) F = facade end
+
+-- A look comes every 15 ticks and the trigger stays held between, at the same point, while somebody of ours walks several tiles. So
+-- with pellets going and somebody of ours that moves within their reach, the same question is asked again every tick (jobs.tick).
+function M.hold_line(rec)
+  local e = rec.entity
+  if not (e and e.valid) or e.shooting_state.state == defines.shooting.not_shooting then return end
+  local v = e.vehicle
+  local slot = (v or e).selected_gun_index
+  local inv = v and containers.ammo_of(v) or not v and e.get_inventory(defines.inventory.character_ammo)
+  local ammo = slot and inv and inv[slot]
+  if not (ammo and ammo.valid_for_read and threat.ammo(ammo.name).line) then return end
+  local reach = v and M.vehicle_range(v) or select(2, arms.launcher(e.get_inventory(defines.inventory.character_guns), ammo.name))
+  if arms_line.ours_about(e, (reach or 40) + 4) and not F.shoot_guard(rec, ammo.name, e.shooting_state.position) then
+    e.shooting_state = {state = defines.shooting.not_shooting}
+    rec.shooting = nil
+  end
+end
 
 -- A character without a player never shoots by itself: aim at the nearest biter within gun range.
 -- Nests and worms are left alone (shooting them with a pistol only starts a fight it can't win).
@@ -98,10 +117,14 @@ function M.sight(rec)
   -- (Which gun is in hand and what it fires at are one choice, crew/shot's.)
   local job = rec.job
   local purpose, ask = job and job.kind == "evade" and "escape" or "defence", nil
-  -- (Following somebody who attacks a nest or a worm: it helps them.)
-  local with = job and job.kind == "follow" and job.with
-  local group = with and with.valid and struck.by(with, 600)
-  if group then purpose, ask = "helping", {group = group, with = with.position, from = e.position} end
+  -- (Following somebody who attacks a nest or a worm: it helps them, in an escape too while they are badly hurt.)
+  local beside = job and struck.helping(rec)
+  local hurt = beside and beside.with.health < beside.with.max_health * BADLY_HURT
+  if beside and job.kind == "follow" then
+    purpose, ask = "helping", {group = beside.group, with = beside.with.position, from = e.position, hurt = hurt}
+  elseif hurt and purpose == "escape" then
+    ask = {with = beside.with.position}
+  end
   local got = F.choose(rec, purpose, ask)
   if got.few then job.few = got.few end -- (following tells of it: job/kind_walk)
   return {target = got.target}

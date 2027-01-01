@@ -318,8 +318,8 @@ function M.would_help(v) return words.say(M.help(v)) end
 -- A spot on the straight way to `to`, as far along as can be found, where the walk isn't death and nothing has it in reach that is
 -- nearer to it than here: a worm's or gun's reach, or a unit's and a second's run for one not on it yet. Or nil. Found by halving, as each try costs a walk: it may not be the farthest that would do.
 -- Never one past a sure death: the reach rule keeps it from stopping inside a worm's circle (where `judged`, which counts only the
--- walking, may pass it), and a spot past the whole circle has all of it in its `judged` walk.
-function M.short_of(e, to)
+-- walking, may pass it), and a spot past the whole circle has all of it in its `judged` walk. `too`: `to` itself will do as well.
+function M.short_of(e, to, too)
   local from, list = e.position, about(e, to)
   local d = geometry.distance(from, to)
   local reaching = {}
@@ -341,7 +341,7 @@ function M.short_of(e, to)
     end
     return judged(e, spot, false, list) ~= "death"
   end
-  local low, high, found = 1, math.floor(d / STEP_BACK), nil
+  local low, high, found = too and 0 or 1, math.floor(d / STEP_BACK), nil
   while low <= high do
     local mid = math.floor((low + high) / 2)
     local spot = geometry.toward(from, to, d - mid * STEP_BACK)

@@ -84,6 +84,8 @@ flowchart TD
   come -->|on another planet| stand[Waits where it is; says so after 10 s]:::act
   which -->|follow| follow[Stays a few tiles behind them, until something else is asked]:::act
   follow -->|"dead, offline or on another planet"| stand
+  follow -->|"they attack a nest or a worm"| help[Stops short of the worms' reach and shoots at what they attack]:::act
+  help -->|"their hits are over and nothing reaches the spot behind them"| follow
   stand -->|they are back| which
   stand -->|10 minutes| gone
   classDef start fill:#cfe2ff,stroke:#2f6fd0,color:#111
@@ -100,8 +102,11 @@ flowchart TD
 | `arm`, `wait` | `job/jobs.lua` `start_after` | `tasks/cuts` |
 | `which`, `come`, `came` | `job/kind_walk.lua` `kind_come.start`, `kind_come.tick` | `roster/follow` |
 | `follow`, `stand`, `gone` | `job/kind_walk.lua` `kind_follow.start`, `kind_follow.tick`, `await`, `loops` | `roster/follow` |
+| `help` | `knowledge/struck.lua` `helping`; `job/kind_walk.lua` `held_back`; `crew/shot.lua` `kept` | `defense/helping`, `defense/helpedge`, `defense/helphurt` |
 
 A newer order to come, follow or clear takes the place of the one that waits for the arming; the arming goes on (`tasks/follow-along`). Two engineers never follow each other, in a ring of any length: refused at the start, or ended when it comes to be.
+
+What it shoots and when it gets away while it helps: [how it helps who it follows](../decisions.md#combat).
 
 ## Vehicles
 

@@ -117,12 +117,12 @@ As of 0.3.0. An engine here **evaluates** (says how things are), **decides** (sa
 | Danger | `knowledge/danger`, `knowledge/calm`, `knowledge/refuge` | danger evaluates a spot; calm evaluates a way and also decides who goes; refuge says where to run |
 | Who may talk to the engineer or use it, who is an enemy | `core/access`, `core/enemies` | decide |
 | Which ammo and turret | `knowledge/arms` (values: `knowledge/threat`) | decides |
-| What is fired at, with which gun | `crew/shot`; `crew/engineer_reflex` | shot decides; the reflex holds the trigger and the gun in hand |
+| What is fired at, with which gun | `crew/shot`; `crew/engineer_reflex` | shot decides; the reflex holds the trigger and the gun in hand. Beside who it follows as they attack (`knowledge/struck` says whom and what), shot keeps the priority gun for their nests and worms |
 | Which guns are carried, with which rounds | `combat/gear`, `combat/wear` | gear decides; wear puts it on |
 | Whether a fight on foot is won, how many turrets it takes | `combat/match`, `combat/turret_need` | evaluate |
 | How a clear takes a nest, and whether it may die there | `combat/clear_estimate` | evaluates and decides. Where a siege stands and leaps to is `combat/clear_siege_spot`'s and `clear_siege_leap`'s |
 | Who sees to an attack, with how many turrets | `combat/guards` | decides; keep-busy makes the trip (`auto/autopilot_defend`) |
-| Getting away | `combat/defense_reaction` | decides and acts. A siege steps out of a reach and off fire by itself (`combat/clear_siege`) |
+| Getting away | `combat/defense_reaction` | decides and acts. While it helps who it follows it leaves early only for what can bite it, and puts no turrets down before a hit. A siege steps out of a reach and off fire by itself (`combat/clear_siege`) |
 | Turrets' rounds, damaged buildings | `combat/defense_upkeep`, `combat/mend` | decide and act |
 
 | Layer | Today |
