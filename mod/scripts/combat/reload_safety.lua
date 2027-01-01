@@ -78,11 +78,7 @@ end
 -- A gun that covers the turret wants a safe side. Units are come through by the engineer's own guns (combat/match.lua) or by
 -- the turrets once loaded; what can't be read of one is a no.
 function M.ask(rec, e, t, ammo, turrets)
-  local units, gun = {}, how_near.may(e, t.position, "reload").thing
-  for _, foe in ipairs(enemies.near(e.surface, e.force, t.position, FARTHEST)) do
-    local d = util.distance(foe.position, t.position)
-    if enemies.is_roaming(foe.type) and d <= NEAR then units[#units + 1] = foe end
-  end
+  local units, gun = how_near.fought(e, t)
   if gun then
     local from = M.far_side(e, t)
     if from then return true, from end

@@ -749,4 +749,15 @@ function M.at(entity, purpose, types, attacking)
   return M.foe(entity.surface, entity.force, entity.position, purpose, types, attacking) ~= nil
 end
 
+-- What a turret `t` has to fight now: the enemy units by it, and the gun that covers it (nil: none). One answer for whether a
+-- walk to load it is safe (combat/reload_safety) and whether its insert is a turret's reload or an errand (job/jobs_walking).
+function M.fought(e, t)
+  local units = {}
+  for _, foe in ipairs(enemies.near(e.surface, e.force, t.position, 60)) do
+    local dx, dy = foe.position.x - t.position.x, foe.position.y - t.position.y
+    if enemies.is_roaming(foe.type) and dx * dx + dy * dy <= M.turret * M.turret then units[#units + 1] = foe end
+  end
+  return units, M.may(e, t.position, "reload").thing
+end
+
 return M
