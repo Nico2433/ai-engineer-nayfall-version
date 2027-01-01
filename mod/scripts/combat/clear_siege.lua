@@ -204,7 +204,9 @@ local function fortify_siege(rec, job)
         end
       end
     end
-    if #job.siege.support < sup.n and not job.siege.told_room and e.get_item_count(sup.item) > 0 and util.turret_spare(e, sup.ammo) > 0 then
+    -- (Only where a nest is within its reach from the stand: farther off none goes up behind the turrets, room or not.)
+    if #job.siege.support < sup.n and not job.siege.told_room and util.distance(job.stand, first) <= sup.range
+      and e.get_item_count(sup.item) > 0 and util.turret_spare(e, sup.ammo) > 0 then
       job.siege.told_room = true
       util.emit(rec.id, "goal_note", {goal = job.describe, item = "clear",
         result = words.say({code = "support_no_room", item = sup.item, laid = #job.siege.support, n = sup.n})})
