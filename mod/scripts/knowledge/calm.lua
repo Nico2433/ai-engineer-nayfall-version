@@ -37,6 +37,8 @@ local AROUND = 8 -- tiles past an enemy's own reach: the engineer's next steps, 
 -- (An artillery turret's reach is no matter of standing near: it would make every look a look at half the map.)
 local ARMS = {"unit", "turret", "ammo-turret", "electric-turret", "fluid-turret"}
 local GUNS = {table.unpack(ARMS, 2)}
+local THEIRS = {} -- (a worm's type is "turret")
+for _, t in ipairs(GUNS) do if t ~= "turret" then THEIRS[#THEIRS + 1] = t end end
 local THIN = 3 -- tiles between the points of a path that are judged: a path has one a tile, and each is a look at every gun
 
 local function range_of(proto)
@@ -421,12 +423,12 @@ local function clear_row(e, o)
   return {go = thing == nil, thing = thing}
 end
 -- "reload": neither `to` nor the way `path` to it, when given, is within reach of a worm or another's gun. (Units a reload weighs by
--- its own guns and the turrets': combat/reload_safety.)
+-- its own guns and the turrets': combat/reload_safety.) `theirs`: of another force's guns only, no worm's.
 local function reload_row(e, to, o)
   local points = o.path or {to, to}
   local far = 0
   for _, p in ipairs(points) do far = math.max(far, geometry.distance(to, p)) end
-  local thing = passed(points, enemies.near(e.surface, e.force, to, far + 64, GUNS))
+  local thing = passed(points, enemies.near(e.surface, e.force, to, far + 64, o.theirs and THEIRS or GUNS))
   return {go = thing == nil, thing = thing}
 end
 

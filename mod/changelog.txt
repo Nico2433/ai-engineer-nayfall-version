@@ -156,6 +156,7 @@ Date: 26. 12. 2026
     - Stepping out of acid, it no longer stops while the pool still reaches it: a pool that later spits fed reaches farther.
     - A siege no longer walks into a roused nest with its turrets in the pack: it holds its fire on the way in, and puts them up where it stands when something it can't meet comes.
     - A siege now takes its stand out of reach of other groups' worms whenever there is such a spot.
+    - It leaves alone a nest whose every side another force's guns reach, and says which gun and where.
     - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.
     - Fulgora: a sorting cell that once found no room for its drill at a scrap patch looks there again, instead of never.
     - With a mod's 2x2 assembling machines, no inserter is put off a parts belt where it would miss the machine.

@@ -1496,6 +1496,7 @@
     "OFF_FIRE": "number",
     "clear_to_lay": "function",
     "gap": "function",
+    "gun_round": "function",
     "leap_spot": "function",
     "least_reach": "function",
     "movers": "function",
@@ -1504,7 +1505,8 @@
     "safe_names": "function",
     "stands_of": "function",
     "step_out": "function",
-    "support_spot": "function"
+    "support_spot": "function",
+    "under_gun": "function"
   },
   "clear_stages": {
     "aim": "function",
@@ -1710,6 +1712,7 @@
     "turret_resisted": "function",
     "turret_too_many": "function",
     "turrets_kept_out": "function",
+    "under_gun": "function",
     "unread_ammo": "function",
     "unread_body": "function",
     "unread_feet": "function",

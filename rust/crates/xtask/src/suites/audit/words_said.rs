@@ -144,6 +144,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "siege_cant_hurt", gun = "shotgun", what = "behemoth-worm-turret"}, "siege: shotgun can't hurt a behemoth-worm-turret"},
           {{code = "siege_no_turret"}, "siege: no turret to hold the waves can be made yet"},
           {{code = "siege_no_ground", depth = 30}, "siege: no turret can stand on the ground at 30 tiles from the nest, whichever side"},
+          {{code = "under_gun", gun = "gun-turret", force = "rival", at = {x = 1.5, y = -2}}, "the gun-turret of force rival at {x = 1.5, y = -2} reaches every side I could fight this nest from, so I leave the nest alone while that gun stands"},
           {{code = "siege_with_short", gun = "rocket-launcher", because = {code = "clear_short", parts = {{item = "gun-turret", more = 3, need = 5, have = 2}, {item = "firearm-magazine", more = 40, need = 50, have = 10}}}}, "siege with rocket-launcher: short 3 gun-turret (5 wanted, 2 held or makeable from the pack), 40 firearm-magazine (50 wanted, 10 held or makeable from the pack)"},
           {{code = "may_end_short", have = 60, shots = 50}, "I have 60 rounds for about 50 shots, and biters in the way may take half: I may end short of the last nest"},
           {{code = "siege_left", nests = 1, worms = 2, at = {x = 1.5, y = -2}}, "1 nest and 2 worms left at {x = 1.5, y = -2}"},

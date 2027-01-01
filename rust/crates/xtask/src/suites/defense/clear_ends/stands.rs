@@ -1,4 +1,4 @@
-//! Where a siege of a `clear` stands and what it lays there. `CASE=clearwormfirst,clearearly,clearwalls`.
+//! Where a siege of a `clear` stands and what it lays there. `CASE=clearwormfirst,clearearly,clearwalls,clearguns`.
 
 use super::*;
 
@@ -6,6 +6,9 @@ use super::*;
 pub(super) async fn cases(session: &Session, options: impl Fn() -> StartOptions) -> R<()> {
     if wanted("clearwormfirst") {
         session.server(options(), worm_first).await?;
+    }
+    if wanted("clearguns") {
+        session.server(options(), their_guns).await?;
     }
     if wanted("clearearly") {
         session.server(options(), early).await?;
@@ -165,6 +168,37 @@ async fn walls(server: &Server) -> R<()> {
         case,
         stand != "0 0" && stand.ends_with(" 0") && end.contains("fixture-wall"),
         "the strong walls stand, and are named: {stand}; {end}"
+    );
+    Ok(())
+}
+
+/// Another force's guns reach every side of a nest, where a siege would stand and where turrets would: it is left alone, and the
+/// answer names the gun. With one side free of them it is taken.
+async fn their_guns(server: &Server) -> R<()> {
+    let case = "defense/clearguns";
+    let feed = kitnext::world(server).await?;
+    clusters(server, "{{80,0}}", "{'stone-wall',40}").await?;
+    modl(server, "local s=game.surfaces[1] if not game.forces.rival then game.create_force('rival') end \
+        for i=0,11 do local a=math.rad(i*30) local t=s.create_entity{name='gun-turret',position={80+28*math.cos(a),28*math.sin(a)},force='rival'} t.insert{name='firearm-magazine',count=20} end rcon.print(1)").await?;
+    let order = json!({"x": 80, "y": 0, "radius": 20});
+    let no = match tool(&feed, "clear", order.clone()).await {
+        Ok(started) => format!("started: {started}"),
+        Err(why) => why.to_string(),
+    };
+    println!("{case}: {no}");
+    check!(
+        case,
+        no.contains("gun-turret of force rival") && no.contains("leave the nest alone"),
+        "refused, and the gun named: {no}"
+    );
+    modl(server, "local r=storage.engineers[0] assert(not r.job,'a job all the same') \
+        for _,t in pairs(r.entity.surface.find_entities_filtered{force='rival'}) do if t.position.x<80 then t.destroy() end end rcon.print(1)").await?;
+    let yes = tool(&feed, "clear", order).await?;
+    println!("{case}: {yes}");
+    check!(
+        case,
+        yes["first"]["method"] == json!("siege"),
+        "a side is free of them, so it is besieged: {yes}"
     );
     Ok(())
 }

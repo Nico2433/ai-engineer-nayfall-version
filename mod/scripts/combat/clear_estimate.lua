@@ -143,7 +143,7 @@ local function turret_plan(rec, group, without)
     lacking(e, short, parts, turret, n, turrets)
     lacking(e, short, parts, ammo, magazines, rounds, true)
     short.way, short.said = {code = "way_turrets", turret = turret}, {code = "clear_short", parts = parts}
-    short.rounds = rounds < magazines and ammo or nil
+    short.rounds, short.range = rounds < magazines and ammo or nil, ap.range
     return nil, short.said, short
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
@@ -534,6 +534,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     if not (spot and spot.reached) then
       return nil, {code = "siege_no_ground", depth = math.floor(pos.depth)}
     end
+    if spot.under then return nil, siege_spot.under_gun(spot.under) end
     if not spot.leaps then lay, hold = found, full end -- (a gun with little to spare stands as ever, with any support)
     rounds = own_shots + spot.blocked
     -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
@@ -690,6 +691,13 @@ local function choose_way(rec, job, group)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   table.insert(reasons, job.artillery_why or {code = "no_artillery_in_range"})
   local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
+  local gun -- (another force's, where the turrets would be laid, on every side)
+  if plan or lacks then
+    local range = (plan or lacks).range
+    local _, _, _, first = positions(rec.entity, group, range)
+    gun = siege_spot.gun_round(rec.entity, first.position, range + 5)
+    if gun then plan, no, lacks = nil, siege_spot.under_gun(gun), nil end
+  end
   local turret_no = no
   -- A siege first when its gun reaches past all of them by enough to go by leaps, with rounds enough: it never stands in any reach.
   -- With less to spare, or short of rounds, the assault's cost decides; the estimate of both goes with it.
@@ -714,6 +722,13 @@ local function choose_way(rec, job, group)
     if not pick_siege then plan.method, plan.estimate = "turrets", siege.estimate return plan end
     siege.method, siege.estimate.support = "siege", siege.support_left and words.say(siege.support_left)
     return siege
+  end
+  -- (Every side of it is in the reach of another force's gun: it is left alone, and which gun is said. Nor on foot or in a vehicle.)
+  local under = gun and no or siege_no and siege_no.code == "under_gun" and siege_no
+  if under and not plan then
+    local short = siege_lacks or lacks
+    local first = short and {code = "with_way", way = short.way, dry = short.dry, said = short.said}
+    return nil, first and {code = "reasons_joined", list = {first, under}} or under, short
   end
   if siege_no then table.insert(reasons, siege_no) end
   if plan and not blocked then plan.method = "turrets"; return plan end

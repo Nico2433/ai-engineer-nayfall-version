@@ -74,6 +74,9 @@ return {
   siege_cant_hurt = function(r) return "siege: " .. r.gun .. " can't hurt a " .. r.what end,
   siege_no_turret = function() return "siege: no turret to hold the waves can be made yet" end,
   siege_no_ground = function(r) return "siege: no turret can stand on the ground at " .. r.depth .. " tiles from the nest, whichever side" end,
+  under_gun = function(r)
+    return "the " .. r.gun .. " of force " .. r.force .. " at " .. serpent.line(r.at) .. " reaches every side I could fight this nest from, so I leave the nest alone while that gun stands"
+  end,
   siege_with_short = function(r, to, say) return "siege with " .. r.gun .. ": " .. say(r.because, to) end,
   may_end_short = function(r)
     return "I have " .. r.have .. " rounds for about " .. r.shots .. " shots, and biters in the way may take half: I may end short of the last nest"

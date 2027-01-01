@@ -139,6 +139,7 @@ function stages.siege_prepare(rec, job)
     rate = plan.rate, shots = plan.shots, rounds_spare = e.get_item_count(plan.ammo) * math.max(prototypes.item[plan.ammo].magazine_size or 1, 1) - (plan.rounds - plan.blocked)})
   s.again, s.early, job.judged_from = nil, nil, nil -- (a stand asked anew: short of the last one says nothing of it)
   if not (pos and pos.reached) then return finish(rec, job, s.tries and no_way(s) or "no turret could be placed at any spot round the nest") end
+  if pos.under then return finish(rec, job, words.say(siege_spot.under_gun(pos.under))) end
   s.way = pos.depth > pos.must and pos.way or nil
   job.siege.placed, job.siege.closing, job.siege.straight = false, nil, nil
   job.siege.anchors = job.siege.anchors or {}

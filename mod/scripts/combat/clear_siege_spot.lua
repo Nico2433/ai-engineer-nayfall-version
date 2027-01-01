@@ -44,6 +44,8 @@ end
 -- Whether a body may stand at `p`: within reach of no worm and no other force's gun, whichever group they are of (calm's
 -- "reload" row asks that). Whoever picks a place for the engineer in a siege asks this.
 local function clear_of_guns(e, p) return calm.may(e, p, "reload").go end
+-- Another force's gun that reaches `p`, or nil.
+local function gun_over(e, p) return calm.may(e, p, "reload", {theirs = true}).thing end
 
 -- How near a nest its biters (the kind it mostly sends now) take notice; 0 for what is no nest.
 local function notice_of(t)
@@ -109,6 +111,19 @@ local function clear_along(list, f, ux, uy, d, want)
 end
 
 local M = {}
+-- Another force's gun where every side of `f`, `d` tiles off, is in the reach of one: the first on the engineer's side. Nil: some side isn't.
+function M.gun_round(e, f, d)
+  local own, found = math.atan2(e.position.y - f.y, e.position.x - f.x), nil
+  for _, turn in ipairs({0, 1, -1, 2, -2, 3, -3, 4}) do
+    local a = own + turn * math.pi / 4
+    local gun = gun_over(e, {x = f.x + d * math.cos(a), y = f.y + d * math.sin(a)})
+    if not gun then return nil end
+    found = found or gun
+  end
+  return found
+end
+-- Why a nest is left alone for `gun`.
+function M.under_gun(gun) return {code = "under_gun", gun = gun.name, force = gun.force.name, at = util.pos(gun.position)} end
 M.OFF_FIRE, M.LEAP_PAST = OFF_FIRE, LEAP_PAST
 -- The units on the move within `range` of it. `s` (a siege): one look, kept 5 ticks, for who asks every tick.
 function M.movers(e, range, s)
@@ -421,9 +436,9 @@ function M.positions(e, group, opts)
     mult = threat.shot_stats(e.force, gunproto.attack(prototypes.item[opts.gun]), opts.ammo).mult
   end
   local best, least -- (`least`: asked with no turrets, only how far off it has to be, there is an answer with no ground anywhere too)
-  -- (`spare`: the best whose stand another gun reaches: taken only when no way clear of them does, so no nest is refused
-  -- for it that was taken before.)
-  local spare
+  -- (`spare`: the best whose stand another group's worm reaches: taken only when no way clear of them does, that worm first. `over`:
+  -- the best in another force's gun's reach, with that gun as its `under`: given only with no other, and the nest is refused.)
+  local spare, over
   local function better(pos, than)
     if not than then return true end
     if pos.reached ~= than.reached then return pos.reached end
@@ -466,7 +481,10 @@ function M.positions(e, group, opts)
       end
       -- (Another group's worm may reach the stand on any side, straight on too, and the waiting spot.)
       if opts.proto and not clear_of_guns(e, pos.stand) then
-        if better(pos, spare) then spare = pos end
+        pos.under = gun_over(e, pos.stand)
+        if pos.under then
+          if better(pos, over) then over = pos end
+        elseif better(pos, spare) then spare = pos end
       else
         if opts.proto and not clear_of_guns(e, pos.safe) then pos.safe = pos.stand end
         if better(pos, best) then best = pos end
@@ -475,7 +493,7 @@ function M.positions(e, group, opts)
       end
     end
   end
-  if spare and spare.reached and not (best and best.reached) then return spare end
-  return best or spare or least
+  for _, pos in ipairs({best or false, spare or false, over or false}) do if pos and pos.reached then return pos end end
+  return best or spare or over or least
 end
 return M
