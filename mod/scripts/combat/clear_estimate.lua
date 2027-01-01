@@ -459,7 +459,6 @@ local function siege_short(e, plan, left)
   local more = math.ceil(threat.rounds_for(plan.ammo, shots * SIEGE_SPARE) / size) - e.get_item_count(plan.ammo)
   return {code = "siege_ran_short", ammo = plan.ammo, left = siege_left(left), shots = shots, more = math.max(more, 1)}
 end
--- `ban_said`: the assault's reason already tells the map's ban on building near nests.
 -- Of the supports there are (clear_support.kinds), those a stand is laid for and how far off it then is from the nearest nest:
 -- the ones that reach as far as the gun (`range`), and the gun sets it (`full`); with none, the one that reaches farthest, and
 -- its own reach does, the same tiles less. (One with nothing to load or none to be had stays in the list: that is said.)
@@ -478,6 +477,7 @@ local function stand_reach(found, range, full, least)
   return lay, (reaching or not farthest) and full or farthest.range - siege_spot.LEAP_PAST
 end
 
+-- `ban_said`: the assault's reason already tells the map's ban on building near nests.
 local function siege_plan(rec, group, ban_said, by, fetch, waits)
   local e = rec.entity
   local pos = siege_positions(e, group, {range = 0}) -- (the shallowest way round: what the gun has to reach at least)
