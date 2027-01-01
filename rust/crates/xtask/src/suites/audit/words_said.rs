@@ -169,7 +169,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "siege_summary", gun = "rocket-launcher", reach = 36, depth = 30, seconds = 90, shots = 70, n = 4, turret = "gun-turret", support = {n = 2, item = "laser-turret"}}, "rocket-launcher (36 tiles) from 30 tiles, about 90 s and 70 shots, 4 gun-turret for the waves and 2 laser-turret in support, nothing inside any reach"},
           {{code = "assault_cant"}, "the assault can't be done"},
           {{code = "assault_way_unsafe"}, "the way to the assault's spot is not safe"},
-          {{code = "siege_first"}, "a siege never stands in any reach: it is taken whenever it can be done"},
+          {{code = "siege_first"}, "it is taken first when it can be laid out of the nests' notice with rounds enough: a siege never stands in any reach"},
           {{code = "on_vehicle_way", name = "big-worm-turret", at = {x = 1.5, y = -2}}, "the big-worm-turret at {x = 1.5, y = -2} is on a vehicle's straight way: clear it first"},
           {{code = "nor_remnants", because = "None found", other = {code = "remnants_left", n = 2}}, "None found. Nest remnants that give it: 2 more lie where I don't go (by enemy nests, or out of reach): left there"},
           {{code = "grid_roboport_idle"}, "a roboport with no construction robots to charge stays out"},
