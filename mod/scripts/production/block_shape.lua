@@ -426,7 +426,7 @@ function M.start(spec)
     short.lines = short.limit ~= "machines" -- (the bus's lines are what is short: planned again for what they give)
     return search
   end
-  search.asked = math.ceil(rate / per_final(spec) - 0.001)
+  search.asked, search.part = math.ceil(rate / per_final(spec) - 0.001), short
   -- (On two belts each item is counted one lane, as block_check counts it, alone on its belt too: more machines than
   -- that brings for can't be fed.)
   local belts = two_belts(spec)
@@ -494,6 +494,9 @@ end
 -- The arrangement's block checked against its rate: it is the answer, or why not and on to the next.
 local function judge(search, work, got)
   local count, per = search.count, per_final(search.spec)
+  -- (One machine, and the line that keeps it busy only part of its time: that much is asked of the block.)
+  local part = search.part
+  if part then per = per * part.part end
   local block = work.block
   if got.errors then return next_one(search, got.errors[1], work.all, work.shared) end
   if got.rate + 1e-6 < count * per then
@@ -505,7 +508,7 @@ local function judge(search, work, got)
     end
     return next_one(search, why, work.all, work.shared)
   end
-  block.rate, block.limit = count * per, got.limit
+  block.rate, block.part, block.limit = count * per, part, got.limit
   if search.why then block.instead_of = {count = search.asked, why = search.last or search.why} end
   search.done, search.block, search.why = true, block, nil
   return true

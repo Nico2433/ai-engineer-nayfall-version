@@ -557,7 +557,7 @@ pub(super) async fn two_buses(server: &Server) -> R<()> {
 }
 
 /// The iron line's chest taken away: four furnaces on a feeder that sideloads into it are all that feeds it now.
-const FOUR_FURNACES: &str = r#"local s, f = game.surfaces[1], game.forces.player
+pub(super) const FOUR_FURNACES: &str = r#"local s, f = game.surfaces[1], game.forces.player
     for _, x in ipairs({-41.5, -40.5}) do for _, e in ipairs(s.find_entities_filtered{position = {x, 0.5}}) do e.destroy() end end
     local function make(name, x, y, extra) local t = {name = name, position = {x, y}, force = f} for k, v in pairs(extra or {}) do t[k] = v end return assert(s.create_entity(t), name .. ' ' .. x .. ' ' .. y) end
     local function belt(x, y, dir) local b = make('transport-belt', x + 0.5, y + 0.5, {direction = dir})

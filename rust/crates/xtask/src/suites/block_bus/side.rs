@@ -1,10 +1,10 @@
 //! A side named by the compass (`goal` add's `side`): a bus of each heading, both sides it has, one it hasn't, a side with
 //! no room, and the side kept by a resume. The mark is always right of the flow, so half of these are asked against it.
 //! And a mark on the ground beside the bus, as a player says "on that side of it". Where the block stands is judged from map coordinates, not by the mod's own words for them.
-use super::super::block_build::{ITEMS, remember};
+use super::super::block_build::{ITEMS, remember, wait};
 use super::super::util::modj;
-use super::reading::CUT;
-use super::{APP, Case, PLATES, RED, T, later, mark, spot, world};
+use super::reading::{CUT, FOUR_FURNACES};
+use super::{APP, CASES, Case, PLATES, RED, T, later, mark, spot, world};
 use crate::server::Server;
 use crate::{R, check};
 use serde_json::{Value, json};
@@ -287,5 +287,62 @@ pub(super) async fn beside(server: &Server) -> R<()> {
             "the usual way open {open}: {v}"
         );
     }
+    Ok(())
+}
+
+/// One furnace's iron, less than a single green science machine takes: the smallest block goes up all the same, sized to what the
+/// line brings, and says so. (The owner's uranium-238, scarce for now.)
+pub(super) async fn thin(server: &Server) -> R<()> {
+    let case = &CASES[4];
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] game.speed = 30 rcon.print('{}')",
+    )
+    .await?;
+    modj(server, ITEMS).await?;
+    later(server, 3600).await?;
+    modj(
+        server,
+        &FOUR_FURNACES.replace("for k = 1, 4 do", "for k = 1, 1 do"),
+    )
+    .await?;
+    let (x, y) = mark(case);
+    let added = ask(
+        server,
+        json!({"item": "logistic-science-pack", "x": x, "y": y}),
+    )
+    .await??;
+    remember(server, &added["id"]).await?;
+    wait(server, "the block built", |s| {
+        s["phase"] == json!("measure")
+    })
+    .await?;
+    let got = modj(server, "local b = mod('block_build').get(storage.block) local per = 0 for _, e in ipairs(b.block.entities) do \
+        if e.kind == 'machine' and e.step and e.step.recipe == b.goal then per = per + 1 end end \
+        rcon.print(helpers.table_to_json({rate = b.block.rate, finals = per, part = b.block.part, even = math.abs(b.takes['iron-plate'] - b.left['iron-plate']) < 0.001, said = b.warning}))").await?;
+    println!("  {got}");
+    let d = |v: &Value| v.as_f64().unwrap_or(0.0);
+    check!(
+        T,
+        got["finals"] == json!(1)
+            && d(&got["part"]["part"]) > 0.1
+            && d(&got["part"]["part"]) < 1.0
+            && got["even"] == json!(true),
+        "one machine, and what it takes is what the line brings: {got}"
+    );
+    check!(
+        T,
+        got["said"]
+            .as_str()
+            .is_some_and(|w| w
+                .contains("enough to keep the smallest block of logistic-science-pack busy about")),
+        "and it says so: {got}"
+    );
     Ok(())
 }

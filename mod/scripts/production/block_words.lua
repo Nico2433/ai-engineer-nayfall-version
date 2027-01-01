@@ -40,6 +40,12 @@ function M.too_little(item, most, needs)
     needs and string.format("%.1f/s", needs) or "more")
 end
 
+-- The smallest block, for a line that can't keep even that busy.
+function M.part(b, thin)
+  return string.format("%s has at most %.2f/s to spare on a line (%s), enough to keep the smallest block of %s busy about %d%% of the time: " ..
+    "built all the same, it makes more as the line brings more", thin.limit, b.left[thin.limit], M.CEILING, b.goal, math.floor(thin.part * 100 + 0.5))
+end
+
 -- A built block's line that gave less than it was sized for. `at`: a place on its branch.
 function M.gave_less(surface, item, at, gives, needs)
   return string.format("the %s line%s gives less than it looked: %.2f/s of the %.2f/s the block needs", item,

@@ -490,6 +490,8 @@ function phases.shape(b, rec)
       less = string.format("%s has at most %.1f/s to spare on a line (%s), enough for %.2f of the %.2f/s of %s asked: built for that",
         low.item, low.gives, block_words.CEILING, b.block.rate, low.asked, b.goal)
     end
+  elseif b.block.part then
+    less = block_words.part(b, b.block.part)
   end
   local _, takes = rates.counts(search.spec.plan, b.block.rate)
   b.product_recipe = search.spec.plan.steps[b.goal].recipe

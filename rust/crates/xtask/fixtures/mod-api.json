@@ -984,6 +984,7 @@
     "cure": "function",
     "gave_less": "function",
     "lines": "function",
+    "part": "function",
     "too_little": "function",
     "warning": "function"
   },

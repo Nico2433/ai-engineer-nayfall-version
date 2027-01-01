@@ -7,6 +7,7 @@ local sorted = require("scripts.core.sorted")
 local M = {}
 
 M.MAX_MACHINES = 24
+local PART = 0.1 -- of a machine's time: a line with less to spare has nothing
 local MARGIN = 1.1 -- an inserter covers its need with this much over
 
 -- What inserters move (block_facts.inserter), in items a second. Each figure is at or under what the suite block-facts
@@ -85,7 +86,9 @@ end
 
 -- The rate to build. `asked` items a second: as asked, or {limit, most} naming what stops it and the most that fits (0:
 -- not even one final machine). Not asked: the rate at which the first maker of a direct input fills one machine, lowered
--- to what fits, in whole final machines. `upto` (with nothing asked): the most that fits, no further than that.
+-- to what fits, in whole final machines; where not even one is kept busy, the rate of one with that much work, from PART of its
+-- time on, and {limit, part}.
+-- `upto` (with nothing asked): the most that fits, no further than that.
 function M.rate(plan, left, asked, upto)
   local top = plan.steps[plan.product]
   local final = top.yield * top.per_s
@@ -105,8 +108,14 @@ function M.rate(plan, left, asked, upto)
   n = math.max(1, n or M.MAX_MACHINES)
   while n > 0 and limit(plan, n * final, left) do n = n - 1 end
   if asked then return nil, {limit = why, most = math.min(n * final, asked)} end
-  if n == 0 then return nil, {limit = limit(plan, final, left), most = 0} end
-  return n * final
+  if n > 0 then return n * final end
+  local part, _, takes = 1, M.counts(plan, final)
+  local thin = limit(plan, final, left)
+  for _, item in ipairs(sorted.keys(takes)) do
+    if left[item] and left[item] / takes[item] < part then part, thin = left[item] / takes[item], item end
+  end
+  if part >= PART and not limit(plan, part * final, left) then return part * final, {limit = thin, part = part} end
+  return nil, {limit = thin, most = 0}
 end
 
 return M
