@@ -1,9 +1,10 @@
 //! A side named by the compass (`goal` add's `side`): a bus of each heading, both sides it has, one it hasn't, a side with
 //! no room, and the side kept by a resume. The mark is always right of the flow, so half of these are asked against it.
-//! Where the block stands is judged from map coordinates, not by the mod's own words for them.
+//! And a mark on the ground beside the bus, as a player says "on that side of it". Where the block stands is judged from map coordinates, not by the mod's own words for them.
 use super::super::block_build::{ITEMS, remember};
 use super::super::util::modj;
-use super::{APP, Case, PLATES, RED, T, later, mark, world};
+use super::reading::CUT;
+use super::{APP, Case, PLATES, RED, T, later, mark, spot, world};
 use crate::server::Server;
 use crate::{R, check};
 use serde_json::{Value, json};
@@ -169,5 +170,81 @@ pub(super) async fn side_named(server: &Server) -> R<()> {
         none["side_ignored"].is_string(),
         "no bus, side said to be unused: {none}"
     );
+    Ok(())
+}
+
+/// A mark 20 tiles beside the bus means that bus and that side (the owner's was 13 off, and was told there was no bus,
+/// 2027-01-01); 40 off it means the ground. What the bus lacks is made the usual way there, and where that can't be done
+/// either the answer is what the bus lacks.
+pub(super) async fn beside(server: &Server) -> R<()> {
+    let case = heading(1);
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(&case)).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] game.speed = 30 rcon.print('{}')",
+    )
+    .await?;
+    for (row, side) in [(21.5, "south"), (-19.5, "north")] {
+        fresh(server, &case).await?;
+        let (x, y) = spot(&case, 0.5, row);
+        let added = ask(server, json!({"item": RED, "x": x, "y": y})).await?;
+        let at = sited(server).await?;
+        println!("  marked {side} of it: {at}");
+        check!(
+            T,
+            stands(&at, side),
+            "marked {side} of the bus, 20 tiles off: {at} {added:?}"
+        );
+    }
+    fresh(server, &case).await?;
+    let (x, y) = spot(&case, 0.5, 41.5);
+    let far = ask(server, json!({"item": RED, "x": x, "y": y})).await??;
+    println!("  40 tiles off: {}", far["not_from_the_bus"]);
+    check!(
+        T,
+        far["not_from_the_bus"]
+            .as_str()
+            .is_some_and(|w| w.contains("no bus within 32 tiles")),
+        "40 tiles off is no mark of the bus's: {far}"
+    );
+    // The copper line stands empty: the base's own furnaces give it, so the usual way is open.
+    for open in [true, false] {
+        fresh(server, &case).await?;
+        modj(server, CUT).await?;
+        later(server, 3600).await?;
+        if !open {
+            modj(server, "local G = mod('goals') local add = G.add G.add = function(rec, ...) G.add = add local g, stood = add(rec, ...) \
+                G.block(rec, g, 'NO_PLACEMENT', 'the test') return g, stood end rcon.print('{}')").await?;
+        }
+        let (x, y) = spot(&case, 0.5, 21.5);
+        let added = ask(server, json!({"item": RED, "x": x, "y": y})).await??;
+        let id = added["id"].clone();
+        let v = server
+            .until("the usual way, or a refusal", 400.0, async || {
+                let v = modj(server, &format!("local g = mod('goals').get(storage.who, {id}) local n = 0 for _, x in ipairs(mod('goals').list(storage.who)) do if x.status ~= 'CANCELLED' then n = n + 1 end end \
+                    rcon.print(helpers.table_to_json({{hung = g.hung ~= nil, status = g.status, reason = g.reason, goals = n}}))")).await?;
+                Ok((v["hung"] != json!(true) || v["status"] == json!("BLOCKED")).then_some(v))
+            })
+            .await?;
+        println!("  a line empty, the usual way open {open}: {v}");
+        let why = v["reason"].as_str().unwrap_or("");
+        check!(
+            T,
+            if open {
+                v["hung"] == json!(false) && v["status"] == json!("ACTIVE")
+            } else {
+                v["hung"] == json!(true)
+                    && why.contains("takes copper-plate")
+                    && !why.contains("the test")
+                    && v["goals"] == json!(1)
+            },
+            "the usual way open {open}: {v}"
+        );
+    }
     Ok(())
 }

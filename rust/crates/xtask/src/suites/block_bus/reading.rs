@@ -140,7 +140,7 @@ pub(super) async fn unnamed(server: &Server) -> R<()> {
 }
 
 /// The copper line's feed cut and its belts emptied, or set going again.
-const CUT: &str = "for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'infinity-chest'}) do local f = c.get_infinity_container_filter(1) \
+pub(super) const CUT: &str = "for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'infinity-chest'}) do local f = c.get_infinity_container_filter(1) \
     if f and f.name == 'copper-plate' then storage.feed = c c.set_infinity_container_filter(1, nil) c.get_inventory(defines.inventory.chest).clear() end end \
     for _, b in ipairs(game.surfaces[1].find_entities_filtered{area = {{-41, 1}, {60, 2}}, type = {'transport-belt', 'loader-1x1'}}) do for i = 1, b.get_max_transport_line_index() do b.get_transport_line(i).clear() end end \
     local u = mod('util') local emit = u.emit storage.seen = {} u.emit = function(id, kind, data) storage.seen[#storage.seen + 1] = kind .. ' ' .. tostring(data and data.goal) return emit(id, kind, data) end rcon.print('{}')";
