@@ -16,6 +16,9 @@ pub(super) async fn audit_cases(session: &Session) -> R<()> {
     if wanted("lentback") {
         session.server(own(), lent_back).await?;
     }
+    if wanted("reloadends") {
+        session.server(own(), reload_ends).await?;
+    }
     Ok(())
 }
 
@@ -115,5 +118,50 @@ pub(super) async fn lent_back(server: &Server) -> R<()> {
         "nobody walks in among them"
     );
     back?;
+    Ok(())
+}
+
+/// A turret under attack is walked to for its reload; the fight there ends half-way, with a crowd beside the way ahead. The rest
+/// is a walk under way: it goes on, or gets back, and doesn't stop where it is.
+pub(super) async fn reload_ends(server: &Server) -> R<()> {
+    let case = "defense/reloadends";
+    let _feed = world(server).await?;
+    lay(
+        server,
+        "e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} e.get_inventory(defines.inventory.character_guns).insert{name='submachine-gun'} \
+         e.get_inventory(defines.inventory.character_ammo).insert{name='firearm-magazine',count=50} e.insert{name='firearm-magazine',count=100} \
+         local t=s.create_entity{name='gun-turret',position={110,0},force='player'} t.destructible=false r.built[t.unit_number]=t storage.turret=t \
+         local u=s.create_entity{name='small-biter',position={116,0},force='enemy'} u.disabled_by_script=true storage.foe=u \
+         for i=1,10 do s.create_entity{name='small-biter',position={60+i,8},force='enemy'}.disabled_by_script=true end",
+    )
+    .await?;
+    const AT: &str = "local e=storage.engineers[0].entity rcon.print(math.floor(e.position.x)..' '..storage.turret.get_inventory(defines.inventory.turret_ammo).get_item_count())";
+    server
+        .until(&format!("{case}: on its way"), 30.0, async || {
+            let at = modl(server, AT).await?;
+            let x: i64 = at
+                .split_whitespace()
+                .next()
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(0);
+            Ok((x >= 25).then_some(()))
+        })
+        .await?;
+    let there = modl(server, AT).await?;
+    modl(server, "storage.foe.destroy() rcon.print(1)").await?;
+    wait_ticks(server, 1200).await?;
+    let end = modl(server, AT).await?;
+    let mut words = end.split_whitespace();
+    let x: i64 = words.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+    let rounds: i64 = words.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+    println!(
+        "reload ends: the fight ended at x {}, 20 s later x {x}, rounds {rounds}",
+        there.trim()
+    );
+    check!(
+        case,
+        rounds > 0 || x < 10,
+        "it goes on to the turret or gets back, and doesn't stop half-way: x {x}, rounds {rounds}"
+    );
     Ok(())
 }

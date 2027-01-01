@@ -45,6 +45,8 @@ local function for_fight(rec, top, job)
     local units, gun = how_near.fought(rec.entity, job.target)
     job.fought = {tick = game.tick, is = #units > 0 or gun ~= nil}
   end
+  -- (What is left of it, the fight over, is a walk under way: turned back only as one, never refused where it stands.)
+  if job.fought.is and job.walk then job.walk.judged = true end
   return job.fought.is
 end
 local function asker(rec, job)
