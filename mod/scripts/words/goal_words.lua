@@ -36,7 +36,7 @@ end
 
 -- Said whole to the player: what follows their first sentence is for them too (what to bring, where to mark, to resume).
 local WHOLE = {block_no_room = true, block_other_side = true, block_waits_for = true, block_waits_enemies = true, bring_parts = true,
-  bus_ghosts = true, bus_no_line_alone = true, bus_no_lines = true, bus_not_carried = true, ghosts_unbuilt = true, gone_from_game = true,
+  bus_ghosts = true, bus_no_line_alone = true, bus_no_lines = true, bus_not_carried = true, no_way_either = true, ghosts_unbuilt = true, gone_from_game = true,
   gone_resume = true, player_ghosts = true, taps_cant_get = true, taps_not_taken_back = true, which_main_bus = true, wrong_side = true}
 
 return {
@@ -67,6 +67,10 @@ return {
   end,
   bus_not_carried = function(r, to, say)
     return say(r.because, to) .. " Nothing was built: get it onto the bus and resume this goal (or ask again), or point at another bus."
+  end,
+  no_way_either = function(r, to, say)
+    return say(r.because, to):gsub("%.$", "") .. ". The usual way is blocked too" .. (r.codes[1] and (" (" .. table.concat(r.codes, ", ") .. ")") or "") ..
+      ". Nothing was built: change that and resume this goal (or ask again)."
   end,
   block_built_over = function(r) return "something was built on the block's ground at " .. at(r.at) end,
   block_not_placed = function(r) return "the game placed no " .. r.name .. " at " .. at(r.at) end,

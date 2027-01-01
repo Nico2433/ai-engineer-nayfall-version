@@ -8,6 +8,7 @@ local words = require("scripts.words.init")
 local handcraft = require("scripts.core.handcraft")
 local util = require("scripts.core.util")
 local where = require("scripts.core.where")
+local sorted = require("scripts.core.sorted")
 local marks = require("scripts.crew.marks")
 local goals = require("scripts.production.goals")
 local goal_kinds = require("scripts.knowledge.goal_kinds")
@@ -105,7 +106,7 @@ local function same_goal(rec, item)
   end
 end
 
-local function create(rec, item, at, rate, origin, recipe, side, on)
+local function create(rec, item, at, rate, origin, recipe, side, on, bus)
   local e = rec.entity
   local goal = goals.add_custom(rec, {kind = "automate", item = item, rate = rate or 0, origin = origin,
     surface = e.surface.name, force = e.force.name, key = "hung:" .. item .. ":" .. e.surface.name, status = "ACTIVE",
@@ -113,7 +114,7 @@ local function create(rec, item, at, rate, origin, recipe, side, on)
     created = game.tick, hung = {boxes = {}, doing = at and "reading the bus" or "looking for a main bus near home", looking = not at or nil, recipe = recipe, side = side},
     tasks = {{kind = "BUILD", target = item, item = item, executor = "hung", rate = rate or 0},
       {kind = "VERIFY", target = item, rate = rate or 0}}})
-  goal.hung.block = block_build.start(rec, {item = item, x = at and at.x, y = at and at.y, on = on, rate = rate and rate / 60,
+  goal.hung.block = block_build.start(rec, {item = item, x = at and at.x, y = at and at.y, on = on, bus = bus, rate = rate and rate / 60,
     goal_id = goal.id, auto = origin == "AUTONOMOUS" or nil, recipe = recipe, side = side})
   return goal
 end
@@ -320,11 +321,11 @@ function M.try(rec, item, at, rate, recipe, side)
       return nil, nil, {code = "no_main_bus", tiles = bus_find.RADIUS}
     end
   end
-  return create(rec, item, at, rate, "PLAYER", recipe, side, on), false
+  return create(rec, item, at, rate, "PLAYER", recipe, side, on, bus), false
 end
 
 -- No block's shape makes it after all: the same goal, id and all, becomes the usual column, told why. `or_not`: only when that way
--- is open; else false, and the goal is as it was.
+-- is open; else false and the codes of what blocks it, and the goal is as it was.
 function M.column(rec, goal, why, at, or_not)
   local list = goals.list(rec.id)
   local id, created, hung, recipe = goal.id, goal.created, goal.hung, goal.hung and goal.hung.recipe
@@ -340,10 +341,12 @@ function M.column(rec, goal, why, at, or_not)
     end
   end
   if or_not and (not ok or new.status == "BLOCKED") then
+    local codes = {}
+    for _, b in ipairs(ok and new.blockers or {}) do codes[b.code or "NO_SHAPE"] = true end
     if ok and not stood then drop() goals.cancel(rec.id, new) end
     goal.hung = hung
     goals.take_up(rec.id, goal)
-    return false
+    return false, sorted.keys(codes)
   end
   if not ok then
     goals.blocked(goal, {{code = "NO_SHAPE", text = why}})

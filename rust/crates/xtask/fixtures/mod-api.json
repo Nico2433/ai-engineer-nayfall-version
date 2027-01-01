@@ -2839,6 +2839,7 @@
     "no_pole_spot": "function",
     "no_seed_assembler": "function",
     "no_tower_here": "function",
+    "no_way_either": "function",
     "not_hung": "function",
     "one_drill_too_much": "function",
     "patch_gone": "function",

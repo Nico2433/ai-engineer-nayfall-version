@@ -230,6 +230,29 @@ pub(super) async fn beside(server: &Server) -> R<()> {
             .is_some_and(|w| w.contains("no bus within 32 tiles")),
         "40 tiles off is no mark of the bus's: {far}"
     );
+    // Made by no block (a furnace's), and the usual way blocked, by a goal that stands so already too: what the bus can't is the
+    // answer, never "that goal makes it already".
+    fresh(server, &case).await?;
+    modj(server, "local G, rec = mod('goals'), storage.engineers[storage.who] local g = G.add(rec, 'steel-plate', 10, 'PLAYER') \
+        G.blocked(g, {{code = 'NO_PATCH', text = 'the test'}}) local add = G.add G.add = function(...) G.add = add return g, true end rcon.print('{}')").await?;
+    let (x, y) = spot(&case, 0.5, 21.5);
+    let added = ask(server, json!({"item": "steel-plate", "x": x, "y": y})).await??;
+    let id = added["id"].clone();
+    let v = server
+        .until("a refusal", 400.0, async || {
+            let v = modj(server, &format!("local g = mod('goals').get(storage.who, {id}) rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason}}))")).await?;
+            Ok((v["status"] != json!("ACTIVE")).then_some(v))
+        })
+        .await?;
+    println!("  made by no block: {v}");
+    let why = v["reason"].as_str().unwrap_or("");
+    check!(
+        T,
+        v["status"] == json!("BLOCKED")
+            && why.contains("isn't made by an assembling machine")
+            && why.contains("blocked too (NO_PATCH)"),
+        "the bus's reason, and the other way's code: {v}"
+    );
     // The copper line stands empty: the base's own furnaces give it, so the usual way is open.
     for open in [true, false] {
         fresh(server, &case).await?;

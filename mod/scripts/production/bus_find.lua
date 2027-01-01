@@ -13,7 +13,6 @@ local LONG = 12 -- tiles a line of a bus runs at least
 local BROKEN = 6 -- tiles a run may miss belts (a dive, a splitter) and go on
 local APART = 3 -- rows between two neighbouring lines, at most (two free tiles)
 local READS = 48 -- places read at most, nearest first
-local BESIDE = 4 -- of them for a mark beside a bus
 
 local function belts(surface, force, center, limit, radius)
   return {type = "transport-belt", force = force, position = center, radius = radius or M.RADIUS, limit = limit}
@@ -93,8 +92,10 @@ local function places(s)
       local along = math.min(math.max(home_along, pair.from + LONG / 2), pair.to - LONG / 2)
       local d = (along - home_along) ^ 2 + (across - home_across) ^ 2
       local g = groups[pair.run.group]
+      local rows = g and g.rows or {}
+      rows[across] = true
       if not g or d < g.d then
-        groups[pair.run.group] = {d = d, x = (upright and across or along) + 0.5, y = (upright and along or across) + 0.5}
+        groups[pair.run.group] = {d = d, rows = rows, x = (upright and across or along) + 0.5, y = (upright and along or across) + 0.5}
       end
     end
     for _, k in ipairs(sorted.keys(groups)) do out[#out + 1] = groups[k] end
@@ -112,18 +113,21 @@ local function carrying(s, place)
   if next(items) then return bus, items end
 end
 
--- The bus that runs beside `at`, within `tiles` of it, and the place on it nearest `at`: of those nearest, the one with the most lines,
--- or nil. In one go: so few belts lie that near.
+-- The bus that runs beside `at`, within `tiles` of it, and the place on it nearest `at`: where most lines run side by side, then the
+-- nearest; or nil. In one go: so few belts lie that near.
 function M.beside(surface, force, at, tiles)
   local s = M.start(surface, force, at)
   for _, belt in ipairs(surface.find_entities_filtered(belts(surface, force, at, nil, tiles))) do sort(s, belt) end
-  local best, on
-  for k, place in ipairs(places(s)) do
-    if k > BESIDE then break end
+  local found = places(s)
+  for _, place in ipairs(found) do place.n = table_size(place.rows) end
+  table.sort(found, function(a, b)
+    if a.n ~= b.n then return a.n > b.n end
+    return geometry.by_d(a, b)
+  end)
+  for _, place in ipairs(found) do
     local bus = carrying(s, place)
-    if bus and not (best and #best.lines >= #bus.lines) then best, on = bus, {x = place.x, y = place.y} end
+    if bus then return bus, {x = place.x, y = place.y} end
   end
-  return best, on
 end
 
 -- One place: the bus there, kept when it isn't one already found.

@@ -714,6 +714,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "gone_resume", name = "x"}, "x isn't in this game any more: the mod it came from was removed or changed. Resume to plan it anew"},
           {{code = "gone_from_game", name = "x", replanned = true}, "x isn't in this game any more: the mod it came from was removed or changed. The goal is planned again without it"},
           {{code = "which_main_bus", buses = {{x = 1, y = 2, items = {"a", "b"}}, {x = 3, y = 4, items = {"c"}}}}, "there are 2 main buses near home: one by (1,2) carrying a, b; one by (3,4) carrying c. Ping the one to use, or give its x, y, and ask again"},
+          {{code = "no_way_either", because = "No x", codes = {"NO_SITE", "NOT_OPEN"}}, "No x. The usual way is blocked too (NO_SITE, NOT_OPEN). Nothing was built: change that and resume this goal (or ask again)."},
           {{code = "bus_not_carried", because = "No x."}, "No x. Nothing was built: get it onto the bus and resume this goal (or ask again), or point at another bus."},
           {{code = "block_built_over", at = {x = 1, y = 2}}, "something was built on the block's ground at (1,2)"},
           {{code = "block_not_placed", name = "pipe", at = {x = 1, y = 2}}, "the game placed no pipe at (1,2)"},

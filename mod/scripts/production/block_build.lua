@@ -92,7 +92,7 @@ local function kit_of(rec, force)
   return goals.cell_kit(force, true, ctx, nil, has, has)
 end
 
--- `args`: {item, x, y (the mark; nil: the bus near home is looked for first), on (where the bus beside the mark is read), rate (items a second, or nil), pole, chest, belt (entity names, each with a default),
+-- `args`: {item, x, y (the mark; nil: the bus near home is looked for first), on (where the bus beside the mark is read), bus (that one, just read), rate (items a second, or nil), pole, chest, belt (entity names, each with a default),
 -- room ({item = items a second}: what the caller says the lines have, instead of the budget's answer; no tool passes it),
 -- goal_id (its goal, block_goal.lua), auto (keep-busy's: any bus near home that will do, and no question to anyone)}.
 -- Returns the block's id.
@@ -101,7 +101,7 @@ function M.start(rec, args)
   local all = store()
   local id = all.next
   all.next = id + 1
-  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, side = args.side, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, on = args.on, rate = args.rate, room = args.room,
+  all.list[id] = {id = id, engineer = rec.id, goal = args.item, recipe = args.recipe, side = args.side, goal_id = args.goal_id, mark = args.x and {x = args.x, y = args.y}, on = args.on, read = args.bus, rate = args.rate, room = args.room,
     names = {pole = args.pole or kit.pole, chest = args.chest or kit.chest, belt = args.belt},
     auto = args.auto, asked_belt = args.belt, force = rec.entity.force.name,
     phase = args.x and "read" or "find", started = game.tick, tries = 0}
@@ -339,7 +339,9 @@ end
 
 function phases.read(b, rec)
   local e = rec.entity
-  local bus, why = bus_read.read(e.surface, e.force, b.on or b.mark)
+  local bus, why = b.read, nil
+  b.read = nil
+  if not bus then bus, why = bus_read.read(e.surface, e.force, b.on or b.mark) end
   if not bus then return blocked(b, words.say(why), "NO_BUS") end
   b.bus = bus
   bus.surface = e.surface.index
@@ -423,12 +425,12 @@ end
 
 -- No block makes this: the goal's usual column instead (block_goal sets M.column), else it is said. `missing`: only for
 -- want of items the bus doesn't carry. A bus somebody pointed at isn't traded for machines fed by hand: the goal waits. With the mark
--- beside it (`b.on`) they may have meant the ground: the usual way there, where there is one.
+-- beside it (`b.on`) they may have meant the ground: the usual way there. Where that is blocked too, the bus's reason is the answer.
 function M.no_shape(b, rec, why, missing)
   local reason = why
   why = words.say(why) -- (from here on only said, but to `blocked`)
-  local pointed = missing and not b.auto and not b.near and {code = "bus_not_carried", because = why}
-  if pointed and not b.on then return blocked(b, pointed, "NOT_ON_BUS") end
+  local pointed = not b.auto and not b.near
+  if pointed and missing and not b.on then return blocked(b, {code = "bus_not_carried", because = why}, "NOT_ON_BUS") end
   if b.auto then
     if not M.next_bus(b) then blocked(b, reason) end
     return
@@ -436,7 +438,11 @@ function M.no_shape(b, rec, why, missing)
   local goal = goal_of(b)
   if not (goal and M.column) then return blocked(b, reason) end
   -- (A bus found near home doesn't say where the column goes.)
-  if not M.column(rec, goal, why, not b.near and b.mark or nil, pointed) then return blocked(b, pointed, "NOT_ON_BUS") end
+  local done, codes = M.column(rec, goal, why, pointed and b.mark or nil, pointed)
+  if not done then
+    if missing then return blocked(b, {code = "bus_not_carried", because = why}, "NOT_ON_BUS") end
+    return blocked(b, {code = "no_way_either", because = why, codes = codes}, "NO_SHAPE")
+  end
   b.phase, b.why = "cancelled", why
   b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
 end
