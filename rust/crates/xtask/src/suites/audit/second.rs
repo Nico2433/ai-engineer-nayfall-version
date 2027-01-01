@@ -161,6 +161,17 @@ pub(super) async fn role_chests(server: &Server) -> R<()> {
           stone("half the stone of a chest an arm takes from", 60, chest("stone", 120, false, "stone-furnace"), 1000)
           plates("plates an order put there", 0, chest("iron-plate", 90, true))
           plates("plates kept for the arm's machine", 0, chest("iron-plate", 80, false, "iron-gear-wheel"))
+          -- (As they fall into an ore line's chest they are waited for, then taken in one go: 2 at a time, a trip every second.)
+          local near = AP.ore_patch_near
+          AP.ore_patch_near = function() return {x = 20, y = 20} end
+          local c = chest("iron-plate", 2)
+          local w = AP.survey(rec) w.chests, w.plate_chests, w.count["pair:iron-ore"] = {}, {c}, 1
+          local a, why = AP.get_items(rec, w, {{"iron-gear-wheel", 50}}, "x")
+          check("plates still falling into the line's chest", 0, c, a)
+          c.insert{name = "iron-plate", count = 198}
+          a = AP.get_items(rec, w, {{"iron-gear-wheel", 50}}, "x")
+          if not a then bad[#bad + 1] = "enough in the line's chest and none taken" end
+          AP.ore_patch_near = near
           round("the round, plates an order put there", 0, chest("iron-plate", 200, true))
           round("the round, plates over the arm's machine's share", 50, chest("iron-plate", 150, false, "iron-gear-wheel"))
         end)
@@ -168,6 +179,38 @@ pub(super) async fn role_chests(server: &Server) -> R<()> {
         mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil
         assert(ok, err)
         assert(#bad == 0, table.concat(bad, "; "))"#,
+    )
+    .await
+}
+
+/// What takes minutes to craft is waited for before setting out, with the rest of the work going on; a short craft is done on the way.
+pub(super) async fn long_craft(server: &Server) -> R<()> {
+    case(
+        server,
+        "long_craft",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-40, -40}, {40, 40}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil rec.defense = {kit_on = false}
+        e.teleport({0, 0}) e.clear_items_inside()
+        local was, built = rec.auto, rec.built
+        rec.auto, rec.built = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}
+        local AP, said = mod('autopilot'), {}
+        local function ask(n)
+          mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil e.clear_items_inside()
+          e.insert{name = "iron-plate", count = 600}
+          local a, why, busy = AP.get_items(rec, AP.survey(rec), {{"transport-belt", n}}, "x")
+          assert(not a, "the scene: something to fetch")
+          said[#said + 1] = tostring(why and mod('words.init').say(why))
+          return busy, mod('crafts').busy(rec)
+        end
+        local ok, err = pcall(function()
+          local busy, crafting = ask(10)
+          assert(crafting and not busy, "ten belts aren't crafted on the way: " .. said[1])
+          busy, crafting = ask(300)
+          assert(crafting and busy, "it sets out with minutes of belts to craft, and waits for them at the spot: " .. said[2])
+        end)
+        mod('crafts').stop(rec, 'request') mod('crafts').resume(rec) rec.crafts = nil
+        rec.auto, rec.built = was, built e.clear_items_inside()
+        assert(ok, err)"#,
     )
     .await
 }

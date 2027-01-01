@@ -672,10 +672,11 @@ function P.init(M, shared)
     return best
   end
 
-  -- With nothing being researched, the next technology the base's science pays for is queued. Returns it, or nil (none, or no lab).
+  -- With nothing being researched, the next technology the base's science pays for is queued. Returns it, or nil (none, or no lab)
+  -- and the one that waits for its packs.
   function M.pick_research(rec, w, h)
     local tech = hand_lab(rec, w, h) and next_tech(rec.entity.force, made_by_machines(rec))
-    if not (tech and research_own.queue(rec, tech)) then return nil end
+    if not (tech and research_own.queue(rec, tech)) then return nil, tech or nil end
     h.tell(rec, "Researching " .. tech.name .. ".")
     return tech
   end
@@ -688,7 +689,10 @@ function P.init(M, shared)
     local force = e.force
     local lab, belted = hand_lab(rec, w, h, force.current_research)
     if not lab then return nil end
-    local tech = force.current_research or M.pick_research(rec, w, h)
+    local tech, unpaid = force.current_research, nil
+    if not tech then tech, unpaid = M.pick_research(rec, w, h) end
+    -- (None is queued before its packs are there, and the science assembler makes none unfed: each waited for the other.)
+    if unpaid and w.count.science then return h.feed_science(rec, w) end
     if not tech then return nil end
     -- (Every lab of the group, but those an inserter feeds from the next.)
     local takes, inserts, have, unread = {}, {}, {}, nil

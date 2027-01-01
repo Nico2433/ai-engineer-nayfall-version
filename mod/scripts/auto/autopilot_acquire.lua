@@ -498,6 +498,7 @@ end
 
 -- Past this many of one ingredient, more chests aren't counted: each one looked at is checked for what it feeds.
 local PLENTY = 1000
+local LONG = 30 -- seconds of hand crafting waited for before setting out, not at the spot
 local ASKS = 4 -- times its places are asked for one item in one decision (supply_choice.lua says which)
 
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
@@ -517,10 +518,11 @@ local function get_items(rec, w, list, label, opts)
   end
   local spare, trips, planned = chest_spare.counter(rec), {}, {}
   put_away.prune(rec)
-  -- Where `name` is had: supply's row `build`, as the count (to_hand) has it. Not the furnaces the sweep empties (acquire,
-  -- below: one way for one thing).
+  -- Where `name` is had: supply's row `build`, as the count (to_hand) has it. Not the furnaces and plate chests the sweep
+  -- empties (acquire, below: one way for one thing; taken here as they fell, 1 or 2 plates a trip, nothing else got a turn).
   local look, swept = {goal_chests = of_goals}, {}
   for _, furnace in ipairs(w.furnaces or {}) do swept[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
+  for _, chest in ipairs(w.plate_chests or {}) do swept[chest.unit_number] = true end
   local parts = {}
   for _, item in ipairs(list) do parts[item[1]] = true end
   -- (`unread`: an item whose places aren't all looked through yet. `far_off`: what is said of one of the list that lies too far.)
@@ -673,7 +675,7 @@ local function get_items(rec, w, list, label, opts)
   -- (Not read isn't none. But the furnaces it empties were left out of the asks above: with each thing asked for there
   -- near by, nothing waits for the base.)
   local function in_its_furnaces()
-    local furnaces = {furnaces = w.furnaces}
+    local furnaces = {furnaces = w.furnaces, plate_chests = w.plate_chests}
     for _, item in ipairs(list) do
       local short = item[2] - e.get_item_count(item[1]) - (taking[item[1]] or 0)
       if short > swept_ready(rec, furnaces, spare, item[1], choice.NEAR) then return false end
@@ -710,6 +712,10 @@ local function get_items(rec, w, list, label, opts)
     -- (Refused, or the game can't start it: said, not waited for in silence.)
     if not crafts_queue.busy(rec) then
       return nil, {code = "for_label", label = label, because = {code = "craft_wont_start", item = crafts[1][1]}}, true
+    end
+    -- (A short craft is done on the way. Six minutes of belts, waited for at the spot, left the drills cold and the labs dry.)
+    if not urgent and crafts_queue.hand_seconds(rec) > LONG then
+      return nil, {code = "for_label", label = label, because = {code = "waiting_for_crafting"}}, true
     end
   end
   return nil, nil, false

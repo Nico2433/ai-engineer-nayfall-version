@@ -232,15 +232,18 @@ pub(super) async fn claimed(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
             e.character_crafting_speed_modifier=-0.9 \
             local r=storage.engineers[0] local A=mod('autopilot') A.get_items(r,A.survey(r),{{'heavy-armor',1}},'armclaimed') rcon.print(mod('crafts').queued(r,'heavy-armor'))").await?;
         let answer = if kit {
-            modl(server, "local r=storage.engineers[0] mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) rcon.print(1)").await?
+            String::new()
         } else {
             tool(feed, "defense", json!({"action": "arm"}))
                 .await?
                 .to_string()
         };
-        // (`arm` may look the base over first: its order comes when it has.)
+        // (`arm` may look the base over first: its order comes when it has. The kit's pass comes round again, as it does in play.)
         let _ = server
             .until("armclaimed", 15.0, async || {
+                if kit {
+                    modl(server, "local r=storage.engineers[0] mod('defense').arm(r,{surplus=true,quiet=true,unread=true}) rcon.print(1)").await?;
+                }
                 Ok((modl(server, HELD).await?.trim() == "2").then_some(()))
             })
             .await;
@@ -251,8 +254,10 @@ pub(super) async fn claimed(server: &Server, feed: &mut Feed, bad: &mut Vec<Stri
             got.trim()
         );
         if step.trim() != "1" || got.trim() != "2" {
+            // (What the kit's pass asks before it orders.)
+            let why = modl(server, "local r=storage.engineers[0] local D,C=mod('defense'),mod('crafts') rcon.print(serpent.line({plates=D.plates_for_rounds(r),low=r.defense.low,swap=r.swap,coming=C.coming(r,'heavy-armor'),spare=C.spare(r,'heavy-armor',2),trip=r.crafts and r.crafts.trip,pack=r.entity.get_main_inventory().get_contents()},{maxlevel=4}))").await?;
             bad.push(format!(
-                "armclaimed kit {kit}: {} then {} | {answer}",
+                "armclaimed kit {kit}: {} then {} | {answer} | {why}",
                 step.trim(),
                 got.trim()
             ));

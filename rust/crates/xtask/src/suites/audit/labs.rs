@@ -251,5 +251,38 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         assert(got == nil, 'said to be researching ' .. tostring(got and got.name))"#,
     )
     .await?;
+    // No research is queued before its packs are there: the science assembler that makes them is fed all the same.
+    case(
+        server,
+        "research_unfed",
+        r#"for _, x in pairs(s.find_entities_filtered{area = {{-30, -30}, {30, 30}}}) do if x ~= e then x.destroy() end end
+        mod('jobs').stop(rec) e.teleport({0, 0}) e.clear_items_inside()
+        local cells, H = mod('cells'), mod('autopilot_helpers').H
+        local was, built = rec.auto, rec.built
+        rec.auto, rec.built = {fails = {}, skip = {}, skipped = {}, home = {x = 0, y = 0}, base_done = true}, {}
+        local lab = put("lab", 6.5, 6.5) mod('built').add(rec, lab)
+        put("small-electric-pole", 8.5, 6.5) put("electric-energy-interface", 10, 6.5)
+        local m = put("assembling-machine-1", -8.5, 0.5) mod('built').add(rec, m) m.set_recipe('automation-science-pack')
+        local w = {labs = {lab}, burner_labs = {}, count = {science = 1}, red_labs = {}, science = {}, assembler = m}
+        local tech = f.technologies['steel-processing']
+        local done = tech.researched
+        f.research_queue = {} tech.researched = false
+        local function fed(a)
+          local n = 0
+          for _, st in ipairs(a and a.args.steps or {}) do if st.action == "insert" and st.item == "copper-plate" then n = n + st.count end end
+          return n
+        end
+        local ok, err = pcall(function()
+          e.insert{name = "copper-plate", count = 50} e.insert{name = "iron-gear-wheel", count = 50}
+          local a = cells.keep_researching(rec, w, H)
+          assert(not f.current_research, "the scene: queued with no pack anywhere")
+          assert(fed(a) > 0, "no pack, so nothing queued, and the machine that makes the packs isn't fed for it")
+        end)
+        f.research_queue = {} tech.researched = done
+        rec.auto, rec.built = was, built e.clear_items_inside()
+        lab.destroy() m.destroy()
+        assert(ok, err)"#,
+    )
+    .await?;
     Ok(())
 }
