@@ -60,6 +60,15 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
 - **Every choice comes from the prototypes and the force's research** (owner, 2026-12-16): damage per type after the enemy's resistances, rate, range, area, against the enemies it is sent at. One owner for ammo, guns, turrets and walls, `knowledge/arms.lua`; one for the values, `knowledge/threat.lua`. Loadouts are roles (general, area, priority), not slots.
 - **Which gun and which rounds, three rules** (2026-12-27, not built yet). The gun in slot 1 is the general one, never the heavy, slow gun while another plain gun is there (owner: that one supports, for priority targets). The general gun never gets area rounds, so it may always fire. Rounds whose blast is over 8 tiles are nobody's loadout: only a plan that asks for them (`atomic`) loads them. Found by the blast, never by a name.
 - **Area ammo is never chosen nor kept while something of ours is in its blast.** What is loaded stays unless another is worth 15% more.
+- **How a nest is besieged** (owner, 2026-12-31: small nests too, and a leap may end up to 10 tiles nearer).
+  - A siege is taken first when its gun goes by leaps and has rounds for twice the shots it takes, however small the nest. A gun goes by leaps when it reaches 25 tiles or more past the longest worm there (farther with a mod that takes turrets away).
+  - Otherwise the siege is still taken when there is no assault, when the assault's way isn't safe, takes it into a worm's reach or needs more than 6 turrets. Else the assault (`choose_way`, `combat/clear_estimate.lua`).
+  - By leaps the first stand is as far from the nearest nest or worm as its gun reaches, or a support turret when that reaches less, less 3 tiles; where no side has room for that, it takes the side that falls least short. A support that reaches too little for the nearest leap to stay out of the nests' notice doesn't bring the stand in.
+  - The stand is out of every worm's reach. Only where another group's worm, or another force's gun, reaches every side does it take such a stand rather than refuse the nest.
+  - A leap ends at most 10 tiles nearer than the first stand's distance, never within a worm's or a gun's reach. The old turrets stay up; with too few in the pack for a new stand, the farther half of the last one goes along.
+  - A turret with a minimum range (a mortar) is support, never the front.
+  - All of it comes from the prototypes: no gun's or turret's name, no distance of its own for any gun.
+  - When something there isn't hurt by the rounds of the turrets it stands behind, it warns that it may die, at a siege or an assault. It refuses nothing.
 - **It says what is hand-placed and hand-fed.** Turrets are never called automated while nothing feeds them by belt.
 - **`defense`, `fortify` and `drive` are separate tools** (2026-12-11). Status is immediate; fetching gear, firing a volley, fortifying and driving can start jobs. A fortification reports gaps rather than failing the whole job.
 - **Guard the gun before shelling a group** (owner, 2026-12-19). `defense` sizes the guard for the counterattack unless `hold` is false. `force` can override a refusal. `clear` shares the volley logic, not the guard setup. Volleys target standing nests and worms and account for shells in flight.
@@ -147,12 +156,12 @@ Each question has one engine ([the rule](#what-the-engineer-is)). Where two stil
 - **Is the way to a nest safe?**
   - Two answer: `knowledge/calm`, which judges walks, and `clear`, with its own `route_threat` (`combat/clear_estimate.lua`).
   - They differ: calm counts a unit only where it sees the way (30 tiles for a vanilla biter) and adds packs up. `route_threat` looks 45 tiles round, every 25 tiles of the straight line, and judges each batch alone.
-  - Why both stay: one answer changes which way of clearing is picked for some nests, and the alarm a clear has on its way has to change with it.
-  - A player could notice: `walk_to` goes that way, at most with a warning, while `clear` calls it unsafe or takes a siege over an assault. Or the other way round.
+  - Why both stay: one answer changes which way of clearing is picked for some nests where it has no siege by leaps with rounds enough, and the alarm a clear has on its way has to change with it.
+  - A player could notice: `walk_to` goes that way, at most with a warning, while `clear` calls it unsafe, or besieges where it would have assaulted. Or the other way round.
 - **How many turrets hold a wave?**
   - Two answer: `turrets_to_hold` (`combat/defense_artillery.lua`: two up to 40 attackers, three above) and the guard's `guards_need` (`combat/guards_need.lua`, by the fight's figures for that kind).
   - Why both stay: one count would refuse a volley or a hunt more often, and both figures come from plays.
-  - A player could notice: in a hunt or behind its artillery it stays by two turrets with 40 attackers coming, while its health is above 60%. A guard sent for such a wave may put up more.
+  - A player could notice: in a hunt, behind its artillery or at siege turrets put up short of the stand, it stays by two turrets with 40 attackers coming, while its health is above 60%. A guard sent for such a wave may put up more.
 - **Does the danger engine only measure?**
   - Two roles, one part: `knowledge/calm` measures the danger of a way and also weighs what serves and decides by it (`may`, `turns`, `rest`, the turret to go back to). The owner: the danger engine only evaluates; who decides by it is another.
   - Why it stays: the split moves much code asked from many files and changes nothing a player meets.
