@@ -1,4 +1,4 @@
-//! Helping who it follows, what a reading of the code found (`CASE=helpinside`).
+//! Helping who it follows, what a reading of the code found (`CASE=helpinside,helpfew`).
 use super::*;
 
 /// The cases of this file that were asked for.
@@ -12,6 +12,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
                 )
                 .await?;
         }
+    }
+    if wanted("helpfew") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpfew)
+            .await?;
     }
     Ok(())
 }
@@ -67,6 +72,31 @@ async fn helpinside(server: &Server, second: bool) -> R<()> {
         "defense/helpinside",
         nearest_two > 0.0,
         "never into the other's reach: {nearest_two}"
+    );
+    Ok(())
+}
+
+/// With ten rockets in the launcher and forty in the pack it goes on firing at the nest and never has few: the game fills a
+/// character's slot from the pack at its first shot, so the rounds in the gun are all it has (`shot::kept` counts those).
+async fn helpfew(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helpfew", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity \
+        e.clear_items_inside() e.insert{name='heavy-armor'} e.insert{name='rocket-launcher'} e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=20} \
+        local a=e.get_inventory(defines.inventory.character_ammo) local g=e.get_inventory(defines.inventory.character_guns) \
+        for i=1,#g do if g[i].valid_for_read and g[i].name=='rocket-launcher' then a[i].set_stack{name='rocket',count=10} end end e.get_main_inventory().insert{name='rocket',count=40} \
+        f.teleport({3,0}) e.teleport({1,0}) rcon.print(1)").await?;
+    for _ in 0..10 {
+        they_hit(server).await?;
+        wait_ticks(server, 60).await?;
+        println!("DBG {}", modl(server, "local r=storage.engineers[0] local e=r.entity local i=e.selected_gun_index local a=e.get_inventory(defines.inventory.character_ammo) local out={} for k=1,#a do out[#out+1]=a[k].valid_for_read and (a[k].name..' '..a[k].count) or '-' end rcon.print(string.format('sel %d shoot %d rockets %d slots %s few %s', i, e.shooting_state.state, e.get_item_count('rocket'), table.concat(out,' | '), tostring(r.job.few)))").await?);
+    }
+    let got = modj(server, "local r=storage.engineers[0] local a=r.entity.get_inventory(defines.inventory.character_ammo) local n=0 for k=1,#a do if a[k].valid_for_read and a[k].name=='rocket' then n=a[k].count end end rcon.print(helpers.table_to_json{rockets=r.entity.get_item_count('rocket'),slot=n,few=r.job.few or false})").await?;
+    println!("helpfew: {got}");
+    check!(
+        "defense/helpfew",
+        got["rockets"].as_i64() <= Some(45)
+            && got["slot"] == got["rockets"]
+            && got["few"] == json!(false),
+        "fifty rockets are not few: {got}"
     );
     Ok(())
 }
