@@ -20,7 +20,7 @@ use reading::{
     unnamed,
 };
 use room::sited;
-use side::{beside, side_named, thin};
+use side::{advised, beside, side_named, thin};
 use wide::{far_side, over_a_load};
 
 use super::block_build::{ITEMS, goal, remember, wait};
@@ -406,7 +406,8 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 20] = [
+const OTHERS: [&str; 21] = [
+    "what to put on it",
     "a line too thin for one machine",
     "a bus being built",
     "a line that falls",
@@ -470,6 +471,7 @@ pub async fn run() -> R<()> {
                     "past one block" => past_one_block(server).await,
                     "a side named" => side_named(server).await,
                     "a mark beside" => beside(server).await,
+                    "what to put on it" => advised(server).await,
                     "a line too thin for one machine" => thin(server).await,
                     "a wide bus" => far_side(server).await,
                     "more than the lines give" => too_much(server).await,

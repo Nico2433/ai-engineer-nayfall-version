@@ -480,7 +480,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "block_parts_over", count = 4, bus = 0, made = {"a", "b", "c"}}, "it takes 4 parts made here, more than a block lays: put a, b or c on the bus"},
           {{code = "column_no_reach", belt = "input", left = true}, "no inserter here reaches the input belt from the left column"},
           {{code = "column_no_reach", belt = "parts"}, "no inserter here reaches the parts belt from the right column"},
-          {{code = "parts_from_bus", items = {"a", "b"}, made = {"c"}}, "making its parts takes a and b from the bus, more than a block brings them: put c on the bus"},
+          {{code = "parts_from_bus", items = {"a", "b"}, made = {"c"}}, "making its parts takes a and b from the bus, more than a block brings them: put c on the bus"}, {{code = "parts_from_bus", items = {"a"}, made = {"c", "d"}, none = true}, "making its parts takes a from the bus, more than a block brings them: put more than one of c or d on the bus"},
           {{code = "block_most", most = 1.5}, "one block makes 1.50/s at most: more machines than it takes"},
           {{code = "lines_most", most = 0, limit = "iron-plate"}, "the lines leave 0.00/s at most: iron-plate"},
           {{code = "lane_most", item = "iron-plate", lane = 7.5, most = 0.7}, "one lane of iron-plate brings 7.50/s: the block gives 0.70/s at most"},

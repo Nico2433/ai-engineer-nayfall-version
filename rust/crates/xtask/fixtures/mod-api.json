@@ -843,6 +843,11 @@
     "behind": "function",
     "walk": "function"
   },
+  "block_advice": {
+    "start": "function",
+    "step": "function",
+    "wanted": "function"
+  },
   "block_build": {
     "accepted": "function",
     "building": "function",

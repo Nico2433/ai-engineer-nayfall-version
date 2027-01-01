@@ -337,6 +337,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/block_words.lua` | What a bus block says about its lines: what they have to spare, as a ceiling, and what one gave less of |
 | `production/block_taps.lua` | Connecting a block to the bus, leaving the player's connections alone and trying to undo the engineer's on cancel |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
+| `production/block_advice.lua` | Which of the parts a refused block makes itself would, on the bus, let one be hung |
 | `production/block_plan.lua` | What the shape is given: the planner's recipes with the bus's lines supplied |
 | `production/bus_find.lua` | The main buses near home, for a request that names no place, stepped |
 | `production/bus_read.lua` | Reads a standing main bus, anyone's: lines, lanes, groups, gaps, standing taps, clear ground, tiers |

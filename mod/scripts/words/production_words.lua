@@ -14,6 +14,11 @@ local function one_of(items)
   return table.concat(items, ", ", 1, #items - 1) .. " or " .. items[#items]
 end
 
+-- What to put on the bus for a block: any of `made`, or, `none` of them enough alone, more than one.
+local function on_the_bus(r)
+  return "put " .. (r.none and "more than one of " or "") .. one_of(r.made) .. " on the bus"
+end
+
 local function ask(rate)
   return rate and ("; ask for at most " .. rates.rate_text_down(rate)) or ""
 end
@@ -199,7 +204,7 @@ return {
   -- `bus`: how many more it takes from the bus; `made`: the parts it makes.
   block_parts_over = function(r)
     return "it takes " .. r.count .. " parts made here" .. (r.bus > 0 and " beside " .. r.bus .. " from the bus" or "") ..
-      ", more than a block lays: put " .. one_of(r.made) .. " on the bus"
+      ", more than a block lays: " .. on_the_bus(r)
   end,
   nothing_by_belt = function(r)
     return r.item .. " takes nothing a belt brings"
@@ -223,8 +228,7 @@ return {
     return "no inserter empties the product belt"
   end,
   parts_from_bus = function(r)
-    return "making its parts takes " .. table.concat(r.items, " and ") .. " from the bus, more than a block brings them: put " ..
-      one_of(r.made) .. " on the bus"
+    return "making its parts takes " .. table.concat(r.items, " and ") .. " from the bus, more than a block brings them: " .. on_the_bus(r)
   end,
   -- (Rates here are a second's.)
   block_most = function(r)

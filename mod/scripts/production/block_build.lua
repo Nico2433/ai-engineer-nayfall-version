@@ -18,6 +18,7 @@ local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
 local bus_feed = require("scripts.production.bus_feed")
 local block_plan = require("scripts.production.block_plan")
+local block_advice = require("scripts.production.block_advice")
 local block_shape = require("scripts.production.block_shape")
 local parts = require("scripts.knowledge.parts")
 local standing = parts.on_spot
@@ -64,7 +65,7 @@ local function blocked(b, text, code)
   text = words.say(text) -- (a reason or its sentence: kept and shown as words)
   local why = code and (code .. ": " .. text) or text
   b.phase, b.from, b.why = "blocked", b.phase, why
-  b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
+  b.search, b.recipes, b.budget, b.shape, b.siting, b.advice = nil, nil, nil, nil, nil, nil
   local goal, rec = goal_of(b), storage.engineers[b.engineer]
   -- (Keep-busy's own with nothing placed: not kept as a blocked goal.)
   if b.auto and not b.todo and goal and rec and M.refused then
@@ -125,7 +126,7 @@ function M.cancel(goal)
   block_parts.keep_holes(b, goal)
   drop_ghosts(b)
   b.phase, b.tries, b.tried = "cancel", 0, nil
-  b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
+  b.search, b.recipes, b.budget, b.shape, b.siting, b.advice = nil, nil, nil, nil, nil, nil
   local rec = storage.engineers[b.engineer]
   if rec and b.goal_id and M.released then M.released(rec, b.goal_id) end
 end
@@ -385,6 +386,7 @@ function phases.recipes(b, rec)
   if found == nil then return end
   b.recipes = nil
   if not found then
+    if block_advice.wanted(b, why) then b.refusal, b.advice, b.phase = why, block_advice.start(why.made), "advice" return end
     return M.no_shape(b, rec, words.say(why) .. ". " .. bus_read.describe(b.bus) .. "." ..
       (missing and (bus_read.further_text(b.bus, why) .. empty_text(b.bus)) or ""), missing)
   end
@@ -393,6 +395,16 @@ function phases.recipes(b, rec)
   b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
   b.phase = "budget"
   doing(b, "watching what the lines carry and what takes from them, for a game minute")
+end
+
+-- No block makes it for the parts beside it: which of them, on the bus, would do, and then the refusal.
+function phases.advice(b, rec)
+  local good = block_advice.step(b.advice, b, rec)
+  if not good then return end
+  local why = b.refusal
+  why.tried, why.none, why.made = true, not good[1] or nil, good[1] and good or why.made
+  b.advice, b.refusal = nil, nil
+  M.no_shape(b, rec, words.say(why) .. ". " .. bus_read.describe(b.bus) .. ".")
 end
 
 function phases.budget(b, rec)
@@ -444,7 +456,7 @@ function M.no_shape(b, rec, why, missing)
     return blocked(b, {code = "no_way_either", because = why, codes = codes}, "NO_SHAPE")
   end
   b.phase, b.why = "cancelled", why
-  b.search, b.recipes, b.budget, b.shape, b.siting = nil, nil, nil, nil, nil
+  b.search, b.recipes, b.budget, b.shape, b.siting, b.advice = nil, nil, nil, nil, nil, nil
 end
 
 M.cure = block_words.cure -- (test bus)
@@ -473,6 +485,7 @@ function phases.shape(b, rec)
       b.rate, b.shape, b.phase = nil, nil, "plan"
       return
     end
+    if block_advice.wanted(b, search.why) then b.refusal, b.advice, b.phase = search.why, block_advice.start(search.why.made), "advice" return end
     return M.no_shape(b, rec, search.why)
   end
   b.block = search.block

@@ -359,3 +359,58 @@ pub(super) async fn thin(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// Lua: what the refusal of a military science block says to put on a bus of `%LINES%`, before and after each part is tried there, and how
+/// many ticks that took.
+const ADVISED: &str = r#"local rec = storage.engineers[storage.who] local e, A, P, S, say = rec.entity, mod('block_advice'), mod('block_plan'), mod('block_shape'), mod('words.init').say
+    for _, n in ipairs({'military-science-pack', 'piercing-rounds-magazine', 'grenade', 'stone-wall'}) do e.force.recipes[n].enabled = true end
+    local bus, left = {lines = {}}, {}
+    for k, n in ipairs({%LINES%}) do bus.lines[k] = {y = k, lanes = {left = n, right = n}} left[n] = true end
+    local b = {goal = 'military-science-pack', bus = bus, names = {belt = 'transport-belt', pole = 'small-electric-pole'}, mark = {x = 0, y = 0}}
+    local spec, why = P.spec{item = b.goal, bus = left, force = e.force, surface = e.surface, center = b.mark, belt = b.names.belt,
+      pole = mod('knowledge.poles').facts(prototypes.entity[b.names.pole], 'normal')}
+    if spec then local s = S.start(spec) repeat until S.step(s) why = s.why end
+    local first, a, n, got = say(why), A.start(why.made), 0, nil
+    repeat got, n = A.step(a, b, rec), n + 1 until got or n > 5000
+    why.tried, why.none, why.made = true, not got[1] or nil, got[1] and got or why.made
+    rcon.print(helpers.table_to_json({first = first, got = say(why), ticks = n, again = A.wanted(b, why)}))"#;
+
+/// A block refused for the parts it would have to make: only those that do, on the bus, are named. (The owner's production science named
+/// three, and with two of them there it was refused again.)
+pub(super) async fn advised(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    modj(server, &world(&CASES[0])).await?;
+    server
+        .game(APP)
+        .test_spawn(Some((-4.0, 24.0)), None, None)
+        .await?;
+    modj(
+        server,
+        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+    )
+    .await?;
+    for (last, first, put) in [
+        (
+            "stone-wall",
+            "put piercing-rounds-magazine or grenade on the bus",
+            "put piercing-rounds-magazine on the bus",
+        ),
+        (
+            "stone-brick",
+            "put piercing-rounds-magazine, grenade or stone-wall on the bus",
+            "put more than one of piercing-rounds-magazine, grenade or stone-wall on the bus",
+        ),
+    ] {
+        let lines = format!("'iron-plate', 'copper-plate', 'steel-plate', 'coal', '{last}'");
+        let v = modj(server, &ADVISED.replace("%LINES%", &lines)).await?;
+        println!("  with {last}: {v}");
+        check!(
+            T,
+            v["first"].as_str().is_some_and(|w| w.contains(first))
+                && v["got"].as_str().is_some_and(|w| w.contains(put))
+                && v["again"] == json!(false),
+            "only what is enough is named: {v}"
+        );
+    }
+    Ok(())
+}
