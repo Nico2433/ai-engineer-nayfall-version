@@ -751,8 +751,14 @@ jobs.kinds.evade = {
         if job.stance == "to turrets" or job.stance == "retreating" then
           local turret = loaded_turret(rec, 60)
           if not turret and job.stance == "to turrets" and not job.dropped then
-            local nearest = nearest_of(e, list)
-            job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
+            -- (Helping began during an escape nobody has bitten: no turrets from here either, until something bites it.)
+            local bit = ((rec.defense or {}).hit or {}).tick
+            if job.early and (bit or -1) < job.started and struck.helping(rec) then
+              job.spared, job.dropped = true, 0
+            else
+              local nearest = nearest_of(e, list)
+              job.dropped, job.put = drop_turrets(rec, nearest and nearest.position)
+            end
           elseif turret or job.stance == "retreating" then
             local at, where, near = flee_to(rec, job, list, now)
             job.to = where

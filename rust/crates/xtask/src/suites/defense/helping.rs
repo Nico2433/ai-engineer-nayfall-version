@@ -510,6 +510,42 @@ async fn helpnoturrets(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Helping that begins during an escape nobody has bitten puts no turrets down from then on; during a bitten one they go down.
+async fn helplate(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helplate", "local r=storage.engineers[0] local e=r.entity e.insert{name='gun-turret',count=6} e.insert{name='firearm-magazine',count=40} rcon.print(1)").await?;
+    wait_ticks(server, 60).await?;
+    for (bitten, want) in [
+        ("", "0 6"),
+        ("e.damage(1,'enemy','physical',storage.biter) ", "2 4"),
+    ] {
+        let got = modl(server, &format!("local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity \
+          storage.biter=e.surface.create_entity{{name='big-biter',position={{e.position.x,e.position.y-10}},force='enemy'}} storage.biter.disabled_by_script=true storage.biter.destructible=false \
+          storage.struck=nil mod('defense').engaged(r,storage.biter) local began=r.job.kind..' '..tostring(r.job.spared) {bitten}\
+          storage.worm.damage(1,'player','physical',f,f) rcon.print(began)")).await?;
+        check_eq!(
+            "defense/helplate",
+            got.trim(),
+            "evade nil",
+            "it begins before they hit"
+        );
+        for _ in 0..4 {
+            modl(server, THEY_HIT).await?;
+            wait_ticks(server, 15).await?;
+        }
+        let turrets = modl(server, "local e=storage.engineers[0].entity rcon.print(#e.surface.find_entities_filtered{name='gun-turret'}..' '..e.get_item_count('gun-turret'))").await?;
+        check_eq!(
+            "defense/helplate",
+            turrets.trim(),
+            want,
+            "down and carried, '{bitten}'"
+        );
+        modl(server, "local r=storage.engineers[0] storage.biter.destroy() mod('jobs').cancel(r) r.job=nil r.defense.calm_until=0 r.defense.hit=nil r.entity.health=r.entity.max_health \
+          mod('jobs').start(r,'follow',{engineer='1'}) rcon.print(1)").await?;
+        wait_ticks(server, 60).await?;
+    }
+    Ok(())
+}
+
 /// Helping, a biter that could bite it only in the second second counts when it is the engineer it is after.
 async fn helpafter(server: &Server) -> R<()> {
     let _feed = helped(server, "defense-helpafter", "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface e.insert{name='gun-turret',count=6} e.insert{name='firearm-magazine',count=40} \
@@ -636,6 +672,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpnoturrets") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpnoturrets)
+            .await?;
+    }
+    if wanted("helplate") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helplate)
             .await?;
     }
     if wanted("helpafter") {
