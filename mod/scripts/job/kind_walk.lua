@@ -146,10 +146,6 @@ local function held_back(rec, job, at)
     edge.out = helping and calm.way_out(e, job.edge and job.edge.out) or nil
     if edge.out then edge.spot = edge.out
     elseif not (out and helping) then edge.spot = calm.short_of(e, spot, out) or util.pos(e.position) end
-    -- (Worked out from where it stands, the spot shifts a little each time, and another target is another walk, which stands
-    -- still until its path is found: the one it is walking to is kept while the new one is no farther off than that.)
-    local was = job.edge and job.edge.spot
-    if was and edge.spot and util.distance(was, edge.spot) <= FOLLOW_SLACK then edge.spot = was end
     if out and not helping and util.distance(edge.spot, spot) <= FOLLOW_SLACK then edge = nil end
     job.edge = edge
     if not edge then return false end
