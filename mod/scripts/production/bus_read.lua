@@ -22,7 +22,7 @@ local M = {}
 
 local BELTS = {"transport-belt", "underground-belt", "splitter"}
 local NEAR = 8 -- tiles from the point asked about to the bus
-local ACROSS = 48 -- tiles looked at to each side of it
+local ACROSS, WIDEST = 48, 240 -- tiles looked at to each side of it, as many more while the bus goes on, and the most
 local WINDOW, WINDOWS = 64, 16 -- tiles a query covers along the flow, and the most each way
 local MIN_RUN = 12 -- tiles a line runs at least
 local GAP = 2 -- most free tiles between two lines of one bus
@@ -41,11 +41,11 @@ function M.center(bus, i, j) return frame.at(bus.m, bus.o, i + 0.5, j + 0.5) end
 -- Items a second a full belt of `speed` (tiles a tick) carries: four a tile on each of two lanes.
 function M.capacity(speed) return 2 * block_facts.lane_rate(speed) end
 
--- The belts facing `dir` in the box of the frame between along i0 and i1, into grid[j][i] = entity, the tiles an underground
--- pair runs under into under[j][i].
-local function gather(surface, force, bus, i0, i1, grid, under, dives)
+-- The belts facing `dir` in the box of the frame between along i0 and i1 and on rows j0 to j1, into grid[j][i] = entity, the tiles
+-- an underground pair runs under into under[j][i].
+local function gather(surface, force, bus, i0, i1, j0, j1, grid, under, dives)
   local found = surface.find_entities_filtered{type = BELTS, force = force,
-    area = frame.box(bus.m, bus.o, i0, -ACROSS, i1, ACROSS + 1)}
+    area = frame.box(bus.m, bus.o, i0, j0, i1, j1 + 1)}
   for _, e in ipairs(found) do
     if e.direction == bus.dir * 4 then
       local p = e.position
@@ -91,16 +91,31 @@ local function run(grid, under, j)
   return from, to
 end
 
--- The rows that run at least MIN_RUN through here, the windows widened while one reaches their edge.
+-- Whether the rows `found`, from the one nearest the point on, go on side by side to the last that is looked at, `edge`.
+local function goes_on(found, edge)
+  local way = edge > 0 and 1 or -1
+  local last
+  for k = way > 0 and 1 or #found, way > 0 and #found or 1, way do
+    local y = found[k].y
+    if y * way >= -NEAR then
+      if last and math.abs(y - last) > GAP + 1 then return false end
+      last = y
+    end
+  end
+  return last ~= nil and math.abs(edge - last) <= GAP
+end
+
+-- The rows that run at least MIN_RUN through here, the windows widened while one reaches their edge, and the rows looked at while
+-- the bus goes on past them: {left, right}, the first and the last.
 local function rows(surface, force, bus)
   local grid, under, dives = {}, {}, {}
-  local lo, hi = -WINDOW, WINDOW
-  gather(surface, force, bus, lo, hi, grid, under, dives)
+  local lo, hi, left, right = -WINDOW, WINDOW, -ACROSS, ACROSS
+  gather(surface, force, bus, lo, hi, left, right, grid, under, dives)
   local found
   for _ = 1, 2 * WINDOWS do
     found = {}
     local more_lo, more_hi = false, false
-    for j = -ACROSS, ACROSS do
+    for j = left, right do
       local from, to = run(grid, under, j)
       if from and to - from + 1 >= MIN_RUN then
         found[#found + 1] = {y = j, from = from, to = to}
@@ -109,11 +124,14 @@ local function rows(surface, force, bus)
       end
     end
     more_lo, more_hi = more_lo and lo > -WINDOW * WINDOWS, more_hi and hi < WINDOW * WINDOWS
-    if not (more_lo or more_hi) then break end
-    if more_lo then gather(surface, force, bus, lo - WINDOW, lo, grid, under, dives) lo = lo - WINDOW end
-    if more_hi then gather(surface, force, bus, hi, hi + WINDOW, grid, under, dives) hi = hi + WINDOW end
+    local more_left, more_right = left > -WIDEST and goes_on(found, left), right < WIDEST and goes_on(found, right)
+    if not (more_lo or more_hi or more_left or more_right) then break end
+    if more_left then gather(surface, force, bus, lo, hi, left - ACROSS, left - 1, grid, under, dives) left = left - ACROSS end
+    if more_right then gather(surface, force, bus, lo, hi, right + 1, right + ACROSS, grid, under, dives) right = right + ACROSS end
+    if more_lo then gather(surface, force, bus, lo - WINDOW, lo, left, right, grid, under, dives) lo = lo - WINDOW end
+    if more_hi then gather(surface, force, bus, hi, hi + WINDOW, left, right, grid, under, dives) hi = hi + WINDOW end
   end
-  return found, grid, under, dives
+  return found, grid, under, dives, {left, right}
 end
 
 -- Rows that machines' inserters take from or feed along their length, by y.
@@ -181,7 +199,7 @@ end
 
 -- What the rows beside the bus carry further along it, where none runs by the point asked about: {[item] = tiles from
 -- there, down the flow (negative: against it)}. A bus being built has lines that start or end part way.
-local function further(grid, under, lines)
+local function further(grid, under, lines, sides)
   local out, here, known = {}, {}, {}
   for _, l in ipairs(lines) do
     here[l.y] = true
@@ -213,7 +231,7 @@ local function further(grid, under, lines)
   end
   for _, step in ipairs({{a - 1, -1}, {b + 1, 1}}) do
     local j, free = step[1], 0
-    while free <= GAP and math.abs(j) <= ACROSS do
+    while free <= GAP and j >= sides[1] and j <= sides[2] do
       free = look_at(j) and 0 or free + 1
       j = j + step[2]
     end
@@ -272,7 +290,7 @@ local function standing(grid, under, dives, lines)
   return out
 end
 
-local function finish(surface, bus, grid, under, dives)
+local function finish(surface, bus, grid, under, dives, sides)
   local lines = bus.lines
   bus.extent = {from = lines[1].from, to = lines[1].to}
   bus.groups, bus.gaps = {}, {}
@@ -292,7 +310,7 @@ local function finish(surface, bus, grid, under, dives)
     l.capacity_per_s = M.capacity(l.speed)
   end
   bus.taps = standing(grid, under, dives, lines)
-  bus.further = further(grid, under, lines)
+  bus.further = further(grid, under, lines, sides)
   bus.clear = {left = clear_side(surface, bus, lines[1].y, -1), right = clear_side(surface, bus, lines[#lines].y, 1)}
   return bus
 end
@@ -302,7 +320,7 @@ local function read_dir(surface, force, at, dir)
   local bus = {dir = dir, m = frame.make(dir), o = {x = math.floor(at.x), y = math.floor(at.y)}}
   -- (The origin is the frame's corner of the tile `at` is in, so that tile is (0, 0) whichever way the bus heads.)
   bus.o = frame.at(bus.m, bus.o, M.tile_of(bus, at))
-  local found, grid, under, dives = rows(surface, force, bus)
+  local found, grid, under, dives, sides = rows(surface, force, bus)
   if #found < 2 then return nil, {code = "bus_one_belt", gap = GAP, run = MIN_RUN} end
   local fed = feeds(surface, force, bus, found)
   local kept, out = {}, {}
@@ -337,7 +355,7 @@ local function read_dir(surface, force, at, dir)
   end
   bus.lines, bus.excluded = {}, out
   for n = best[1], best[2] do bus.lines[#bus.lines + 1] = kept[n] end
-  return finish(surface, bus, grid, under, dives)
+  return finish(surface, bus, grid, under, dives, sides)
 end
 
 -- The belt tiles of a bus's lines: what tells a bus from the branches taken off it, which can stand as close together.

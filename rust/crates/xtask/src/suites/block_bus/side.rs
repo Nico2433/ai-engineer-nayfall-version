@@ -189,6 +189,24 @@ pub(super) async fn beside(server: &Server) -> R<()> {
         "storage.who = mod('util').engineer_order()[1] game.speed = 30 rcon.print('{}')",
     )
     .await?;
+    // 28 lines two tiles apart, 82 across: the same bus from either edge and from beside it (the owner's is 80, and read from its
+    // east its last lines weren't there).
+    let read = modj(
+        server,
+        r#"local s, f, R, F = game.surfaces[1], game.forces.player, mod('bus_read'), mod('bus_find') local put = {}
+        for k = 0, 27 do for x = -20, 20 do put[#put + 1] = s.create_entity{name = 'transport-belt', position = {x + 0.5, k * 3 - 89.5}, direction = defines.direction.east, force = f} end end
+        for k = 0, 27 do for i = 1, 41 do local b = put[k * 41 + i] b.get_transport_line(1).insert_at(0.5, {name = k == 0 and 'iron-stick' or 'stone'}) end end
+        local out = {} for n, y in ipairs({-89.5, -47.5, -8.5}) do local b, why = R.read(s, f, {x = 0.5, y = y}) out[n] = b and {#b.lines, b.lines[1].lanes.left} or mod('words.init').say(why) end
+        local b, on = F.beside(s, f, {x = 0.5, y = -99.5}, 32) out[4] = b and {#b.lines, b.lines[1].lanes.left, on.y}
+        for _, e in ipairs(put) do e.destroy() end rcon.print(helpers.table_to_json(out))"#,
+    )
+    .await?;
+    println!("  a bus 82 tiles across: {read}");
+    check!(
+        T,
+        (0..4).all(|n| read[n][0] == json!(28) && read[n][1] == json!("iron-stick")),
+        "read whole from both its edges, its middle and beside it: {read}"
+    );
     for (row, side) in [(21.5, "south"), (-19.5, "north")] {
         fresh(server, &case).await?;
         let (x, y) = spot(&case, 0.5, row);
