@@ -42,12 +42,16 @@ fn starts_at_the_same_moment_get_different_pairs() {
     });
     let ports: std::collections::BTreeSet<u16> = pairs.iter().map(|p| p.port).collect();
     assert_eq!(ports.len(), 24, "{ports:?}");
-    // Dropped, a pair is given back: its lock can be taken again.
-    let port = pairs[0].port;
-    let name = format!("ports/{port}");
-    assert!(crate::limits::try_shared_lock(&name).unwrap().is_none());
+    // Dropped, a pair is given back: its lock can be taken again. (One of them: the locks are real, and a game starting beside
+    // this test may have taken the others by then.)
+    let free = |port: &u16| {
+        crate::limits::try_shared_lock(&format!("ports/{port}"))
+            .unwrap()
+            .is_some()
+    };
+    assert!(!ports.iter().any(free));
     drop(pairs);
-    assert!(crate::limits::try_shared_lock(&name).unwrap().is_some());
+    assert!(ports.iter().any(free));
 }
 
 #[test]

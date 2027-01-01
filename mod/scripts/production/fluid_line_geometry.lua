@@ -102,7 +102,7 @@ function P.init(M, shared)
     local w, h = d[1], d[2]
     if dir == 1 or dir == 3 then w, h = h, w end
     local out = {}
-    local x0, y0 = math.floor(p.x - w / 2 + 0.01), math.floor(p.y - h / 2 + 0.01)
+    local x0, y0 = layout.corner(p, w, h)
     for x = x0, x0 + w - 1 do
       for y = y0, y0 + h - 1 do out[#out + 1] = {x, y} end
     end

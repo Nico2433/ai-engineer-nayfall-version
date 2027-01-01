@@ -18,6 +18,7 @@ local motion = require("scripts.crew.motion")
 local defense = require("scripts.combat.defense")
 local match = require("scripts.combat.match")
 local calm = require("scripts.knowledge.calm")
+local walkable = require("scripts.core.walkable")
 local H = defense.h
 local M = require("scripts.combat.clear_shared")
 local clear_estimate = require("scripts.combat.clear_estimate")
@@ -26,7 +27,6 @@ local clear_stages = require("scripts.combat.clear_stages")
 local clear_walk = require("scripts.combat.clear_walk")
 local run_speed = clear_estimate.run_speed
 local siege_positions = clear_estimate.siege_positions
-local GROUP_TICKS = clear_scan.GROUP_TICKS
 local alive = clear_scan.alive
 local reach_of = clear_scan.reach_of
 local cease = clear_stages.cease
@@ -70,6 +70,32 @@ local function name_support(job, e, first)
     if t.valid then turret_filter.set({t}, safe_names(e, sup.ammo, t.position, sup.range, names), area) end
   end
   job.siege.filtered = not area and job.siege.support or nil
+end
+local function movers(e, range)
+  local out = {}
+  for _, u in ipairs(defense.hostile_near(e, range)) do
+    if enemies.moves(u.type) then out[#out + 1] = u end
+  end
+  return out
+end
+-- Its own turrets right beside it shutting a way the path finder won't give (between two it can walk out, and `walkable.flood`
+-- says so, yet no path is given from there; a straight step only presses into them). In quiet, the nearest one is taken up, to
+-- be asked again: one at a time, so no more than opens the way. True when one was.
+local BOXED = 3 -- tiles to its box: a turret farther off than this walls nobody in
+local PRESSED = 30 -- ticks a straight step may go without moving the body
+local function free_way(rec, job)
+  local e = rec.entity
+  if movers(e, QUIET_TILES)[1] then return false end
+  local near, nd
+  for _, t in ipairs(job.turrets or {}) do
+    local d = t.valid and siege_spot.gap(e.position, t.position, t)
+    if d and d <= BOXED and (not nd or d < nd) then near, nd = t, d end
+  end
+  if not near then return false end
+  clear_walk.tally(job)
+  if clear_walk.pick_up(rec, job, true, {near}) == 0 then return false end
+  job.siege.took = true
+  return true
 end
 local WALK_TRIES = 4 -- spots round a nest tried before it gives the siege up: a path request each, answered in the walk's own time
 local function no_way(s)
@@ -169,13 +195,6 @@ local function fortify_siege(rec, job)
   end
   job.siege.placed = true
   return true
-end
-local function movers(e, range)
-  local out = {}
-  for _, u in ipairs(defense.hostile_near(e, range)) do
-    if enemies.moves(u.type) then out[#out + 1] = u end
-  end
-  return out
 end
 -- The units on the move that have it in sight, each by its own notice, whether it meets them on foot, and if not whether
 -- turrets may go up where it stands: not within reach of a worm or another's gun (calm's "reload" row asks that). All looked for
@@ -317,8 +336,8 @@ end
 -- away from what is left; nil: nothing burns there.
 local function off_fire(rec, job, left, range)
   local e, hold = rec.entity, job.burnt
-  local fires = H.hazards_at(e.surface, e.position, siege_spot.OFF_FIRE + 2)
-  local function burns(p) return H.burning(fires, p, 1.6) > 0 end
+  local fires = H.hazards_at(e.surface, e.position, siege_spot.OFF_FIRE + 2, job.pool_reach)
+  local function burns(p) return H.burning(fires, p) > 0 end
   if not burns(e.position) then job.burnt = nil return nil end
   local spot = hold.spot
   -- (Asked again once it is there or that burns too; with none, not on every tick.)
@@ -328,13 +347,13 @@ local function off_fire(rec, job, left, range)
   end
   -- (Straight for it: weighed against the fires on the way, a step turned back.)
   if spot then return H.step_toward(e, spot.x - e.position.x, spot.y - e.position.y, {}) end
-  return H.way_out(e, hold, e.position.x - left[1].position.x, e.position.y - left[1].position.y)
+  return H.way_out(e, hold, e.position.x - left[1].position.x, e.position.y - left[1].position.y, job.pool_reach)
 end
 function stages.siege_fire(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then siege_end(rec, job) return end
-  if game.tick - job.since > GROUP_TICKS then siege_end(rec, job) return finish(rec, job, "the siege didn't finish the nest in time with " .. plan.gun_name) end
   local left = alive(job.group)
+  if clear_scan.stalled(job, #left, clear_scan.SIEGE_STALL) then siege_end(rec, job) return finish(rec, job, "the siege didn't finish the nest in time with " .. plan.gun_name) end
   if #left == 0 then
     siege_end(rec, job)
     job.stand = job.stand or e.position
@@ -418,17 +437,33 @@ function stages.siege_fire(rec, job)
       -- all the same where it finds none, its turrets standing on the very spot, or where that ended a step short. That can leave
       -- it shut in between them (`job.shut`): the next walk takes back those in reach first, clear_walk.)
       if job.siege.straight then
+        local still = job.siege.still
+        if not still or util.distance(still, e.position) > 0.05 then
+          job.siege.still = {x = e.position.x, y = e.position.y, tick = game.tick}
+        elseif game.tick - still.tick >= PRESSED then
+          -- (Pressed against something: what of its own shuts the way is taken up and the path asked again, else the closing ends.)
+          job.siege.still, job.siege.straight, job.current = nil, nil, nil
+          if not free_way(rec, job) then job.siege.closing = CLOSE_TICKS end
+          motion.step(rec, nil)
+          return
+        end
         job.shut = true
         local way = H.step_toward(e, near.position.x - e.position.x, near.position.y - e.position.y) -- (nil: walled in)
         motion.step(rec, way)
         return
       end
       -- (close_on has asked whether the way is within anyone's reach.)
-      local ok, there = pcall(walk, rec, job, geometry.toward(near.position, e.position, plan.range - 3))
+      local spot = geometry.toward(near.position, e.position, plan.range - 3)
+      local ok, there = pcall(walk, rec, job, spot)
       if not ok then util.unexpected("siege close walk", there) end
       if not ok or there then
-        job.siege.straight, job.current = true, nil
+        -- (No straight step into a building of its own: what of its own shuts the way is taken up instead, and the path asked
+        -- again; with none of them in reach the closing ends.)
+        local blocked = walkable.crosses(e, e.position, spot)
+        job.current, job.siege.still = nil, nil
         engineer.halt(rec)
+        if (not ok or blocked) and free_way(rec, job) then return end
+        if blocked then job.siege.closing = CLOSE_TICKS else job.siege.straight = true end
       end
       return
     end

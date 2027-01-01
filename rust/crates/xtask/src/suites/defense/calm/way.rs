@@ -270,3 +270,283 @@ pub(super) async fn block_waits(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// The walks of the defence jobs are judged like any: an ordered fortify past a pack that means death is refused as `place`
+/// is, one it can beat is gone to, and a mend its own clock sends stays.
+pub(super) async fn defence_walks(server: &Server) -> R<()> {
+    let case = "defense/calmdefence";
+    const X: &str = "rcon.print(math.floor(game.surfaces[1].find_entities_filtered{type='character'}[1].position.x))";
+    const CLEAN: &str = "local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil local e=r.entity e.teleport({0,0}) e.health=e.max_health rcon.print(1)";
+    let turrets = json!({"x": 80, "y": 0, "radius": 6, "turrets": 2, "walls": false});
+    for (kind, count, goes) in [("medium-biter", 30, false), ("small-biter", 2, true)] {
+        let mut feed = stage(server, kind, count, 40, 0).await?;
+        modl(server, "local e=storage.engineers[0].entity e.insert{name='gun-turret',count=3} e.insert{name='firearm-magazine',count=60} rcon.print(1)").await?;
+        if !goes {
+            let placed = feed
+                .game
+                .tool("place", json!({"item": "gun-turret", "x": 80, "y": 0}))
+                .await?;
+            wait_ticks(server, 600).await?;
+            feed.poll().await?;
+            let said = format!(
+                "{} {}",
+                placed.error,
+                feed.of("job_failed")
+                    .last()
+                    .map_or(String::new(), |e| e["data"].to_string())
+            );
+            check!(
+                case,
+                said.contains("sure death"),
+                "scene: `place` there is refused: {said}"
+            );
+            modl(server, CLEAN).await?;
+        }
+        let answer = feed.game.tool("fortify", turrets.clone()).await?;
+        wait_ticks(server, 900).await?;
+        feed.poll().await?;
+        let x = num(server, X).await?;
+        let said = format!(
+            "{:?} {} {} {}",
+            answer.result,
+            answer.error,
+            feed.of("job_done")
+                .last()
+                .map_or(String::new(), |e| e["data"].to_string()),
+            feed.of("job_failed")
+                .last()
+                .map_or(String::new(), |e| e["data"].to_string())
+        );
+        let stands = num(
+            server,
+            "rcon.print(game.surfaces[1].count_entities_filtered{name='gun-turret'})",
+        )
+        .await?;
+        println!("{case}: fortify past {count} {kind}: x {x}, turrets {stands}");
+        if goes {
+            check!(
+                case,
+                x > 60.0 && stands > 0.0,
+                "a pack it can beat: it goes: {x} {said}"
+            );
+        } else {
+            check!(
+                case,
+                x < 20.0 && stands == 0.0 && said.contains("sure death"),
+                "into sure death: refused, with why: {x} {said}"
+            );
+        }
+    }
+    // (A wall of ours bitten, 140 tiles off, the mend's own clock sending it. It looks at the spot before it leaves; the pack turns up
+    // across its way once it has left.)
+    let _feed = stage(server, "small-biter", 0, 0, 0).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity e.insert{name='repair-pack',count=5} \
+        local w=e.surface.create_entity{name='stone-wall',position={140,0},force=e.force} mod('core.built').add(r,w) w.health=100 mod('guard_places').damaged(w) rcon.print(1)").await?;
+    for (kind, count, goes) in [("medium-biter", 30, false), ("small-biter", 2, true)] {
+        modl(server, "for _,u in pairs(storage.foes or {}) do if u.valid then u.destroy() end end storage.foes={} local r=storage.engineers[0] mod('jobs').cancel(r) r.job=nil r.rests=nil \
+            r.entity.teleport({0,0}) r.defense.next_repair=nil rcon.print(1)").await?;
+        let sent = modl(server, "local r=storage.engineers[0] mod('combat.mend').look() rcon.print(r.job and r.job.kind or 'nothing')").await?;
+        check!(
+            case,
+            sent.trim() == "repair",
+            "scene: the mend sets out by its own clock: {sent}"
+        );
+        server
+            .until(
+                &format!("{case}: the mend is on its way"),
+                30.0,
+                async || Ok((num(server, X).await? > 10.0).then_some(())),
+            )
+            .await?;
+        foes(server, kind, count, 80, 0).await?;
+        wait_ticks(server, 900).await?;
+        let x = num(server, X).await?;
+        println!("{case}: mend, {count} {kind} on its way: x {x}");
+        if goes {
+            check!(case, x > 120.0, "a pack it can beat: it goes on: {x}");
+        } else {
+            check!(case, x < 70.0, "its own work turns back: {x}");
+        }
+    }
+    // (A lone biter on the building, no gun to meet it with: the mend stays, and goes soon after that biter is gone, not half a minute on.)
+    let _feed = stage(server, "small-biter", 0, 0, 0).await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s=e.surface r.rests=nil e.get_inventory(defines.inventory.character_armor).clear() e.insert{name='repair-pack',count=5} \
+        local t=s.create_entity{name='storage-chest',position={8.5,0.5},force=e.force} mod('core.built').add(r,t) t.health=300 mod('guard_places').damaged(t) \
+        local b=s.create_entity{name='medium-biter',position={8,3},force='enemy'} b.destructible=false b.commandable.set_command{type=defines.command.attack,target=t,distraction=defines.distraction.none} storage.t_biter=b \
+        mod('combat.mend').look() rcon.print(1)").await?;
+    wait_ticks(server, 90).await?;
+    let health = num(
+        server,
+        "rcon.print(game.surfaces[1].find_entities_filtered{name='storage-chest'}[1].health)",
+    )
+    .await?;
+    let stayed = modl(server, "local r=storage.engineers[0] storage.t_biter.destroy() rcon.print(r.job and r.job.kind or 'none')").await?;
+    check!(
+        case,
+        stayed.trim() == "none" && health < 300.0,
+        "scene: it stayed back from the biter: {stayed} {health}"
+    );
+    wait_ticks(server, 900).await?;
+    let mended = num(server, "local t=game.surfaces[1].find_entities_filtered{name='storage-chest'}[1] rcon.print(t.health==t.max_health and 1 or 0)").await?;
+    check!(
+        case,
+        mended == 1.0,
+        "the biter dead, it is mended within 15 s: {mended}"
+    );
+    Ok(())
+}
+
+/// An errand of the kit's or the upkeep's that stayed back from a danger sets out again soon after it is gone.
+pub(super) async fn errand_waits(server: &Server) -> R<()> {
+    let case = "defense/calmerrand";
+    // (What the chest holds, what it is to the engineer, whether a turret stands dry and the upkeep alone is at work.)
+    let errands = [
+        (
+            "refill",
+            "{{'submachine-gun',1},{'firearm-magazine',200}}",
+            "kit",
+            false,
+            (60, 40),
+        ),
+        ("restock", "{{'gun-turret',20}}", "kit", false, (60, 40)),
+        ("upkeep", "{{'iron-plate',200}}", "storage", true, (40, 28)),
+        // (A worm's reach over the straight way to the chest, the way round it free: the walk's to go round, pack or none.)
+        (
+            "upkeep round a worm",
+            "{{'iron-plate',200}}",
+            "storage",
+            true,
+            (40, 28),
+        ),
+    ];
+    // (Where the chest is, armed as usual, and the pack: thirty medium biters across the way once it has left, gone after so many
+    // ticks more than it takes to turn back. None: a lone small biter at the chest from the start.)
+    let variants = [
+        (20, false, None),
+        (40, false, None),
+        (0, false, Some(120)),
+        (0, false, Some(6000)),
+        (20, true, None),
+    ];
+    const LEFT: &str = "rcon.print(game.surfaces[1].find_entities_filtered{name='steel-chest'}[1].get_item_count())";
+    const AT: &str =
+        "rcon.print(game.surfaces[1].find_entities_filtered{type='character'}[1].position.x)";
+    const OUT: &str = "local j=storage.engineers[0].job rcon.print(j and (j.defense=='kit' or j.defense=='upkeep') and 'out' or '')";
+    const TRIPS: &str = "local n=0 for _,l in ipairs(storage.job_log or {}) do if l:find(' start upkeep ') or l:find(' start kit ') then n=n+1 end end rcon.print(n)";
+    let _feed = stage(server, "small-biter", 0, 0, 0).await?;
+    let mut bad = Vec::new();
+    for (what, items, role, dry, (far, foe)) in errands {
+        for (x, armed, pack) in variants {
+            let worm = what == "upkeep round a worm";
+            if worm && (armed || pack != Some(120)) {
+                continue;
+            }
+            let x = if pack.is_some() { far } else { x };
+            super::super::holds::field(server, "").await?;
+            // (Armed for the refill and the upkeep: a few rounds, so there is something to fetch.)
+            let rounds = if what == "restock" { 200 } else { 3 };
+            let gun = if armed {
+                format!(
+                    "e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='submachine-gun'}} e.get_inventory(defines.inventory.character_ammo)[1].set_stack{{name='firearm-magazine',count={rounds}}} "
+                )
+            } else {
+                String::new()
+            };
+            let items = if armed && what == "refill" {
+                "{{'firearm-magazine',200}}"
+            } else {
+                items
+            };
+            let turret = if dry {
+                "local t=s.create_entity{name='gun-turret',position={-4,0},force=e.force} mod('core.built').add(r,t) "
+            } else {
+                ""
+            };
+            let kit = !dry;
+            let biter = if pack.is_some() {
+                ""
+            } else {
+                "local b=s.create_entity{name='small-biter',position={c.position.x,3},force='enemy'} b.destructible=false b.commandable.set_command{type=defines.command.attack,target=c,distraction=defines.distraction.none} storage.foes={b} "
+            };
+            modl(server, &format!(
+                "local r=storage.engineers[0] local e=r.entity local s=e.surface storage.job_log=nil mod('crafts').cancel(r,'all') e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} r.memory=nil r.rests=nil storage.keep_busy={{}} storage.foes={{}} {gun}{turret}\
+                 local c=s.create_entity{{name='steel-chest',position={{{x}.5,0.5}},force=e.force}} c.destructible=false for _,i in ipairs({items}) do c.insert{{name=i[1],count=i[2]}} end mod('memory').designate(r,c,'{role}',{{}}) \
+                 {biter}game.speed=1 r.defense={{kit_on={kit}}} rcon.print(1)"
+            ))
+            .await?;
+            if worm {
+                let straight = modl(server, "local r=storage.engineers[0] local s=r.entity.surface storage.worm=s.create_entity{name='medium-worm-turret',position={20,26},force='enemy'} storage.worm.destructible=false r.entity.force.chart(s,{{-64,-64},{96,64}}) local m=mod('knowledge.calm').may(r.entity,{x=40.5,y=0.5},'work') rcon.print(tostring(m.go)..' '..tostring(m.code))").await?;
+                check!(
+                    case,
+                    straight.trim() == "true risky",
+                    "the worm is on the straight way: {straight}"
+                );
+            }
+            let held = num(server, LEFT).await?;
+            if let Some(stays) = pack {
+                let out = server
+                    .until(&format!("{case}: {what}: on its way"), 40.0, async || {
+                        Ok((num(server, AT).await? > 6.0).then_some(()))
+                    })
+                    .await;
+                if out.is_err() {
+                    let why = modl(server, "local r=storage.engineers[0] local d=r.defense rcon.print(serpent.line({job=r.job and r.job.describe,log=storage.job_log,next=d.next_upkeep,skips=d.skips,short=d.short and d.short.why,tick=game.tick,x=r.entity.position.x},{comment=false}))").await?;
+                    bad.push(format!("{what} {x} pack {pack:?}: never set out {why}"));
+                    continue;
+                }
+                foes(server, "medium-biter", 30, foe, 0).await?;
+                server.lua("game.speed=5 rcon.print(1)").await?;
+                server
+                    .until(&format!("{case}: {what}: turned back"), 60.0, async || {
+                        Ok(modl(server, OUT).await?.trim().is_empty().then_some(()))
+                    })
+                    .await?;
+                wait_ticks(server, stays).await?;
+            } else {
+                server.lua("game.speed=5 rcon.print(1)").await?;
+                wait_ticks(server, 900).await?;
+            }
+            let went = num(server, LEFT).await? < held;
+            let trips = modl(server, TRIPS).await?.trim().to_string();
+            modl(server, "for _,u in pairs(storage.foes) do if u.valid then u.destroy() end end rcon.print(1)").await?;
+            let mut took = 0.0;
+            if !went {
+                let from = num(server, "game.speed=20 rcon.print(game.tick)").await?;
+                let done = server
+                    .until(&format!("{case}: {what} {x}: taken"), 150.0, async || {
+                        Ok((num(server, LEFT).await? < held).then_some(()))
+                    })
+                    .await;
+                took = if done.is_ok() {
+                    num(server, "rcon.print(game.tick)").await? - from
+                } else {
+                    -1.0
+                };
+                server.lua("game.speed=5 rcon.print(1)").await?;
+            }
+            if worm {
+                modl(server, "storage.worm.destroy() rcon.print(1)").await?;
+            }
+            println!(
+                "MEASURE\t{what} {x} armed {armed} pack {pack:?}: went with it there {went}, else {took} ticks after it was gone; trips {trips}"
+            );
+            // (A lone biter keeps the errand from being planned at all: its own looks come round in under 30 s.)
+            let most = if pack.is_some() { 900.0 } else { 1800.0 };
+            // (With the pack standing there it asks before it goes: it sets out at first, and after each rest calm gave the place.)
+            if pack == Some(6000) && trips.parse::<u32>().is_ok_and(|n| n > 3) {
+                bad.push(format!("{what} {x} pack {pack:?}: set out {trips} times"));
+            }
+            if !went && !(0.0..=most).contains(&took) {
+                bad.push(format!(
+                    "{what} {x} armed {armed} pack {pack:?}: {took} ticks"
+                ));
+            }
+        }
+    }
+    check!(
+        case,
+        bad.is_empty(),
+        "each sets out again soon after the danger is gone: {bad:?}"
+    );
+    Ok(())
+}

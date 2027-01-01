@@ -244,13 +244,9 @@ end
 -- `at`: where the round starts (default: where it stands). What is dearer to reach from there than a round for MARGIN times `need` is left out:
 -- it can't be in the choice, unless that much is gone from the nearer ones since the view was made.
 local MARGIN, RING = 3, 4
-function M.holders(rec, item, quality, need, skip, at, ours)
+function M.holders(rec, item, quality, need, skip, at)
   if not M.on() then return {}, false end
   local out = {}
-  if ours then -- (none of them asked for: only whether the look is still on its way, as below)
-    local view, loose = around(rec, true)
-    return out, not view or loose == true
-  end
   for _, pad in ipairs(M.pad_holders(rec, item, quality, skip)) do
     local d = util.distance(pad, rec.entity.position)
     if d <= M.RADIUS or M.worth(item, need, pad.avail, d) then out[#out + 1] = pad end
@@ -303,7 +299,8 @@ end
 -- What the force's place `entry` gives of the item by now, past what is held back: a view is of when it was made.
 function M.now(entry, item, quality)
   local have = entry.entity.valid and stock(entry, item, quality) or 0
-  return have > 0 and have - keep(entry, item_key(item, quality), have) or 0
+  -- (Less than is held back is nothing to give, not less than nothing: it went off what other places give.)
+  return have > 0 and math.max(0, have - keep(entry, item_key(item, quality), have)) or 0
 end
 
 -- The choice among `list` for `need` (decide.choose), the force's places of it read again.

@@ -124,9 +124,11 @@ Date: 26. 12. 2026
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
     - Its shotgun no longer hits you or your vehicle when you stand behind what it fires at or walk into its line: it holds fire, or takes another gun.
+    - A clear no longer gives up after five minutes while nests are still falling: a siege ends after two minutes with nothing destroyed, and the others count their time from the last thing destroyed.
     - A build of several kinds of things counts the plates and parts you hold once, not again for each kind: it says what it lacks before it starts.
     - With "Take from the force's production" on, it takes from the provider and storage chests on your bus too, not only from plain ones.
     - With it on, what the base's production doesn't bring comes from chests nothing fills or empties, instead of asking you first. It says which chest.
+    - Asked to place something it has none of, it takes the ingredients from your chests instead of digging for them or saying it can't.
     - It no longer asks your leave for one chest when it may take the same thing from another.
     - A chest whose arm feeds a machine gives the same to every job now: it keeps half, a stack at least. Some jobs left it whole and others took half.
     - It no longer empties a chest of its own that feeds a machine, or one your order filled, for stone or plates.
@@ -145,6 +147,7 @@ Date: 26. 12. 2026
     - A car it put up no longer passes for the new tank you ordered (or the other way about), and nor does one built on another planet than the lost one's.
     - A farm whose harvest chest filled up with what the harvest spoils into no longer stays stopped: it carries that to storage.
     - A siege no longer refuses a nest because its waves call for more than 12 turrets. It puts up as many as they call for and you have, in more rows.
+    - Stepping out of acid, it no longer stops while the pool still reaches it: a pool that later spits fed reaches farther.
     - A siege no longer walks into a roused nest with its turrets in the pack: it holds its fire on the way in, and puts them up where it stands when something it can't meet comes.
     - A siege now takes its stand out of reach of other groups' worms whenever there is such a spot.
     - A clear now looks once more at the ground you named before it says it is done: nests and worms that went up there after the order are cleared too, or reported as still standing.
@@ -363,6 +366,7 @@ Date: 26. 12. 2026
     - Two teams on one surface each get their own answer for what fuel to use.
     - Research taken back by a script, or a team reset: blocked goals are planned again at once.
     - A long model name with accented or non-Latin letters is no longer cut in the middle of a letter.
+    - Placing a blueprint over its planned power plant no longer makes it give up steam for half an hour: it plans the plant somewhere else.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.

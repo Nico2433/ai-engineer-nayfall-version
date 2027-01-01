@@ -13,17 +13,23 @@ function M.inserter_toward(name, vx, vy)
   return 0
 end
 
+-- The first tile of a footprint `w` by `h` whose middle is `p`.
+function M.corner(p, w, h) return math.floor(p.x - w / 2 + 0.01), math.floor(p.y - h / 2 + 0.01) end
+
 -- The map tiles a building `name` covers at p facing dir (0-3): each set in `into` under the caller's key(x, y).
 function M.tiles_of(name, p, dir, key, into)
   local proto = prototypes.entity[name]
   local w, h = proto.tile_width or 1, proto.tile_height or 1
   if dir == 1 or dir == 3 then w, h = h, w end
-  local x0, y0 = math.floor(p.x - w / 2 + 0.01), math.floor(p.y - h / 2 + 0.01)
+  local x0, y0 = M.corner(p, w, h)
   for x = x0, x0 + w - 1 do
     for y = y0, y0 + h - 1 do into[key(x, y)] = true end
   end
   return into
 end
+
+-- Two rows of buildings `w` wide with a lane one tile wide between them: how far across the middle of row `side` (1, 2) is.
+function M.row_middle(side, w) return side == 1 and w / 2 or (w + 1 + w / 2) end
 
 -- The entity placing `item` (the item's own name when it places none).
 function M.entity_of(item)

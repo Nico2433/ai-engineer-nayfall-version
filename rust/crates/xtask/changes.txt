@@ -1,27 +1,27 @@
 # Writes of the game outside the engine that has them (check/changes.rs), a file a line: <times> <what> <file under mod/scripts>: <why>.
 # It may only shrink: `cargo xtask changes --write` lowers the numbers; a new line is written by hand.
-2 artillery-auto combat/defense_volley: a volley takes its guns off automatic and puts them back itself
-1 chest-bar job/shut_in: puts a shut-in chest back as it was, the bar with it
-1 chest-bar production/block_parts: sets the bar as it builds its chest
-1 chest-bar production/cells_build: sets the bar as it builds its chest
-2 chunks crew/engineer_body: a new engineer's ground is made before it stands on it
-1 chunks crew/engineer_kit: the ground round a start is made before it is searched
-1 equipment core/grid: puts in the piece that was chosen: by combat/defense_equipment, or what a craft took off going back (crew/gear_swap)
-1 facing job/kind_place: turns what it placed to the side asked for
-5 filters job/shut_in: keeps what a shut-in arm had in a record (one of the five, the pattern can't tell) and puts it back
-3 filters production/farm_layout: filters the arms of the farm it builds
-3 filters production/salvage_sort: filters the arms of the sorting cell at every look
-3 insert core/grid: gives back to the pack what it took out of a grid or a stack
-1 insert job/feed: what a change of recipe takes out of a furnace
-2 insert crew/engineer_body: the starting gun and ammo of a new engineer
-1 insert crew/engineer_kit: the starting kit
-1 insert knowledge/parts: hands back to a rebuilt part what it held
-1 insert tool/tools_cheat: a cheat gives items: its whole point
-1 spill compat/lignumis: drops what its own swap couldn't carry over
-1 spill job/feed: drops what neither the furnace nor the pack takes
-1 spill crew/roster: drops a removed engineer's things by the chest
-1 spill knowledge/parts: drops what a rebuilt part no longer takes
-1 splitter production/block_parts: sets the side as it builds
-1 splitter production/block_taps: sets the side as it taps a bus
-1 stacks core/grid: what the pack took of a stack is taken off it
-1 stacks job/base_supply: a record of what a lane holds, not a stack: the pattern can't tell
+2 artillery-auto combat/defense_volley: stays, because a volley takes its guns off automatic and puts them back itself
+1 chest-bar job/shut_in: stays, because it puts a shut-in chest back as it was, the bar with it
+1 chest-bar production/block_parts: stays, because it sets the bar as it builds its chest
+1 chest-bar production/cells_build: stays, because it sets the bar as it builds its chest
+2 chunks crew/engineer_body: stays, because a new engineer's ground is made before it stands on it
+1 chunks crew/engineer_kit: stays, because the ground round a start is made before it is searched
+1 equipment core/grid: stays, because it puts in the piece that was chosen: by combat/defense_equipment, or what a craft took off going back (crew/gear_swap)
+1 facing job/kind_place: stays, because it turns what it placed to the side asked for
+5 filters job/shut_in: stays, because it keeps what a shut-in arm had in a record (one of the five, the pattern can't tell) and puts it back
+3 filters production/farm_layout: stays, because it filters the arms of the farm it builds
+3 filters production/salvage_sort: stays, because it filters the arms of the sorting cell at every look
+3 insert core/grid: stays, because it gives back to the pack what it took out of a grid or a stack
+1 insert job/feed: stays, because it takes into the pack what a change of recipe takes out of a furnace
+2 insert crew/engineer_body: stays, because these are the starting gun and ammo of a new engineer
+1 insert crew/engineer_kit: stays, because it is the starting kit
+1 insert knowledge/parts: stays, because it hands back to a rebuilt part what it held
+1 insert tool/tools_cheat: stays, because a cheat gives items: its whole point
+1 spill compat/lignumis: stays, because it drops what its own swap couldn't carry over
+1 spill job/feed: stays, because it drops what neither the furnace nor the pack takes
+1 spill crew/roster: stays, because it drops a removed engineer's things by the chest
+1 spill knowledge/parts: stays, because it drops what a rebuilt part no longer takes
+1 splitter production/block_parts: stays, because it sets the side as it builds
+1 splitter production/block_taps: stays, because it sets the side as it taps a bus
+1 stacks core/grid: stays, because what the pack took of a stack is taken off it
+1 stacks job/base_supply: stays, because it is a record of what a lane holds, not a stack: the pattern can't tell

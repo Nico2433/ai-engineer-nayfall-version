@@ -11,6 +11,7 @@ local crafts_queue = require("scripts.crew.crafts")
 local goals = require("scripts.production.goals")
 local ap_core = require("scripts.auto.autopilot_core")
 local supply = require("scripts.job.supply")
+local words = require("scripts.words.init")
 local supply_goal_chests = require("scripts.job.supply_goal_chests")
 local chest_spare = require("scripts.job.chest_spare")
 local put_away = require("scripts.core.put_away")
@@ -193,11 +194,11 @@ P.still_coming = still_coming
 -- The engineer's own outlets for `ore`: its drills (burner or electric) on this surface that drop into a chest of its own, with that chest. The one
 -- list both waiting for an outlet and collecting from it read.
 function P.outlets(rec, ore)
-  local out, built = {}, rec.built or {}
+  local out = {}
   for _, entity in pairs(by_type.of(rec, "mining-drill")) do
     if entity.valid then
       local target = util.drill_target(entity)
-      if target and target.valid and containers.is_chest(target.type) and target.unit_number and built[target.unit_number] == target
+      if target and target.valid and containers.is_chest(target.type) and target.unit_number and by_type.get(rec, target.unit_number) == target
           and ore_under(entity) == ore and not M.base.barred(rec, target) then
         out[#out + 1] = {drill = entity, chest = target}
       end
@@ -259,7 +260,8 @@ function P.can_gather(rec, item, n, left, depth)
   local recipe = depth < 4 and M.smelt_recipe(rec, item, 0, true)
   if not recipe then return false end
   local ingredient, count = handcraft.ore_for(recipe, item, n)
-  local have = left and left(ingredient) or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient, true)
+  local have = left and left(ingredient, nil, count)
+    or rec.entity.get_item_count(ingredient) + M.to_hand(rec)(ingredient, true, count - rec.entity.get_item_count(ingredient))
   if left then left(ingredient, math.max(0, math.min(count, have))) end
   count = count - have
   return count <= 0 or M.can_gather(rec, ingredient, count, left, depth + 1)
@@ -448,71 +450,20 @@ local function acquire(rec, w, raw)
   end
 end
 
--- What isn't the force's to this engineer: the places row `build` answers for (given and remembered chests, its own buildings),
--- and what an order put away, which its own works leave (`by`: the player whose order it is). Per item, the set of unit
--- numbers from_base doesn't look at: the one for the count (to_hand) and the taking.
-function P.apart(rec, by)
-  local listed = {}
-  for _, list in ipairs({supply.given_places(rec), M.memory.chests(rec, "build"), M.memory.chests(rec, "storage")}) do
-    for _, m in ipairs(list) do listed[m.unit_number] = true end
-  end
-  return function(item)
-    return setmetatable({}, {__index = function(_, unit)
-      local at = not by and rec.put_away and rec.put_away[unit]
-      return listed[unit] or by_type.own(rec, unit) or at and at.chest.valid and put_away.holds(rec, at.chest, item)
-    end})
-  end
-end
-
--- How many of an item a build can have without crafting or gathering, past what's held, as get_items takes it: its own, given
--- chests and machines by supply's row `build` (`by`: the player whose order it is), the force's far chests by the same, and the
--- force's production near as from_base reaches it (by the index until looked through: supply.by_index).
--- `material`: it is for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
--- `need`: the amount asked about, as the take asks it (a place too far off for so few isn't had); else all there is.
--- `whole`: how many a bill wants. A take goes to far chests only when they complete it, so short of it near they count only then, and are
--- asked for the rest alone, as the take will be once it has what is near.
+-- How many of an item a build can have without crafting or gathering, past what's held: what get_items' take would bring, asked of the
+-- same row (`build`; `by`: the player whose order it is). `need`: how many the whole of what is asked takes of it (handcraft's totals),
+-- as what is worth the walk goes by it; nil: all there is to bring (a given chest too far off for so few isn't had). `material`: it is
+-- for making what is asked, not one of those (a chest an arm empties onto a belt keeps those).
 -- And, as a second answer, P.can_gather of `rec`, for who asks both (the bills).
 function P.to_hand(rec, by)
-  -- (Kept while the asker holds it, one call: the same question isn't asked twice. A bill asks of each item on every pass.)
-  local look, apart, kept = {}, P.apart(rec, by), {}
-  -- What lies near: the sum with the force's far chests (true) and without (false), the chests counted by their line, and
-  -- the far answers asked past it, by amount.
-  local function near_of(item, material, need)
+  local asked = supply.have(rec, "build", {by = by, own_part = true})
+  local made = supply.have(rec, "build", {by = by, own_part = true, made_of = true})
+  -- (Kept while the asker holds it, one call: a bill asks of each item on every pass.)
+  local kept = {}
+  return function(item, material, need)
     local key = item .. "/" .. tostring(material) .. "/" .. tostring(need)
-    if kept[key] then return kept[key] end
-    local sum, mine, taken = {[false] = 0, [true] = 0}, {}, {} -- (`taken`: the force's chests counted by their line, so the near sum leaves them out)
-    for _, line in ipairs(supply.where(rec, {item = item, need = need or math.huge, row = "build", by = by, most = not need, ours = not need, look = look, made_of = material}).lines) do
-      if line.whose ~= "force" then
-        sum[false], sum[true], mine[line.unit] = sum[false] + line.avail, sum[true] + line.avail, true
-      elseif line.far then sum[true], taken[line.unit] = sum[true] + line.avail, true end
-    end
-    local function rest(out)
-      out = setmetatable(out, {__index = apart(item)})
-      return M.base.available(rec, item, "normal", out) + supply.by_index(rec, item, "normal", out)
-    end
-    local without = rest({})
-    local with = next(taken) and rest(taken) or without
-    kept[key] = {[false] = sum[false] + without, [true] = sum[true] + with, mine = mine, far = {}}
+    kept[key] = kept[key] or (material and made or asked)(item, need)
     return kept[key]
-  end
-  return function(item, material, need, whole)
-    whole = type(whole) == "number" and whole or nil -- (`free`'s second argument is no amount)
-    local near = near_of(item, material, need)
-    local n = near[not whole]
-    if whole and n < whole then
-      local amount = whole - n
-      local far = near.far[amount]
-      if not far then
-        far = 0
-        local rest = supply.where(rec, {item = item, need = amount, row = "build", by = by, exclude = near.mine, ours = true, look = look, made_of = material})
-        for _, line in ipairs(rest.state == "done" and rest.lines or {}) do
-          if line.whose == "force" then far = far + line.avail end
-        end
-        near.far[amount] = far
-      end
-      n = n + far
-    end
-    return n
   end, function(item, n, left) return M.can_gather(rec, item, n, left) end
 end
 poles.stock = P.to_hand
@@ -571,13 +522,18 @@ local function get_items(rec, w, list, label, opts)
   for _, furnace in ipairs(w.furnaces or {}) do swept[furnace.unit_number] = true end -- (a caller's own `w` may lack the lists)
   local parts = {}
   for _, item in ipairs(list) do parts[item[1]] = true end
-  -- (The force's near places are from_base's, below: it goes round several in one errand, and looks no farther than the view.)
+  -- (`unread`: an item whose places aren't all looked through yet. `far_off`: what is said of one of the list that lies too far.)
+  local unread, far_off
   local function places(name, need, most, exclude)
+    local a = supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
+      look = look, made_of = not parts[name], own_part = true})
+    if a.state == "wait" then unread = unread or name end
+    if parts[name] and a.no and a.no.code == "far" then far_off = words.made(a.no) end
+    -- (`opts.made`: the asker's count left this one's far stock out.)
+    if not (opts and opts.made == name) then return a.lines end
     local out = {}
-    for _, line in ipairs(supply.where(rec, {item = name, need = need, row = "build", by = opts and opts.by, exclude = exclude or swept, most = most,
-        ours = most, look = look, made_of = not parts[name], own_part = true}).lines) do
-      -- (`opts.made`: the asker's count left this one's far stock out.)
-      if line.whose ~= "force" or line.far and not (opts and opts.made == name) then out[#out + 1] = line end
+    for _, line in ipairs(a.lines) do
+      if not (line.whose == "force" and line.far) then out[#out + 1] = line end
     end
     return out
   end
@@ -709,18 +665,10 @@ local function get_items(rec, w, list, label, opts)
   local raw, crafts, unknown = looks(plan_crafts, rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, {code = "for_label", label = label, because = {code = "seeing_what_is_had"}}, true end
-  -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
-  -- crafted from, before crafting and gathering.
-  -- (Its own before the base's: what the sweep has all of isn't looked for there.)
-  local function own(name) return swept_ready(rec, w, spare, name, math.huge) end
-  local from, looking = looks(M.from_base, rec, list, raw, own, opts and opts.by)
-  if from then
-    from.describe = label .. ": " .. from.describe
-    return from, nil, true
-  elseif looking then
+  if unread then
     -- (A look through the base is over in moments: who has something else to do meanwhile can tell it from a long wait.)
     state(rec).base_look_at = game.tick
-    return nil, {code = "for_label", label = label, because = looking}, true
+    return nil, {code = "for_label", label = label, because = {code = "base_unread", item = unread}}, true
   end
   if next(raw) then
     local action, why, wait_code = acquire(rec, w, raw)
@@ -733,6 +681,7 @@ local function get_items(rec, w, list, label, opts)
     -- (No way to it, not a wait.)
     local starved = rec.starved
     local left = why and (unmade and unmade.tick == game.tick or starved and starved.tick == game.tick) and left_there(rec, list)
+    if why and far_off then left = left and far_off .. ". " .. left or far_off end
     if left then why = {code = "and_not_taken", because = why, also = left} end
     return action, why and {code = "for_label", label = label, because = why} or nil, true, wait_code
   end

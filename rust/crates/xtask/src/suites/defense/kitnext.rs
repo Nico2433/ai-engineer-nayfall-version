@@ -404,6 +404,71 @@ pub(super) async fn craft_slots(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// A pass begun with the base read whose reading is gone before its restock (a look begun long ago and not answered yet, as for one
+/// who has been on the move) waits: "not read yet" is neither "none" nor a fault. The next pass takes what it lacks.
+pub(super) async fn kit_unread(server: &Server) -> R<()> {
+    let case = "defense/kitunread";
+    let _feed = world(server).await?;
+    modl(
+        server,
+        &format!(
+            "local r=storage.engineers[0] local e={E} e.clear_items_inside() r.defense={{kit_on=false}} \
+             local c=e.surface.create_entity{{name='steel-chest',position={{8.5,0.5}},force=e.force}} c.insert{{name='iron-plate',count=900}} storage.unread_chest=c \
+             settings.global['ai-engineer-use-force-production']={{value=true}} mod('supply').ready(r) rcon.print(1)"
+        ),
+    )
+    .await?;
+    server
+        .until(&format!("{case}: the base read"), 30.0, async || {
+            Ok((modl(
+                server,
+                "rcon.print(tostring(mod('supply').ready(storage.engineers[0])))",
+            )
+            .await?
+            .trim()
+                == "true")
+                .then_some(()))
+        })
+        .await?;
+    let got = modl(
+        server,
+        "local r=storage.engineers[0] local e=r.entity local d=r.defense local S=mod('supply') \
+         d.kit_on=true d.kit_run={stage=7,sig='',tick=game.tick-1,unit=e.unit_number,surface=e.surface.index} \
+         local v=storage.base_supply.views[e.unit_number] v.cur,v.build,v.answered,v.began,v.asked=nil,nil,nil,game.tick-700,game.tick \
+         local before=tostring(S.ready(r))..' '..tostring(S.look_over(r)) mod('defense').kit.step_all() \
+         rcon.print(before..' '..(d.kit_run and 'raised' or 'ended'))",
+    )
+    .await?;
+    check_eq!(
+        case,
+        got.trim(),
+        "false true ended",
+        "not read, the wait for it over: the pass ends without a fault"
+    );
+    modl(
+        server,
+        "storage.engineers[0].defense.kit_next=0 rcon.print(1)",
+    )
+    .await?;
+    server
+        .until(
+            &format!("{case}: the next pass takes what it lacks"),
+            90.0,
+            async || {
+                Ok((modl(
+                    server,
+                    "rcon.print(storage.unread_chest.get_item_count('iron-plate'))",
+                )
+                .await?
+                .trim()
+                    != "900")
+                    .then_some(()))
+            },
+        )
+        .await?;
+    Ok(())
+}
+
 /// Arming from a chest the owner gave a role leaves it that role: it does not become the kit chest, and nothing says it did.
 pub(super) async fn kit_role(server: &Server) -> R<()> {
     let case = "defense/kitrole";

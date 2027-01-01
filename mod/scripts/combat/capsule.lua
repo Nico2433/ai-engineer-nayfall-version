@@ -126,16 +126,8 @@ M.lead_damage = true
 local SAMPLE = 90        -- ticks of a unit's past positions kept
 local MIN_SAMPLE = 15    -- the least a velocity is read over
 
-local function flight_ticks(cap, d)
-  d = math.min(d, cap.range)
-  local v0, a, vmax = cap.speed or 0.3, cap.acceleration or 0, cap.max_speed or math.huge
-  local x, k = 0, 0
-  while x < d and k < 300 do
-    k = k + 1
-    x = x + math.min(v0 + a * k, vmax)
-  end
-  return k
-end
+-- (The flight is threat's to work out: asked to the capsule's range, five seconds at most.)
+local function flight_ticks(cap, d) return math.min(threat.flight_ticks(cap, math.min(d, cap.range)), 300) end
 
 -- Velocity (tiles a tick) from the oldest sample at least MIN_SAMPLE ticks back (else the oldest there is), nil when too short.
 local function velocity_of(history)

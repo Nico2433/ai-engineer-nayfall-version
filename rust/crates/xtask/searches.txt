@@ -1,5 +1,6 @@
 # Searches of the world outside their engines (check/searches.rs), a file a line: <times> <G or N> <file under mod/scripts>: <why>.
-# G: the geometry of its own layout or parts, or a question of its own. N: no engine answers it: "no engine", and what it asks.
+# Every G line stays, because it is the geometry of its own layout or parts, or a question of its own. Every N line stays,
+# because no engine answers what it asks. The why says which.
 # It may only shrink: `cargo xtask searches --write` lowers the numbers; raising one is done by hand.
 3 G auto/autopilot_belts: what its own belt can't cross
 4 G auto/autopilot_coal: ground of the coal belt it is laying, beside the engine
@@ -27,7 +28,7 @@
 5 G combat/defense_artillery: which guns the force has here, free spots for them
 3 G combat/defense_fortify: what its ring holds: walls, turrets
 3 G combat/defense_layout: water and cliffs under its layout, the base's reach
-2 G combat/defense_reaction: fire and clouds, where it can step
+2 G combat/step_pick: fire and clouds, where it can step
 1 G combat/defense_result: the turrets just placed
 1 G combat/defense_volley: whether a shell of its own guns is flying at its flare
 5 G combat/defense_walls: what stands where its wall goes
@@ -38,7 +39,7 @@
 4 G crew/vehicle_route: what its vehicle would scrape; the list of the force's vehicles
 2 G compat/lignumis: that mod's own rockets
 2 G compat/obsidiax: that mod's lava and heaters
-13 G core/walkable: what stands in the way of walking there, and where a body may stand, the straight ways out asked before the ground is read, and a wide pocket asked tile by tile
+14 G core/walkable: what stands in the way of walking there, and where a body may stand, the straight ways out asked before the ground is read, a wide pocket asked tile by tile, and whether a straight step runs into a building of ours
 3 G core/where: its own questions: what stands that makes a base, a region counted, then its chunks read; free ground beside a named place
 1 G crew/engineer_care: its own question: a fish within reach
 2 G crew/marks: what stands at a pinged point

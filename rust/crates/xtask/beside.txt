@@ -6,8 +6,7 @@
 1 danger-ground combat/vehicle: stays, because knowledge/calm judges walks on foot; a driven vehicle's target is knowledge/danger's to refuse
 3 danger-ground combat/vehicle_remote: stays, because an empty vehicle's way is not a walk: knowledge/danger decides it
 1 danger-ground job/jobs_walking: stays, because it asks whether a nest holds the ground to build on, which core/enemies and knowledge/danger decide
-1 danger-ground job/kind_travel: stays, because a landing is no walk: knowledge/danger decides, by the same rule as job/travel_ride's
-1 danger-ground job/travel_ride: stays, because a landing is no walk: knowledge/danger decides, by the same rule as job/kind_travel's
+1 danger-ground job/travel_ride: stays, because a landing is no walk: it asks what holds the ground where it comes down, from a platform or by a rocket
 4 enemy-near combat/clear_job: stays, because these are the clear's own distances inside a fight (what is left, what to hunt): the clear decides
 1 enemy-near combat/clear_siege: stays, because it asks whether something is on it before the rocket, a fight's own reflex
 2 enemy-near combat/defense_arm: stays, because it picks what to arm for (where the enemies are), not whether it may go
@@ -20,7 +19,6 @@
 3 order-waits auto/autopilot: stays, because job/jobs_break decides who gets a free engineer; this only weighs whether keep-busy's look is due
 1 order-waits auto/autopilot_decide: stays, because job/jobs_break decides; this is keep-busy's own choice of what to decide next and never cuts an order
 1 order-waits tool/tools: stays, because it refuses a player's tool while their own order is refuelling: nothing takes the engineer
-1 whose-built auto/autopilot_acquire: open: the obtain lane holds the file
 1 range-margin combat/clear_scan: how far out it stands to take a worm (way 5)
 1 range-margin combat/clear_siege: a spot a worm reaches is no stand (way 5)
 1 range-margin combat/clear_siege_spot: a siege's support turret is taken by its own reach (way 5)

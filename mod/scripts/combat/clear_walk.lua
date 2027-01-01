@@ -224,9 +224,19 @@ local function post(job, t, item, support)
   job.posts[#job.posts + 1] = {t = t, x = t.position.x, y = t.position.y, item = item, support = support}
 end
 -- The job's turrets back into the pack; `near`: only those in its hands' reach.
-local function pick_up(rec, job, near)
+-- `only`: of these of its turrets, the rest left standing.
+local function pick_up(rec, job, near, only)
   job.seen = nil -- (what comes back to the pack with a turret wasn't fired; one that can't be picked up is watched again)
-  local took, kept = fight_turret.take_up(rec, job.turrets, near)
+  local asked, rest = job.turrets, {}
+  if only then
+    asked = {}
+    local wanted = {}
+    for _, t in ipairs(only) do if t.valid then wanted[t.unit_number] = true end end
+    for _, t in ipairs(job.turrets) do
+      if t.valid and wanted[t.unit_number] then asked[#asked + 1] = t else rest[#rest + 1] = t end
+    end
+  end
+  local took, kept = fight_turret.take_up(rec, asked, near)
   for _, at in ipairs(took) do
     job.recovered = job.recovered + 1
     -- (Taken back on purpose: what stands there later is another's.)
@@ -234,6 +244,7 @@ local function pick_up(rec, job, near)
       if job.posts[i].x == at.x and job.posts[i].y == at.y then table.remove(job.posts, i) end
     end
   end
+  for _, t in ipairs(rest) do kept[#kept + 1] = t end
   job.turrets = kept -- (one taken back is off the list: what goes invalid on it was lost)
   return #took
 end
@@ -387,8 +398,8 @@ local function dodge(rec, job)
   local e = rec.entity
   local units = {}
   for _, u in ipairs(defense.hostile_near(e, 14)) do if enemies.moves(u.type) then units[#units + 1] = u end end
-  local fires = H.hazards(e)
-  if #units == 0 and H.burning(fires, e.position, 1.6) == 0 then return nil end
+  local fires = H.hazards(e, job.pool_reach)
+  if #units == 0 and H.burning(fires, e.position) == 0 then return nil end
   rec.defense = rec.defense or {}
   local direction
   if #units > 0 then direction = defense.kite(rec, units)

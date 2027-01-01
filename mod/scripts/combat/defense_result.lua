@@ -1,5 +1,6 @@
 -- What a finished defence job reports: what stands and what was skipped.
 local util = require("scripts.core.util")
+local words = require("scripts.words.init")
 local jobs = require("scripts.job.jobs")
 local M = require("scripts.combat.defense_shared")
 local arms = require("scripts.knowledge.arms")
@@ -49,6 +50,17 @@ jobs.defense_result = function(rec, job)
     end
     table.sort(list, function(a, b) if a.at.x ~= b.at.x then return a.at.x < b.at.x end return a.at.y < b.at.y end)
     out.turrets_standing = list
+    -- (Empty, and the rounds were not gone for: said with where they are and why.)
+    local empty = 0
+    for _, t in ipairs(list) do
+      if t.ammo == 0 then empty = empty + 1 end
+    end
+    for _, s in ipairs(empty > 0 and job.skipped or {}) do
+      if s.tag == "fortify-take" and s.walk and s.walk.code == "danger" then
+        out.note = words.say({code = "fortify_empty", n = empty, at = {x = s.x, y = s.y}, why = M.short(s.why)})
+        break
+      end
+    end
     for _, g in ipairs(M.artillery_of(rec.entity)) do
       if util.distance(g.position, f) <= f.radius and not out.artillery then
         out.artillery = {name = g.name, at = util.pos(g.position), shells = ammo_count(g)}

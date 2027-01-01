@@ -26,6 +26,7 @@ mod own_steps;
 mod owners;
 mod parts;
 mod place;
+mod place_gets;
 mod poles;
 mod refuel;
 mod remnants;
@@ -300,6 +301,7 @@ async fn body(server: &Server) -> R<()> {
     second::upgraded_fuel_chest(server).await?;
     second::pad_import(server).await?;
     second::ordered_chest(server).await?;
+    place_gets::cases(server).await?;
     second::role_chests(server).await?;
     waits::starved_maker(server).await?;
     waits::spare_maker(server).await?;
@@ -625,6 +627,7 @@ async fn body(server: &Server) -> R<()> {
     layouts::cases(server).await?;
     walks::walks(server).await?;
     outside_auto::run(server).await?;
+    outside_auto::at_hand(server).await?;
     words_said::cases(server).await?;
     // Last: their far ground adds hundreds of chunks to the surface, and they leave teams and trees behind.
     outer::cases(server).await

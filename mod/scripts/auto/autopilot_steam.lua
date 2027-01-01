@@ -137,8 +137,11 @@ local function steam(rec, w)
   -- The whole footprint against every claim as it stands now (a plan kept from before may sit on what was claimed since).
   local clash = M.footprint_clash(rec, places)
   if clash then
+    -- (Not given up: planned again. It can't clash every time it looks: a plan keeps off what the last look refuses, by the same
+    -- measure, so only a claim made since brings one here, and another plan starts with a new look for a shore.)
     s.plant = nil
-    return nil, {code = "plant_clash", clash = clash}, true
+    goals.bump(e.surface.name)
+    return nil, {code = "plant_clash", clash = clash}
   end
   local fuel = goals.carried_fuel(prototypes.entity["boiler"], rec, s.home, 20)
   if not fuel then return nil, {code = "no_boiler_fuel"} end

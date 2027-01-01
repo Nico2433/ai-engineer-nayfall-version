@@ -19,6 +19,7 @@ local M = {}
 M.stuck = 30 -- (walking, stuck) it gives the walk up sooner: within a biter's sight, they are on their way
 M.turret = 35 -- a turret is reloaded or upgraded, and the turrets that fight beside it: past a biter's sight, short of a big worm
 M.gear = 45 -- crafting, fetching, loading its own gun: 10 past a turret's, so there is time to finish; short of a behemoth worm
+M.take_up = 40 -- a dead nest's turrets are taken up: a wave this near is let fall to them first
 M.shelter = 40 -- (lightning) it goes for the rod's cover only with nothing this near
 M.replace = 40 -- a mined-out or worn machine is replaced
 M.turn_back = 40 -- a trip it started by itself turns back from units this near
@@ -261,6 +262,8 @@ local MUCH = 0.75
 -- And so many units at once it doesn't go among, whatever the count says, which is the kindest there is: played, half of those let go among ten
 -- and more died in the middle of a game, and nearly all late in one.
 local CROWD = 10
+-- Whether what comes on a way is more than the mod's own work goes by: `v`, the way's figures.
+local function past_work(v) return (v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool end
 
 -- The warning of an order that goes by a risky way. From three quarters of what it can take, it says it may well die there, and
 -- what would help: nothing asks and nothing is refused.
@@ -388,13 +391,18 @@ function M.worms_by(e)
   end)
 end
 -- The first of `foes`, but those in `but`, whose reach a leg of the way through `points` comes within. `from`: walking away from one
--- isn't passing it (no nearer to it than 4 short of where it stood).
+-- isn't passing it: for one already within its reach the limit is 4 short of where it stands, and never inside its range for one
+-- that stands outside that. From outside the reach the limit stays whole.
 local function passed(points, foes, but, from)
   local within = {}
   for _, f in ipairs(foes) do
     if not (but and but[f.unit_number]) then
       local reach = M.reach(f)
-      if from then reach = math.min(reach, geometry.distance(from, f.position) - 4) end
+      local d = from and geometry.distance(from, f.position)
+      if d and d < reach then
+        local range = reach - way.MARGIN
+        reach = d < range and d - 4 or math.max(d - 4, range)
+      end
       within[#within + 1] = {thing = f, reach = reach}
     end
   end
@@ -649,7 +657,7 @@ function M.turns(e, to, who, back, own, path, first, on)
       if first then return nil, {code = "not_gone_death", because = M.sight(v), stays = stays(v)} end
       return nil, {code = "turned_death", because = M.sight(v), stays = stays(v)}
     end
-    if first and who == "work" and level ~= "safe" and ((v.nests or 0) > 0 or (v.crowd or 0) >= CROWD or v.damage >= MUCH * v.pool) then
+    if first and who == "work" and level ~= "safe" and ((v.nests or 0) > 0 or past_work(v)) then
       return nil, {code = "not_gone", because = M.sight(v), stays = stays(v)}
     end
     return nil
@@ -704,6 +712,20 @@ function M.rested(rec, to, may)
   return game.tick >= x.till or may.go and not may.code
 end
 
+-- Whether what roams still holds the way to `to`, where work was refused or turned back before: asked before an errand sets out
+-- again, so a no costs a look and no walk. What stands is left to the walk, which goes round it and judges the path it takes;
+-- and past the rest given (M.rest) it sets out whatever is seen. Changes nothing.
+function M.still_refused(rec, to)
+  local x = rec.rests and rec.rests[square(rec, to)]
+  if not x or game.tick >= x.till then return false end
+  local e, roaming = rec.entity, {}
+  for _, f in ipairs(about(e, to) or {}) do
+    if enemies.is_roaming(f.type) then roaming[#roaming + 1] = f end
+  end
+  local level, v = judged(e, to, false, roaming[1] and roaming)
+  return level == "death" or level ~= "safe" and past_work(v)
+end
+
 -- Adds to `bases` (ground nothing is sited on, enemies.base_near) that round each place work is kept from by what stands: no
 -- source is chosen there, so the next one is taken. `reach`: how far round it (else ELSEWHERE).
 function M.kept_ground(rec, bases, reach)
@@ -725,6 +747,17 @@ end
 -- The same where `entity` stands, for its force: yes or no.
 function M.at(entity, purpose, types, attacking)
   return M.foe(entity.surface, entity.force, entity.position, purpose, types, attacking) ~= nil
+end
+
+-- What a turret `t` has to fight now: the enemy units by it, and the gun that covers it (nil: none). One answer for whether a
+-- walk to load it is safe (combat/reload_safety) and whether its insert is a turret's reload or an errand (job/jobs_walking).
+function M.fought(e, t)
+  local units = {}
+  for _, foe in ipairs(enemies.near(e.surface, e.force, t.position, 60)) do
+    local dx, dy = foe.position.x - t.position.x, foe.position.y - t.position.y
+    if enemies.is_roaming(foe.type) and dx * dx + dy * dy <= M.turret * M.turret then units[#units + 1] = foe end
+  end
+  return units, M.may(e, t.position, "reload").thing
 end
 
 return M

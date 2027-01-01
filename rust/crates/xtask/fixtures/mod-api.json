@@ -248,7 +248,6 @@
     "UPKEEP_HOLD": "number",
     "WORKING_TYPES": "table",
     "active": "function",
-    "apart": "function",
     "attacked": "function",
     "autonomous_rate": "function",
     "autonomous_total": "function",
@@ -271,7 +270,6 @@
     "forget_missing": "function",
     "forget_surface": "function",
     "free_for": "function",
-    "from_base": "function",
     "from_drills": "function",
     "fuel_drill": "function",
     "fuel_order": "function",
@@ -364,7 +362,6 @@
   },
   "autopilot_acquire": {
     "ORE_OF": "table",
-    "apart": "function",
     "can_gather": "function",
     "craft": "function",
     "get_items": "function",
@@ -442,6 +439,7 @@
     "MAX_BELTS": "number",
     "MIN_COAL": "number",
     "TURN": "number",
+    "block": "function",
     "coal_belt": "function",
     "coal_places": "function",
     "init": "function"
@@ -542,10 +540,6 @@
     "pole_swap": "function",
     "snap": "function",
     "spent_poles": "function"
-  },
-  "autopilot_from_base": {
-    "from_base": "function",
-    "init": "function"
   },
   "autopilot_hand": {
     "FUEL_START": "number",
@@ -1203,6 +1197,7 @@
     "chase": "number",
     "corpse": "number",
     "foe": "function",
+    "fought": "function",
     "gear": "number",
     "ghosts": "number",
     "give_back": "number",
@@ -1224,8 +1219,10 @@
     "sight": "function",
     "stand": "number",
     "stays": "function",
+    "still_refused": "function",
     "stuck": "number",
     "take": "number",
+    "take_up": "number",
     "turn_back": "number",
     "turns": "function",
     "turret": "number",
@@ -1442,6 +1439,7 @@
     "NO_PROGRESS": "number",
     "POINT_RADIUS": "number",
     "SCAN": "number",
+    "SIEGE_STALL": "number",
     "SIGHT": "number",
     "SUPPORT_MOST": "number",
     "alive": "function",
@@ -1459,6 +1457,7 @@
     "positions": "function",
     "reach_of": "function",
     "shield_of": "function",
+    "stalled": "function",
     "targets": "function",
     "worm_range": "function"
   },
@@ -1595,10 +1594,12 @@
     "foot_numbers": "function",
     "foot_overrun": "function",
     "foot_too_much": "function",
+    "fortify_empty": "function",
     "fortify_no_spot": "function",
     "fortify_no_wall": "function",
     "fortify_open_flood": "function",
     "fortify_turret_there": "function",
+    "fortify_will_be_empty": "function",
     "gather_short": "function",
     "gather_unseen": "function",
     "gear_swapped": "function",
@@ -2680,7 +2681,8 @@
   "fuel": {
     "coal_burns": "function",
     "fuel_item": "function",
-    "instead": "function"
+    "instead": "function",
+    "work_fuel": "function"
   },
   "gear": {
     "ROLE_KEYS": "table",
@@ -3503,6 +3505,7 @@
     "engineer_dead": "function",
     "engineer_elsewhere": "function",
     "engineer_gone": "function",
+    "far": "function",
     "few_for_nests": "function",
     "few_ore_tiles": "function",
     "follow_barred": "function",
@@ -3728,7 +3731,8 @@
     "can_have": "function",
     "entity_at": "function",
     "smelts_into": "function",
-    "sources_of": "function"
+    "sources_of": "function",
+    "to_dig": "function"
   },
   "jobs_gather": {
     "gathered": "function",
@@ -4096,9 +4100,11 @@
   },
   "layout": {
     "bounded": "function",
+    "corner": "function",
     "entity_of": "function",
     "inserter_toward": "function",
     "item_for": "function",
+    "row_middle": "function",
     "tiles_of": "function"
   },
   "left_pack": {
@@ -4616,6 +4622,7 @@
     "boiler_by": "function",
     "coal_on_belts": "function",
     "engines_standing": "function",
+    "free": "function",
     "grown": "function",
     "growth_area": "function",
     "growth_dir": "function",
@@ -5227,13 +5234,21 @@
     "kind": "function"
   },
   "step_pick": {
+    "burning": "function",
     "by_worms": "function",
     "choose": "function",
+    "hazards": "function",
+    "hazards_at": "function",
+    "probe": "function",
+    "step_toward": "function",
+    "widened": "function",
     "wrap": "function"
   },
   "steps": {
     "MAX": "number",
-    "cap": "function"
+    "UNSAFE": "number",
+    "cap": "function",
+    "unsafe": "function"
   },
   "stopped": {
     "asked": "function",
@@ -5480,6 +5495,7 @@
   },
   "travel_ride": {
     "init": "function",
+    "landing_danger": "function",
     "start": "function",
     "sweep": "function",
     "tick": "function"
@@ -5662,6 +5678,7 @@
     "N": "number",
     "SIDE": "number",
     "STEP": "number",
+    "crosses": "function",
     "flood": "function",
     "free": "function",
     "ground_of": "function",

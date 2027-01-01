@@ -2,24 +2,83 @@
 
 The owner's aim: a small local model that plays like another player, on any planet and mod pack, alone or in a group. Perfect autopilot's automation first, then reuse it in the agent's tools (owner, 2026-12-20).
 
-Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27); the rest waits for the versions after it. Items are open unless marked otherwise. Reports from earlier builds and timings from individual saves are leads to reproduce, not results of the final tests. See [decisions](decisions.md), [coverage](coverage.md), the [changelog](../mod/changelog.txt) and the [release review](release.md#before-the-final-tests-of-every-release).
+Open work after 0.3.0, which was the move to the [architecture](architecture.md#moving-to-it) and a clean-up, nothing else (owner, 2026-12-27). Items are open unless marked otherwise. Reports from earlier builds and timings from individual saves are leads to reproduce, not results of the final tests. See [decisions](decisions.md), [coverage](coverage.md), the [changelog](../mod/changelog.txt) and the [release review](release.md#before-the-final-tests-of-every-release).
 
 ## Next
 
+First after 0.3.0, in this order. Most lines here and under the reviews' leftovers were read in the code, not replayed.
+
+### Two answers made into one
+
+Why they still stand: [decisions](decisions.md#two-answers-that-stay).
+
+- **Is the way to a nest safe.** `knowledge/calm` lists who is on the way, `combat/match` judges them, the clear decides. The clear's alarm on the way (`combat/clear_job.lua`) asks the same, or a clear sets out and turns itself back.
+- **How many turrets hold a wave.** One count, for the artillery, the clear and the guard.
+- **`knowledge/calm` only measures danger.** Who decides by it (`may`, `turns`, `rest`, `outrun_back`) is another part (owner, 2026-12-31).
+
+### What the reading of roles left
+
+One fact, worked out in many places:
+
+- Whether a part can be had for a plan (`production/lines`, `outpost_search`, `farm_loop`, `goals_farms`, `goals_capabilities`, `cells_geometry`): one function in `knowledge/reach`.
+- Whether an item can be had here at all (`auto/autopilot_sources`, `autopilot_acquire`, `job/jobs_find`, `jobs_ghost_rules`, `production/goals_lifecycle`).
+- How a thing is had: `insert`, `give`, `place` and `ghosts` each choose between fetching, digging, smelting and drills.
+- Why a machine stands: several sums. `production/goals_supply` and `bus_budget` leave `low_power` out.
+- Whether a box lies on a claim (`production/belt_line`, `farm_layout`, `fluid_line_geometry`, `knowledge/power`, beside `claims.free`).
+- Which fuel to get, and from where (`auto/autopilot_actions`, `autopilot_upkeep`, `autopilot_sources`).
+- Whether a nest holds a spot: `auto/autopilot_build` and `autopilot_rebuild` ask for a deadly one, `job/jobs_walking` doesn't.
+- Which ground a rest keeps: only the layout's spot search asks, not the poles, the electric anchor or the coal mine.
+- Whether mining something surely gives an item (`production/unlock`, `goals_rank`, `knowledge/sources`, `job/kind_pickup`, which knows only sure products).
+
+A decision or a write outside its place:
+
+- `knowledge/parts` still empties an arm's hand, tags ghosts and writes the goals' marks.
+- `knowledge/milestones` chooses keep-busy's next goal.
+- `knowledge/arms` takes rounds out of a gun; `knowledge/guard_places` answers by whether keep-busy is on.
+- `production/outside` also shares out what comes from outside and takes goals up.
+- `tool/tools_goal` picks how a blocked goal goes on by its blocker, and writes the goal's marks. The cheapest real gain here.
+- `production/claims` tells, and writes `rec.defense` and `goal.ghost_ground`.
+- Keep-busy's state (`rec.auto`) is read and written outside `auto/`: the ore plan and the bus want an owner of their own.
+- `rec.unlock_short` is a note left on the engineer for another file.
+- `auto/autopilot_survey` sets a furnace's recipe while it looks.
+- `job/jobs_own_stock` holds arming's rule for when to stop waiting.
+- `tool/tools_research` holds the facts its plan is made of; `tool/tools_combat` judges the way to a corpse and arms first; `tool/tools_observe` reads the kit's mark.
+- `events/events_gui` decides four times who may use the window.
+
+In the fights:
+
+- What will come at a place is counted three ways (`combat/defense_expect`, `guards_need`, `ammo_upgrade`): a ring asked for and the guard's pair are sized for different raids.
+- What a fight or a run costs is summed five times (`combat/clear_estimate`, `match`, `clear_scan`, `clear_fleet`, `knowledge/calm_walk`).
+- `crew/engineer_care` picks, wears and orders armor.
+- Off burning ground, a siege measures worms itself and doesn't see another player's guns.
+- `combat/guards` works out itself whether a gun reaches a spot.
+- Two memories of a walk left while a gun stands there, and two `gun_at` (`core/enemies`, `knowledge/calm`).
+- "Was it an attack" also makes that force an enemy.
+- "What would it fire at" also throws capsules and changes the gun in hand.
+- How long the way round is, worked out twice (`knowledge/calm`, `knowledge/refuge`); only the refuge looks for water.
+- How far a nest or worm reaches has a different margin in several files, and none says so beside the others.
+- How evolved the enemy is comes from the force `enemy` in most places, from the nest's own in `clear_siege_spot`: they differ only with a mod's extra enemy force.
+- Files read or write each other's marks: `autopilot_defend` and the upkeep, `ammo_upgrade` and keep-busy, `kit_on`, a sally's `done`, a clear's `placed`, and the artillery changes the kind of fortify's job.
+
+### Gear brought up to date in one order
+
+(Owner, 2026-12-30.) One order, an `upgrade` of `defense arm`: the best armor, guns, rounds and grid it can have from its own things and, with that setting on, the force's production. Fetched, made (the worn one used first) and put on; the grid planned as a whole; what is left out and why in one answer. Never with something hostile near; reserved items respected. Today `arm` puts on what stands ready and only tells of better gear it doesn't make. Measure the value of a second personal roboport and its charging demand.
+
+### The stall when a goal is asked for
+
+On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 ms for the first order after loading and 480 ms again, nearly all in `goals_search.root`: the map searches for sources (`sources.present`, 175 ms the first time), the shortfall check (`goals.supply_short`, 170), choosing recipe machines (`plan.recipe_machine`, 105, half of it the pipe nets), and over half of a later order in the search's own local functions, which the profile couldn't see. Gears took 101 ms, concrete 118. With the owner's mods in a new world an `electronic-circuit` plan took 247 ms in one tick (2026-12-27). Either spread the search over ticks and answer when it is done (the answer's wording is the owner's to settle), or first measure `goals_search`'s own functions.
+
+### Then
+
 - **A science pack as goals of its own for each fluid product** (after 0.3.0; the owner decides). A plan past four linked stages gets no oil laid, and the goal says so. Cut at plastic, sulfur and the like, chemical and production science fit four stages in the plain game and Space Age (planned, not built). Utility science doesn't (the lubricant line's petroleum gas has no outlet), and nothing does on `live-2318` at its own research. It needs a goal that counts on another goal's fluid-recipe output, which `share_parts` skips today.
-- **Turret pairs at what stands far from any turret** (after 0.3.0, proposed as the first of what comes next; the owner decides). The guard puts one spot a threatened nest, beside the building nearest that nest, so a raid can walk to the other side of the base: on `MAP_SEED=1177` a south raid ate the west iron column, 120 tiles from any turret, about 350 things with 36 loaded turrets standing (381 lost in the play, 409 green packs against 612). Proposed: a first pair for every cluster with no turret within 40 tiles. 6 places on 1177 (4 on 90210): 12 turrets and about 960 iron and 120 copper plates, some 4% of a play's iron. In one replay, with the turrets put down at once and free at hour 2, 7 things were lost against 354 (and 52 against 488 once the same day's research mends changed how the save plays on); turrets at the raided column only moved the raid (2: 407, 4: 124, 8: 89, against 351). Measure before building it: what the pairs cost the opening (the replay starts at hour 2, and a place's first pair goes up whatever the plate share says), two engineers, and other lost plays (the build of 7c32c2bc lost 532 at the same column; pollution ignored). The save and the replay that will judge it are in `~/.cache/aie-runs/base-lost/replay/` (`replay.sh`, which says how to read it).
-- **Sleepers where an assault stands** (after batch 6, once `meets` and `calm-p2` are joined). `clear` doesn't count units idling within a turret's reach of where it stands: 35 deaths in 630 played clears.
+- **Turret pairs at what stands far from any turret** (after 0.3.0, proposed; the owner decides). The guard puts one spot a threatened nest, beside the building nearest that nest, so a raid can walk to the other side of the base: on `MAP_SEED=1177` a south raid ate the west iron column, 120 tiles from any turret, about 350 things with 36 loaded turrets standing (381 lost in the play, 409 green packs against 612). Proposed: a first pair for every cluster with no turret within 40 tiles. 6 places on 1177 (4 on 90210): 12 turrets and about 960 iron and 120 copper plates, some 4% of a play's iron. In one replay, with the turrets put down at once and free at hour 2, 7 things were lost against 354 (and 52 against 488 once the same day's research mends changed how the save plays on); turrets at the raided column only moved the raid (2: 407, 4: 124, 8: 89, against 351). Measure before building it: what the pairs cost the opening (the replay starts at hour 2, and a place's first pair goes up whatever the plate share says), two engineers, and other lost plays (the build of 7c32c2bc lost 532 at the same column; pollution ignored). The save and the replay that will judge it are in `~/.cache/aie-runs/base-lost/replay/` (`replay.sh`, which says how to read it).
+- **Sleepers where an assault stands** (after 0.3.0). `clear` doesn't count units idling within a turret's reach of where it stands: 35 deaths in 630 played clears.
   - Ask `knowledge/calm` one question before it sets out for each nest: walking to that spot and standing the seconds it takes to lay the turrets, does it die?
   - The answer takes the same refusal and the same insisting as any other fight. No new sum in `clear`.
   - The only shape that paid was refusing (deaths 35 to 10); it failed `defense/clear-leftover`, where 40 small biters idle at the nest after a long craft.
-  - Measured (2026-12-29, `clear-3-handin.md`), won / refused / ended / died of 630: today 502/57/36/35; refusing 493/98/29/10; counted in the turret sum 501/59/38/32; a ring side 393/60/164/13; only sides with a clear straight way 403/60/152/15.
-- **One engine for "is it safe to go there"** (after 0.3.0). Two decide it now. `knowledge/danger` `assess`: a spot near a nest or worm by reach plus a margin, roaming units, recent deaths; "risky" near a quiet nest; used for the mod's own walks, ghosts and drives. `knowledge/calm` `walk`: what a walk on foot would cost against health and arms; "risky" for any enemy met; refuses only sure death, never a walk away; used for orders and every trip to a corpse. Also `defense_arm` and `kit_fetch` still keep their own 60 tiles. Two gaps to close with it, seen in one long run (`w606`, two deaths at minute 33):
-  - Its own takes walk on with biters arriving. `job/kind_take.lua` asks `check_safe` only for an order from outside (`args.external`); a take of the mod's own walks with the guns-only checks (`refuse_guns`, `way_round`), and `calm.turns` runs only for ordered walks (`job.set_out`). So a trip that upkeep checked at its start isn't looked at again on the way, and after an evade the same errand goes on unasked.
-  - The first death was no errand: the engineer stood idle 10 tiles from a raid of 33.
-  - An order to walk judges the straight line, not the path it walks: round a lake a worm the line misses has it under fire. Only the trip to a corpse judges worms and turrets along its path (`calm.turns`).
-  - Whether a worm or turret reaches the path walked is answered in four places, each with its own margin: `knowledge/calm_walk`, `combat/clear_walk` `path_threat`, `knowledge/calm_round` `way_round` and `core/enemies` `gun_over`.
+  - Measured (2026-12-29, `clear-3-handin.md`), won / refused / ended / died of 630: then 502/57/36/35; refusing 493/98/29/10; counted in the turret sum 501/59/38/32; a ring side 393/60/164/13; only sides with a clear straight way 403/60/152/15.
+- **A walk's reach, worked out in four places** (`knowledge/calm_walk`, `path_threat` in `combat/clear_walk.lua`, `knowledge/calm_round` `way_round`, `core/enemies` `gun_over`). All keep 2 tiles past a worm's or gun's range; a change to one must be made in all.
 
-0. **Procedure by procedure to the [architecture](architecture.md#moving-to-it)** (owner, 2026-12-26), before the rest. The first is getting an item ("obtain") with its engine for "where is it to be had"; then arming, building, feeding, repairing, clearing and the corpse trip. `job/supply.lua` gets the last word on where, how much, and whether to wait at a machine, make it or go; permission (`base_supply.may_take`) and the facts (`knowledge/index`) are its parts. An order's own round (`job/jobs_own_stock.lua`), the ghosts' direct search and the separate sums of stock ask it. The pack first, then near, then the whole surface.
 1. **Retire Nauvis's fixed opening** (owner, 2026-12-22). Compare both routes from nothing on the same seeds: time to the first lab, red and green science, time by hand and idle, deaths with enemies on, worst tick. The general route reached 26 technologies against 30 at minute 204 in the original comparison. Trace minutes 145–215 (two technologies), including how long one build holds materials from the rest. Keep the opening until the general route does at least as well. Move what helps as general rules, not another list of steps.
 2. **Its own rocket, from nothing.** Plan the silo, power or fuel, fluid inputs, parts and loading from the prototypes, including Igrys and Lignumis. With no rocket ready, `travel` should say what one costs, not start building without being asked.
 3. **Modular designs that scale.** Study the owner's layouts, compare rates and reuse shapes by inputs, outputs and machines per module, not by item name. Include a branch fed from a chest where no bus stands.
@@ -55,7 +114,6 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **Landfill by robots.** Where robots lay the landfill and the engineer places the building on it, the building can still be skipped (`job/kind_ghosts.lua`).
 - **A herd close in front.** Enemies within about 10 to 20 tiles ahead, with the spot past them, count as already on the engineer: it warns and goes. Ask "not ahead" of units within reach too (`knowledge/calm_walk.lua`).
 - **Siege or assault.** A siege with 3 turrets is taken before an assault with 12 wherever it can be done at all; in a line of four nests the lowest health was 84 against 212 (no deaths). The choice should weigh what it costs the engineer, not only whether it can be done (`combat/clear_estimate.lua`).
-- **A siege walled off by its own turret.** Its time for the last tiles can run out a hair short of the gun's reach, and the siege then ends "no shot" with nests standing (1 of 12 plays of a line of four nests). Taking another spot, as for one that can't be walked to, was tried: each new spot lays its walls again, they stay, and in `defense/siege-short` it ended shut in by them (`combat/clear_siege.lua`). It would have to take the walls back, or lay none, before it moves.
 - **Reload under attack.** Eight medium biters at four empty turrets 50 tiles away still killed the engineer about half the time in the reported trial. Compare the walk time with how long the empty turrets will last (`combat/reload_safety.lua`).
 
 ## Production
@@ -100,15 +158,30 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **Too far, and nothing else gives it.** 20 plates 150 tiles off are left and named even when nothing else gives what is short. Proposed, for the owner to decide: fetch it from any distance then (its own chests, the given ones and the base's far chests alike), the way there being sure death still refused.
 - **Its own car as a source.** What lies in the trunk of a car, spidertron or wagon it built is only said ("take it from there first"), never planned (`job/jobs_own_stock.lua` `OWN_TYPES`). When obtaining is rebuilt, let it be fetched: a vehicle moves, so where it stands is read each time, and the ammo and fuel the vehicle itself is armed from stay in it.
 - **Upkeep past a raid.** With 300 enemy units on all three ways to its furnaces, deciding which visits are safe took 11 ms in one tick (`auto/autopilot_upkeep.lua` `visits_to`, 2026-12-27). Ask one group a pass, or keep the answer some seconds.
-- **Bitten on the way back for a siege's turrets.** A siege that runs short of rounds walks back for its turrets in its own `recover` stage; a hit there is still answered as "fighting" (`jobs_break.may_break`), so it doesn't react until it is back. In the 1944 replay it never fell under 222 health. Read in the code, no case.
-- **A goal's plan in one tick.** With the owner's mods in a new world (2026-12-27, medians of three) a plan for `electronic-circuit` took 247 ms in one tick, and the worst tick of the warming 33.5 ms (`imports.from_map`, once a load). Slice the plan and answer that it is being planned (the answer's wording is the owner's to settle).
 - **Cold hand sources.** On a copy of the owner's save with their mods (2026-12-27), tick +293 after a load took 120 to 200 ms: the first autopilot decision made about 130 wide searches at once (`outside.brought_fuel` → `reach.fuel_for` → `sources.present`, 92 of 119 ms in a profiled run). The save was written before 0.2.80, which had dropped those answers by age. A copy saved again by 0.2.80 keeps them, and +293 is no longer among its 8 worst ticks (all of those 27 ms or more). So it is paid once, on the first load of an older save; by the code, a new surface or home still asks everything in one tick (not measured). Spreading it takes a search budget on the autopilot's decision (`sources.cold_budget`, `M.YIELD`) that goes on next tick. The list in `knowledge/warm` can't carry it: each peer runs it at its own pace, so it mustn't write `storage`.
 - **Bus blocks of mixed machine sizes.** `block_shape.draw` takes one size for every machine, so a plan that would mix them (an electromagnetic plant beside assemblers) is made again with 3x3 ones at most. Drawing mixed blocks would let it use the faster maker.
+
+### Left by the 0.3.0 reviews
+
+- A lab round whose only source was emptied on the way ends as "2 steps failed" and is planned again (a known chance red in `autopilot`).
+- A rare part 100 tiles off is put back as a normal one without saying so.
+- Utility science is refused on `live-2318` with everything researched (a ring of fluid recipes, and more than four linked stages).
+- A refused goal's message on the owner's mods runs to 6,300 characters; the model reads it all. Give the first reasons and how many more.
+- One lab chain is kept per force, so two engineers with different labs push each other out.
+- Two engineers with the same keep-fed order fill the same labs twice.
+- A keep-fed order fills labs without power, a goal doesn't; the 50 packs a lab is filled to are written in two places.
+- An order for 40 plates takes a stack of 100 and keeps 60.
+- Ghosts are built by distance from the middle, so along a line it runs to and fro (32 furnaces in 64 tiles: 526 tiles walked).
+- A farm trip is refused whole when a starter chest refuses one take; a fluid-line machine in sure death has its whole slot skipped. No case for either.
+- Fishing for fuel: with no coal or wood about, Space Age burner rounds catch raw fish that take 126 minutes to spoil into fuel.
+- On its first run keep-busy takes as its own every building within 128 tiles that has no last user (`auto/autopilot_survey.lua` `adopt`).
+- The ring's first coal drill is picked up and put back turned; turning it in place would do.
+- A lost part of a fluid line, and a block on a real bus, were never tried after the placing work.
 
 ## Combat
 
 - **Neighbouring guarded places** each ask for the same nests' raid: in eight three-hour runs at minute 180, 48 turrets a world against 17 before, up to 52 at one base, and 4 × 6 turrets for one raid of 62. Try one raid shared by the places within a turret's reach of each other, judged by paired raids, not by the long runs ([measurements](plans/guard-turrets.md)).
-- **Guards, smaller gaps.** Say there is no turret when nothing leads to one; one radius for "this engineer's"; don't wait for a nearer engineer that can make none; keep a place's middle from moving off its turrets; put lasers and flame turrets back too; take in ordered rings on other planets; say "waits for plates" once; walk the places less (`places.due`, `list`); check that a siege's own turrets lost near home aren't put back beside the nest.
+- **Guards, smaller gaps.** Say there is no turret when nothing leads to one; don't wait for a nearer engineer that can make none; keep a place's middle from moving off its turrets; put lasers and flame turrets back too; take in ordered rings on other planets; walk the places less (`places.due`, `list`); check that a siege's own turrets lost near home aren't put back beside the nest.
 - **A clear that fell back ends.** Fit again, it could take the next group; ask the owner first.
 - **Raids of 10 to 18.** A raid that size is still walked into by the guard (new behaviour; not replayed).
 - **A guard's pair on its way** isn't counted as spent, so a second place can be paid meanwhile (read in the code; no case).
@@ -117,6 +190,8 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **The siege's side on equal rounds.** One tile of the side asked for sends it to the far side, and the comment says otherwise (`combat/clear_siege_spot.lua`).
 - **A fight's word told twice:** as it turns, and in the report after.
 - **Fortify makes what it lacks.** Of the base's stock `fortify` takes turrets, rounds and walls that lie ready; walls it would have to make of the base's bricks are left out and named as missing (owner's save, 2026-12-28: 6,000 bricks in chests, no walls). Have it gather and craft them first, as a clear does (`plan_gather`).
+- **Turrets nobody can load, with enemies near.** `fortify` lays them all the same when the only rounds are at a chest whose way is refused, and says so (`defense_fortify`); empty ones only get eaten. Decide whether not to lay them while enemies are within reach of the ring (proposed 2026-12-31; new behaviour, the owner decides).
+- **A loading list whose way is refused is tried again at every look.** Upkeep holds a list back for its takes, not for an insert whose walk was refused: it starts, is refused within 5 ticks and starts again 7.5 s later, in silence (`defense/reloadquiet`: 17 times in 2 minutes). Have `barred` (`combat/defense_upkeep.lua`) hold it while its inserts are `still_refused`.
 - **Cease-fire.** Check shelter when our guns won't fire, `fortify` and its advice, and a cease-fire set during a clear. Check hostile tanks and spidertrons with drivers or remotes as well as fixed guns.
 - **Other forces' guns.** Check arrival on uncharted ground and routes past 13 guns over 72 tiles. The short row in `defense/gpast` and `defense/gring` doesn't prove either.
 - **Lightning.** Hold long automatic supply and upkeep walks at night without a rod or cover. Keep player requests and a goal's own work separate from those trips.
@@ -129,7 +204,39 @@ Open work after 0.2.80. **0.3.0 is item 0 and nothing else** (owner, 2026-12-27)
 - **Corpse trip, bitten a few steps short.** On `nest-1954` a first bite 14 to 17 tiles short turns it back with no corpse (4 of 6 plays). Holding the reaction off while `knowledge/calm` doesn't call going on sure death brings the corpse in (6 of 6, three times over), but getting out afterwards isn't solved and it dies about once in six: retreating, it is boxed in beside the corpse (2 of 6); putting turrets down, still 1 of 6 and once down to 18 health. Also `calm.walk` hardly counts biters already at its back (25 big ones: not sure death). Parked on branch `corpse-nearly`, with `defense/calmnear`. Needs the way out planned as part of the trip, then those six plays with no death.
 - **After shelling.** Check `outmatched` before leaving cover to hunt survivors (one death to 17 small biters in about 50 runs). Extra guard ammo gave no gain over 36 comparisons; more turrets helped.
 - **Fortifications.** Continue turret creep with spares after losing all deployed turrets. Spread large plans across ticks (radius 40, three layers, clutter: about 31 ms). Check clears beyond Nauvis, Lignumis and Gleba.
-- **Better equipment** (design only). An explicit `defense arm` upgrade should plan the best attainable kit, fetch before crafting, respect reservations, keep fitted gear and report cost, time and shortages. Don't substitute an equipment recommendation for installation. Measure the value of a second personal roboport and its charging demand.
+
+### Walking and danger (left by the 0.3.0 reviews)
+
+- **In, bitten, out, in again.** On the way past firing worms to a far chest it flees, takes the job up again, three or four times, and can die. What bit it should be known when the order is taken up, and a second flight should end it, saying what is in the way.
+- **A siege's walk to its safe spot** is judged by what stands near the way as it sets out, not by what comes out before it arrives.
+- **Idle within a worm's reach.** When a job ends and none follows, it stays where a worm reaches until the first hit, flees and goes back.
+- **One finder for the way round.** `knowledge/calm_round` has a walk's search and a clear's wider one; measure the wider one for walks too.
+- **Its own work keeps off ten or more units** that would hurt it, so twelve small biters are refused to a body that beats them.
+- **An order walked off a worm** can stand a minute with nothing near.
+
+### Fights and clears (left by the 0.3.0 reviews)
+
+- A turret dropped in panic during a clear isn't marked the clear's: lost by the nest, it can call the guard there.
+- After the shells, a guard turret it can't pick up is left and never said. A siege's support turret taken by a mod isn't said either.
+- A siege turret left standing because the pack is full is reported as "couldn't get to them".
+- A fleet clear counts nests and worms put up after the order as left, but doesn't send the spidertrons at them.
+- A guest's clear opens the gear chests, as the owner's does; the owner's to decide.
+- The rifle can fire at a big enemy 7 tiles off while others bite.
+- A lone spidertron's rockets are judged launcher by launcher, so a clear can refuse as too few with plenty held.
+- Caught by biters before a siege is up, it falls back and the clear ends, instead of laying its turrets where it stands.
+
+### Arming and gear (left by the 0.3.0 reviews)
+
+- A clear with nothing to fetch fits the chosen vehicle only within 12 tiles; farther off it is driven with its grid empty.
+- A clear weighs a vehicle by its plan, not the one you sit in, pinged or had it remember, unless you name it.
+- "Arm yourself" beside two tanks arms neither and doesn't name them.
+- It walks 250 tiles for three grenades, but neither fetches nor mentions a power armor in the same place.
+- An armoury fed by an arm: it takes what lies there and leaves.
+- Two engineers at one machine each count all it can make.
+- Power cut while it waits at a machine: it still stands out its 60 s.
+- One free stack and three launchers in one stack: it can keep the pistol.
+- `fortify` and `clear` count turrets and rounds in the pack at normal quality only; loading and placing would have to carry the quality too.
+
 
 ## Players and memory
 
@@ -176,6 +283,31 @@ Places where the app and another part decide the same thing ([the rule](decision
 
 - **A burner's level** is worked out three times a round (2 to 5 ms, `auto/autopilot_upkeep.lua`).
 - **`observe`: items waiting in machines' outputs.** `waiting_output` reads every furnace and assembler within 256 tiles each call: 17 ms of about 100 on a base with 719 of them in reach. The base's index holds those outputs, but up to a minute old, so it can't give the same answer; `craft` and `tools_action` read the same way.
+
+### Left by the 0.3.0 reviews
+
+Dearest first. None is shown to be new in 0.3.0. Times are from `live-2318` with the owner's mods unless said.
+
+- **Planning's ticks of 270-700 ms** with keep-busy on (searches 230 ms, a goal's own order 0.75-2 s). Profile the 700 ms one first.
+- **The kit pass:** `give_back_idle` 12-16 ms (59 worst), `defense.arm` about 10 (36 worst), its hoard 11-13, stock and restock 13-22, `make_gun` 5-20. Time each on its own, then split or skip.
+- **The first wide look at a big blueprint's ghosts** (`production/claims`): one tick of 97-167 ms at 12,000 ghosts, 17-33 at 2,000 (headless, loaded machine).
+- **A bill** of 40 kinds costs 3.5-6.2 ms a decision, and reads each chest once for every item asked of it.
+- **Making room** for a plan's part is asked at every decision (8 ms for 300 parts).
+- **The base's look** with the force's production on searches the whole surface at once every 600 ticks per engineer. Measure first.
+- **`power_down`** reads every building the engineer built every 300 ticks. Walk only what works by power.
+- **`core/standing`** drops every surface's and force's list when one chest, drill or lab is built or lost.
+- **A ghost** asks whose ground it is twice in the tick it builds.
+- **Moving a pole for the power plant** with 20 or more poles picks up behind the trip.
+
+## Code
+
+Left by the 0.3.0 reviews; a player notices none of them today.
+
+- `combat/defense_upkeep` reads another job's steps to learn a turret will be loaded.
+- `combat/gear_decide` reads the game's `prototypes` itself.
+- `job/obtain` words again what `job/jobs_supply` says.
+- `check`'s prototype names rule sees only a name written straight into a call, not one in a table or a local.
+- `observe` reads a player's `position`, `job/travel_ride` the `physical_` one (suspected: they differ in remote view).
 
 ## Tests
 

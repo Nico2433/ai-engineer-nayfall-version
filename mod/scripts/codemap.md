@@ -163,7 +163,7 @@ To add a job kind:
 | `job/supply_goal_chests.lua` | What the goals say of their chests, for `supply`: taken from freely, held for a seed goal (`seed_pending`), or left for the owner |
 | `job/supply_given.lua` | Given chests from `allowed_chests` and saved places, without the kit; a chest only a place brings is never a sibling's (`rec.given_view`) |
 | `job/chest_spare.lua` | What a source chest has to spare for a build: less what a machine fed from it needs and what another engineer is about to take |
-| `job/kind_place.lua` | Placing a building |
+| `job/kind_place.lua` | Placing a building; with none held or stored, its ingredients come as for `craft` (`craft_gather`), what is left short is dug |
 | `job/put_down.lua` | Putting down, a procedure: within reach, the spot cleared by hand, the engineer out of the way, built |
 | `job/kind_pickup.lua` | Picking one up |
 | `job/kind_insert.lua` | Putting items into a machine or chest |
@@ -233,7 +233,7 @@ To add a job kind:
 | `knowledge/remnants.lua` | Remnants a character can mine (some mods give the nests' corpses products): which by the prototype, where they lie, what leaves them. No source of anything planned |
 | `knowledge/turret_posts.lua` | Which turrets guard a place of ours and which stand out in the open, and which places taking some leaves bare |
 | `knowledge/sources.lua` | Where items come from without a recipe: mined, planted, spoiled; what to keep first when not all fits |
-| `knowledge/fuel.lua` | What burns on a world: `fuel_item`, the fuel carried to burner machines there; `instead`, what is held where nothing is to be had |
+| `knowledge/fuel.lua` | What burns on a world: `fuel_item`, the fuel carried to burner machines there; `work_fuel`, the one the engineer works with now; `instead`, what is held where nothing is to be had |
 | `knowledge/imports.lua` | What a planet can never give, and who does |
 | `knowledge/ways.lua` | How a thing is had here by recipe or recycling: the one answer for goal refusals, find and plan |
 | `knowledge/power.lua` | Water, and steam power laid out beside it; which power plant stands, the engineer's own boilers, and the coal on the belt |
@@ -290,7 +290,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/pipe_net.lua` | What a pipe net makes and takes of its fluid, and where one pipe can join it |
 | `production/piped_column.lua` | A column of machines powered by a piped fluid, joined to the force's own net |
 | `production/goals_fixture.lua` | The graph of the world, and of a test |
-| `production/goals_capabilities.lua` | Power, machines, the cell kit and fuel: `work_fuel` for the engineer, `burner_fuel` and `carried_fuel` for a given burner |
+| `production/goals_capabilities.lua` | Power, machines, the cell kit and fuel: `burner_fuel` and `carried_fuel` for a given burner |
 | `production/goal_kit.lua` | The one place a saved goal's kit is read, with the parts of goals saved without one |
 | `production/goals_fluid.lua` | Fluid rows, chains and graphs of machines: their shapes, tank and refusals |
 | `production/goals_farms.lua` | Farm, seed, recycling and sorting plans; at a tower, seeds that fit its cells, preferring those at hand |
@@ -381,7 +381,6 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `auto/autopilot_routes.lua` | Build order or goals by planet; milestone work while imports wait, explicit cancellations versus replans |
 | `auto/autopilot_survey.lua` | What it has built, by role |
 | `auto/autopilot_acquire.lua` | Getting what a step needs |
-| `auto/autopilot_from_base.lua` | The getting's turn at the force's production |
 | `auto/autopilot_sources.lua` | Where to get it |
 | `auto/autopilot_hand.lua` | Making it by hand as the last resort |
 | `auto/autopilot_actions.lua` | The jobs it starts; the round, the one way a list of machines is walked, and whether a stop may be gone to |

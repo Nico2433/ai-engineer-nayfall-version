@@ -57,6 +57,13 @@ fn scenes() -> Vec<Scene> {
                 "T.n==mod('goals').outside.have(rec,'iron-plate') or 'was '..T.n..', now '..mod('goals').outside.have(rec,'iron-plate')..', base read '..tostring(B.ready(rec))..', in the pack '..e.get_item_count('iron-plate')..', in the other pack '..Z.entity.get_item_count('iron-plate')..', in the chest '..s.find_entities_filtered{type='container',position={20.5,0.5},radius=1}[1].get_item_count('iron-plate')",
             ],
         ),
+        // (Why unread.txt lets `before_drills` drop "still looking": its row asks far places, read from the chests themselves.)
+        scene(
+            "drills that found no room while the base is unread: the far plates are taken all the same",
+            "chest(20.5,0.5) fed(-139.5,-24.5,'iron-plate',300)",
+            "T.drilling=true rec.starter={ores={{ore='iron-ore',kind='pair',target=1,count=10,item='iron-plate',need=10}},order={kind='insert',args={item='iron-plate',count=10,x=20.5,y=0.5}},since=game.tick} local A=mod('autopilot') storage.base_supply=nil rec.own_view=nil A.starter(rec,A.survey(rec))",
+            &["at(20.5,0.5)==10 or tostring(said)"],
+        ),
         Scene {
             name: "a guest's clear stays a guest's when the owner speaks during the look",
             on: true,

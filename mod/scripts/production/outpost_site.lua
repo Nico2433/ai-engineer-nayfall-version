@@ -179,7 +179,7 @@ function P.init(M, shared)
         local got = false
         for side = 1, (S.phase == 1 and 1 or 2) do
           local cx = w * k + w / 2
-          local cy = side == 1 and w / 2 or (w + 1 + w / 2)
+          local cy = layout.row_middle(side, w)
           local px, py = c.x + m[1] * cx + m[2] * cy, c.y + m[3] * cx + m[4] * cy
           local a = usable(O, S, px, py)
           if a then

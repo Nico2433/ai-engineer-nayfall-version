@@ -124,7 +124,7 @@ function P.init(M, shared)
     end
     -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
     local c = rec.fuel_cycle
-    if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not text:find("(cycle)", 1, true) then
+    if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE" or code == "NO_RECIPE") and not classes.is(reason, "cycle") then
       local tail = "; " .. words.say(c.text)
       text = select(2, M.stopped_text(code, text, tail))
       if brought then brought.tail = tail end
@@ -573,9 +573,9 @@ function P.init(M, shared)
     for _, b in ipairs(goal.blockers or {}) do
       local bill = b.code == "NO_INGREDIENT" and b.bill and (M.parts_left(rec, goal) or b.bill)
       if bill and gathers and goal.surface == rec.entity.surface.name and not M.can_have(rec, bill, gathers) then
-        -- (A blocker keeps no text of its own: what was waited for is the reason's, without its old list.)
-        local why = goal.reason:gsub("^NO_INGREDIENT: ", ""):gsub("; bring .*$", "")
-        return M.block_bill(rec, goal, why, bill)
+        -- (What was waited for, without its old list, as kept. A goal from before that has none stays as it is, with its sentence.)
+        local why = goal.brought and goal.brought.because or type(b.why) == "table" and (b.why.code == "bring_parts" and b.why.because or b.why)
+        return why and M.block_bill(rec, goal, why, bill)
       end
     end
     -- (One whose layout a change of mods dropped has no parts chosen: it waits for the pass on its own planet to plan it.)

@@ -406,6 +406,84 @@ pub(super) async fn c79_layout(server: &Server, feed: &mut Feed) -> R<()> {
 
 /// Item 7: a fortify takes the turrets' ammo from the kit chest when the pack has none, loads each for the wave that attacked (not the
 /// floor), and a fight tops up the engineer's guns and the turrets within its reach from the pack.
+/// The same with the behemoths by the chest: nothing goes there, the job's end says the turrets stand empty and why, and they are
+/// loaded once the way is free.
+async fn barred(server: &Server, feed: &mut Feed) -> R<()> {
+    let case = "defense/c79-ammo";
+    tidy(server).await?;
+    server
+        .mod_lua(&format!(
+            "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.insert{{name='gun-turret',count=4}} e.insert{{name='submachine-gun'}} \
+             local c=s.create_entity{{name='steel-chest',position={{60.5,0.5}},force='player'}} c.destructible=false s.request_to_generate_chunks({{64,0}},2) s.force_generate_chunk_requests() game.forces.player.chart(s,{{{{-64,-64}},{{96,64}}}}) c.insert{{name='firearm-magazine',count=400}} mod('memory').designate(r, c, 'kit') \
+             r.rests=nil r.defense=r.defense or {{}} r.defense.last={{position={{x=40,y=0}},tick=game.tick,what='medium-biter',attackers=80}} \
+             for i=1,4 do s.create_entity{{name='behemoth-biter',position={{60+i,6}},force='enemy'}} end rcon.print(1)"
+        ))
+        .await?;
+    let done = feed.count("job_done");
+    let answer = tool(
+        feed,
+        "fortify",
+        json!({"x": 0, "y": 0, "radius": 8, "turrets": 4, "walls": false}),
+    )
+    .await?;
+    let first = answer.to_string();
+    println!("c79 ammo, barred, first answer: {first}");
+    feed.until(server, "the barred fortify", 240.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let said = serde_json::to_string(&feed.events.last()).unwrap_or_default();
+    // (They are alive: who comes within their sight is bitten. Watched for 20 s: how near it came, its health, what is left in the chest.)
+    const AT: &str = "local s=game.surfaces[1] local e=storage.engineers[0].entity if not (e and e.valid) then rcon.print('0 0 0') return end local near=999 for _,b in pairs(s.find_entities_filtered{name='behemoth-biter'}) do near=math.min(near,((e.position.x-b.position.x)^2+(e.position.y-b.position.y)^2)^0.5) end rcon.print(math.floor(near)..' '..math.floor(e.health)..' '..s.find_entities_filtered{name='steel-chest'}[1].get_item_count())";
+    let (mut nearest, mut health, mut left) = (999, 9999, String::new());
+    for _ in 0..40 {
+        let at = modl(server, AT).await?;
+        let mut words = at.split_whitespace();
+        nearest = nearest.min(words.next().and_then(|x| x.parse().ok()).unwrap_or(0));
+        health = health.min(words.next().and_then(|x| x.parse().ok()).unwrap_or(0));
+        left = words.next().unwrap_or("").to_string();
+        wait_ticks(server, 30).await?;
+    }
+    const STARTS: &str = "local n=0 for _,l in ipairs(storage.job_log or {}) do if l:find(' start upkeep ') then n=n+1 end end rcon.print(n)";
+    let starts = modl(server, STARTS).await?;
+    println!(
+        "c79 ammo, barred: nearest {nearest}, health {health}, in the chest {left}, upkeep set out {} times; {said}",
+        starts.trim()
+    );
+    check!(
+        case,
+        health >= 250 && nearest >= 35 && left == "400",
+        "nobody goes to the chest by itself while they stand there: {nearest} tiles, health {health}, {left} left"
+    );
+    check!(
+        case,
+        first.contains("stand empty")
+            && first.contains("(60.5, 0.5)")
+            && first.contains("behemoth-biter"),
+        "the first answer says they will stand empty, where the rounds are and what stands there: {first}"
+    );
+    check!(
+        case,
+        said.contains("stand empty")
+            && said.contains("(60.5, 0.5)")
+            && said.contains("behemoth-biter"),
+        "the end says they are empty and why: {said}"
+    );
+    server
+        .lua("for _,b in pairs(game.surfaces[1].find_entities_filtered{name='behemoth-biter'}) do b.destroy() end game.speed=5 rcon.print(1)")
+        .await?;
+    const LOADED: &str = "local n=0 for _,t in ipairs(game.surfaces[1].find_entities_filtered{type='ammo-turret',force='player'}) do if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>10 then n=n+1 end end rcon.print(n)";
+    server
+        .until(
+            &format!("{case}: loaded once the way is free"),
+            60.0,
+            async || Ok((modl(server, LOADED).await?.trim() == "4").then_some(())),
+        )
+        .await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    Ok(())
+}
+
 pub(super) async fn c79_ammo(server: &Server, feed: &mut Feed) -> R<()> {
     tidy(server).await?;
     server
@@ -417,7 +495,7 @@ pub(super) async fn c79_ammo(server: &Server, feed: &mut Feed) -> R<()> {
         .await?;
     // Four behemoths stand near; 80 attackers came in the attack that sent it here.
     server
-        .lua("local s=game.surfaces[1] for i=1,4 do local b=s.create_entity{name='behemoth-biter',position={30+i,6},force='enemy'} b.disabled_by_script=true end rcon.print(1)")
+        .lua("local s=game.surfaces[1] for i=1,4 do local b=s.create_entity{name='behemoth-biter',position={-30-i,6},force='enemy'} b.disabled_by_script=true end rcon.print(1)")
         .await?;
     let done = feed.count("job_done");
     let fort = tool(
@@ -452,6 +530,8 @@ pub(super) async fn c79_ammo(server: &Server, feed: &mut Feed) -> R<()> {
         list.len() == 4 && list.iter().all(|n| *n > 10),
         "the ammo came from the kit chest: every turret loaded well past the floor: {list:?}"
     );
+
+    barred(server, feed).await?;
 
     // The engineer's guns and the turrets in its reach, topped up from the pack in a fight.
     tidy(server).await?;

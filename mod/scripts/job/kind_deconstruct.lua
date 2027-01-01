@@ -80,6 +80,14 @@ local function next_target(e, job)
   return best
 end
 
+-- The target `cur` is left, saying `why`.
+local function give_up(rec, job, cur, why)
+  job.skipped[#job.skipped + 1] = {name = cur.name, why = why}
+  job.skip[cur.key] = true
+  job.current = nil
+  engineer.halt(rec)
+end
+
 local function counted(map)
   local out = {}
   for name, n in pairs(map) do out[#out + 1] = {name = name, count = n} end
@@ -149,19 +157,13 @@ local kind_unmark = {
         local ok, there = pcall(approach, rec, cur, target.position, e.resource_reach_distance - 0.5)
         if not ok then
           util.unexpected("deconstruct: walking", there)
-          job.skipped[#job.skipped + 1] = {name = cur.name, why = type(there) == "table" and there.message or tostring(there)}
-          job.skip[cur.key] = true
-          job.current = nil
-          engineer.halt(rec)
+          give_up(rec, job, cur, type(there) == "table" and there.message or tostring(there))
           return nil
         end
         if not there then return nil end
         cur.since = cur.since or game.tick
         if game.tick - cur.since > util.DIG_TICKS then
-          job.skipped[#job.skipped + 1] = {name = cur.name, why = "couldn't be mined"}
-          job.skip[cur.key] = true
-          job.current = nil
-          engineer.halt(rec)
+          give_up(rec, job, cur, "couldn't be mined")
           return nil
         end
         pickup.mining(e, cur)
@@ -171,10 +173,7 @@ local kind_unmark = {
       local ok, done = pcall(kind_pickup.tick, rec, cur)
       if not ok then util.unexpected("deconstruct pickup", done) end
       if not ok then
-        job.skipped[#job.skipped + 1] = {name = cur.name, why = type(done) == "table" and done.message or tostring(done)}
-        job.skip[cur.key] = true
-        job.current = nil
-        engineer.halt(rec)
+        give_up(rec, job, cur, type(done) == "table" and done.message or tostring(done))
       end
       return nil
     end

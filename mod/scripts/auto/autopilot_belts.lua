@@ -105,14 +105,7 @@ local function belt_route(e, from, from_dir, to, to_dir, keep_out, reserved, ug,
       if world.clear[k] then clear[idx(x, y)] = true end
     end
   end
-  local function block(box)
-    local l, t, r, b = geometry.tiles(box)
-    for x = l, r do
-      for y = t, b do
-        if inside(x, y) then blocked[idx(x, y)] = true end
-      end
-    end
-  end
+  local function block(box) ap_coal.block(box, idx, inside, blocked) end
   for _, box in ipairs(keep_out) do block(box) end
   -- (Reserved tiles go into the grid once: a string per tile looked at is most of the search's time.)
   for k in pairs(reserved) do

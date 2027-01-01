@@ -12,6 +12,7 @@ local M = require("scripts.combat.defense_shared")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local places = require("scripts.knowledge.guard_places")
 local containers = require("scripts.core.containers")
+local steps_job = require("scripts.core.steps")
 local craft = defense_ammo.craft
 local items_of_type = defense_ammo.items_of_type
 local why_not = defense_ammo.why_not
@@ -126,7 +127,7 @@ jobs.kinds.repair = {
     if not target or game.tick - job.began > REPAIR_LONGEST then
       local d = rec.defense or {}
       -- (One passed over is tried again, but not at once.)
-      if job.passed then d.next_repair = game.tick + 1800 end
+      if job.unsafe then d.next_repair = game.tick + steps_job.UNSAFE elseif job.passed then d.next_repair = game.tick + 1800 end
       -- (`repair_state` reads back false and restores nothing for a character without a player: probed on 2.1.28.)
       return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
         "health restored and pack durability drained at the pack's repair speed")
@@ -169,7 +170,8 @@ jobs.kinds.repair = {
       end)
       if not ok then
         table.remove(job.queue, 1)
-        job.current, job.passed = nil, true
+        local no = util.walk_no(there)
+        job.current, job.passed, job.unsafe = nil, true, job.unsafe or no and no.code == "danger" or nil
         return nil
       end
       if not there then return nil end
