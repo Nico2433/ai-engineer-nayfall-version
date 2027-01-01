@@ -1685,6 +1685,7 @@
     "siege_outranged": "function",
     "siege_ran_short": "function",
     "siege_summary": "function",
+    "siege_walls": "function",
     "siege_with_short": "function",
     "spacing_apart": "function",
     "spacing_close": "function",

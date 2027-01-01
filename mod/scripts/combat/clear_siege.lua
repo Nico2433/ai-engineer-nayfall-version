@@ -7,6 +7,7 @@ local enemies = require("scripts.core.enemies")
 local turret_filter = require("scripts.core.turret_filter")
 local jobs = require("scripts.job.jobs")
 local claims = require("scripts.production.claims")
+local arms = require("scripts.knowledge.arms")
 local geometry = require("scripts.core.geometry")
 local crafts = require("scripts.crew.crafts")
 local build_site = require("scripts.job.build_site")
@@ -169,14 +170,17 @@ local function fortify_siege(rec, job)
   if made == 0 then return false end
   local walls = 0
   -- (Laid short of the stand there are no walls, which stay behind, and support only where it reaches the nest from here.)
-  if prototypes.entity["stone-wall"] and not job.siege.early and not (job.siege.stands or {})[1] then
+  -- (Which wall is what `fortify` would put up: arms' answer, no name of ours.)
+  local item = not job.siege.early and not (job.siege.stands or {})[1] and arms.item_for(e.force, "wall", function(n) return util.held(e, n) end, e)
+  if item then
+    local wall = prototypes.item[item].place_result
     -- (The walls stay after the siege: not on claimed ground. Its turrets are picked up again and may stand there.)
     local claimed = claims.claimed_in(rec, geometry.box_around(at, 12))
     for k = -4, 4 do
-      if util.held(e, "stone-wall") == 0 then break end
+      if util.held(e, item) == 0 then break end
       local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
-      if not claimed(prototypes.entity["stone-wall"], p) and util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
-        if util.off_bodies(e.surface, e.force, "stone-wall", p) and build_site.place(rec, {name = "stone-wall", position = p, force = e.force}) then walls = walls + 1 end
+      if not claimed(wall, p) and util.can_build(e.surface, e.force, wall.name, p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
+        if util.off_bodies(e.surface, e.force, wall.name, p) and build_site.place(rec, {name = wall.name, position = p, force = e.force}) then walls, job.siege.wall = walls + 1, item end
       end
     end
   end

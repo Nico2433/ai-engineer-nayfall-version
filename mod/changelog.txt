@@ -126,6 +126,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A siege lays the best walls it holds, not only stone ones, and says which stay behind.
     - A siege stand laid short of its spot no longer costs the next nest its walls.
     - Holding the artillery after walking to an empty gun, it goes back to the gun it holds.
     - A nest it can only reach past a worm of the same order no longer ends the clear: it takes that worm first.

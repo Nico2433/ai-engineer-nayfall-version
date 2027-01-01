@@ -141,7 +141,7 @@ local function report(rec, job, stopped)
     worms_destroyed = job.total - job.spawners - worms + (job.felled_worms or 0), nests_left = nests + more_nests, worms_left = worms + more_worms,
     methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     spidertrons = job.fleet and fleets.report(job) or nil, left_out = job.left_out,
-    siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
+    siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = (job.siege.walls or 0) > 0 and words.say({code = "siege_walls", n = job.siege.walls, item = job.siege.wall}) or nil,
       support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves,
       units_that_came_near = job.siege.near},
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,

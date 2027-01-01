@@ -10,6 +10,11 @@ pub(super) async fn cases(session: &Session, options: impl Fn() -> StartOptions)
     if wanted("clearearly") {
         session.server(options(), early).await?;
     }
+    if wanted("clearwalls") {
+        let mut o = options();
+        o.fixture_mods = vec![strong_wall_mod()];
+        session.server(o, walls).await?;
+    }
     Ok(())
 }
 
@@ -121,6 +126,45 @@ async fn early(server: &Server) -> R<()> {
         case,
         both.parse::<i32>().unwrap_or(0) > first.parse::<i32>().unwrap_or(0),
         "the second stand has walls: {first} after the first, {both} after the second"
+    );
+    Ok(())
+}
+
+/// A mod with a stronger wall than the stone one.
+fn strong_wall_mod() -> (String, Vec<(String, String)>) {
+    let info = r#"{"name":"strong-wall-fixture","version":"0.0.1","title":"strong wall fixture","author":"test","factorio_version":"2.1","dependencies":["base"]}"#;
+    let data = r#"local w = table.deepcopy(data.raw.wall["stone-wall"])
+w.name, w.max_health, w.minable.result = "fixture-wall", 2000, "fixture-wall"
+local i = table.deepcopy(data.raw.item["stone-wall"])
+i.name, i.place_result = "fixture-wall", "fixture-wall"
+data:extend{w, i}
+"#;
+    (
+        "strong-wall-fixture".to_string(),
+        vec![
+            ("info.json".to_string(), info.to_string()),
+            ("data.lua".to_string(), data.to_string()),
+        ],
+    )
+}
+
+/// With stronger walls than stone ones in the pack, those go before the turrets, and the report names them.
+async fn walls(server: &Server) -> R<()> {
+    let case = "defense/clearwalls";
+    let mut feed = kitnext::world(server).await?;
+    clusters(server, "{{80,0}}", "{'stone-wall',20},{'fixture-wall',20}").await?;
+    feed.poll().await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    tool(&feed, "clear", json!({"x": 80, "y": 0})).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    until(server, "the first stand", 120.0, &format!("{AT_STAND}))")).await?;
+    let stand = say(server, "local s=game.surfaces[1] rcon.print(s.count_entities_filtered{name='fixture-wall'}..' '..s.count_entities_filtered{name='stone-wall'})").await?;
+    let end = ended(server, &mut feed, done, failed).await?;
+    println!("{case}: {stand} stand (strong, stone): {end}");
+    check!(
+        case,
+        stand != "0 0" && stand.ends_with(" 0") && end.contains("fixture-wall"),
+        "the strong walls stand, and are named: {stand}; {end}"
     );
     Ok(())
 }
