@@ -51,37 +51,52 @@ async fn cases(server: &Server) -> R<()> {
         }
     }
 
-    // A small biter close by and a big one farther off, both in reach: the big one, in a car and on the way to a nest.
-    let in_car = modl(
-        server,
-        &format!(
-            "{STAGE}{SHOT} car() biter('small-biter', 6, 0) biter('big-biter', 0, 14) \
+    // What can bite within a round comes first (its reach plus a second of its walk: 12.5 tiles for a small biter, 15.3 for a big one,
+    // 15.4 for a medium, 19.5 for a behemoth),
+    // then what does the most harm. From a seat too: they bite the car, and what they do to it is what is weighed (`threat.worn`).
+    // First neither can yet: the big one, in a car and on the way to a nest. Then only the small one can: that one.
+    for (x, y, big_first) in [(15, 17, true), (6, 17, false)] {
+        let in_car = modl(
+            server,
+            &format!(
+                "{STAGE}{SHOT} car() biter('small-biter', {x}, 0) biter('big-biter', 0, {y}) \
         mod('engineer').defend(rec) rcon.print(at())"
-        ),
-    )
-    .await?;
-    println!("in the car shoots at {in_car}");
-    check!(
-        "target-score",
-        in_car.trim() == "0,14",
-        "from the seat the big biter comes first: {in_car}"
-    );
-    let clearing = modl(server, &format!("{STAGE} car() local small = biter('small-biter', 6, 0) biter('big-biter', 0, 14) \
-        local shot = mod('clear_stages').aim(rec, {{group = {{}}}}, e.position, 18) rcon.print(shot.name)")).await?;
-    println!("clearing aims at {clearing}");
-    check!(
-        "target-score",
-        clearing.trim() == "big-biter",
-        "clear's aim too: {clearing}"
-    );
-    // It holds the one it has over one only a little better, and drops it for one much better.
-    let held = modl(server, &format!("{STAGE}{SHOT} car() local a = biter('medium-biter', 10, 0) mod('engineer').defend(rec) local first = at() \
-        biter('medium-biter', 0, 9) mod('engineer').defend(rec) local kept = at() biter('behemoth-biter', -12, 0) mod('engineer').defend(rec) \
+            ),
+        )
+        .await?;
+        println!("in the car shoots at {in_car}");
+        let want = if big_first {
+            format!("0,{y}")
+        } else {
+            format!("{x},0")
+        };
+        check!(
+            "target-score",
+            in_car.trim() == want,
+            "from the seat, small at {x} and big at {y}: want {want}, got {in_car}"
+        );
+        let clearing = modl(server, &format!("{STAGE} car() biter('small-biter', {x}, 0) biter('big-biter', 0, {y}) \
+            local shot = mod('clear_stages').aim(rec, {{group = {{}}}}, e.position, 18) rcon.print(shot.name)")).await?;
+        println!("clearing aims at {clearing}");
+        check!(
+            "target-score",
+            clearing.trim()
+                == if big_first {
+                    "big-biter"
+                } else {
+                    "small-biter"
+                },
+            "clear's aim too, small at {x} and big at {y}: {clearing}"
+        );
+    }
+    // It holds the one it has over one only a little better, and drops it for one much better (none of them near enough to bite).
+    let held = modl(server, &format!("{STAGE}{SHOT} car() local a = biter('medium-biter', 18, 0) mod('engineer').defend(rec) local first = at() \
+        biter('medium-biter', 0, 17) mod('engineer').defend(rec) local kept = at() biter('behemoth-biter', -20, 0) mod('engineer').defend(rec) \
         rcon.print(first .. ' ' .. kept .. ' ' .. at())")).await?;
     println!("held: {held}");
     check!(
         "target-score",
-        held.trim() == "10,0 10,0 -12,0",
+        held.trim() == "18,0 18,0 -20,0",
         "kept until clearly worse: {held}"
     );
 
