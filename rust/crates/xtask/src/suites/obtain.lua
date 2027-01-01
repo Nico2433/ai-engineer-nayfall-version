@@ -31,7 +31,7 @@ end
 -- 1. The table, read off its answers and written here a second time: a cell turned is a cell noticed. A letter a cell, y or n:
 -- own near, given near, the force's near, any of them far off, what a chest keeps, what an order put away.
 local TABLE = {any = "yyyyyy", order = "yyyyyy", order_big = "yyynyy", own_parts = "ynnyyy", far = "nnyyyn", can_gather = "nnnyyn",
-  before_drills = "nnnyyy", gear = "yyyynn", gear_order = "yyyynn", gear_near = "yyynnn",
+  before_drills = "nnnyyy", gear = "yyyynn", gear_order = "yyyynn", gear_near = "yyynnn", support = "yyyynn", support_order = "yyyynn",
   supplies = "yyyynn", rounds = "yyyynn", craft = "yyyyny", build = "yyyynn", build_order = "yyyyny", feed = "yyyynn", craft_order = "yyyyyy", feed_order = "yyyyny", fuel = "yyyynn"}
 for name in pairs(D.ROWS) do if not TABLE[name] then out[#out + 1] = "the row " .. name .. " has no line here" end end -- (into a list of faults: the order is no matter)
 for name, cells in pairs(TABLE) do
@@ -187,6 +187,9 @@ is("counting: twelve and eight in two far chests", trip({}, far(at(1, "o", 200, 
 is("counting: four hundred in the force's", trip({}, far(at(1, "f", 200, 400))), "done 1:400")
 -- Arming takes by the row it counts with: a far place that holds a part is gone to.
 is("gear: twenty of the fifty wanted in its own far chest", said("gear", 50, {}, {far = {far(at(1, "o", 200, 20))}, stack = 50}), "no 1:20 short 30")
+for row, want in pairs({gear = "no short 5", support = "done 1:5"}) do -- (a list of two: the order is no matter)
+  is(row .. ": five, 150 off: a siege's support is gone for, the walk is the siege's to judge", said(row, 5, {}, {far = {far(at(1, "o", 150, 5))}}), want)
+end
 -- What was given: after them, one far off only when worth it.
 local function given(list, have, need)
   local t = {}
