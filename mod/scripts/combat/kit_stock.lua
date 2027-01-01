@@ -630,6 +630,7 @@ function M.forget_missing()
     if d then
       d.kit_run, d.kit_idle, d.kit_moved = nil, nil, nil
       gone.drop_keys(d.taken)
+      gone.drop_keys(d.lent)
       local swapped = d.swapped
       if swapped then
         gone.drop_keys(swapped.items)

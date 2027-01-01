@@ -13,6 +13,9 @@ pub(super) async fn audit_cases(session: &Session) -> R<()> {
     if wanted("fortifyrounds") {
         session.server(own(), fortify_rounds).await?;
     }
+    if wanted("lentback") {
+        session.server(own(), lent_back).await?;
+    }
     Ok(())
 }
 
@@ -76,5 +79,41 @@ pub(super) async fn fortify_rounds(server: &Server) -> R<()> {
         both.contains("2 turret(s) will stand empty"),
         "the two it can lay will stand empty, and it says so: {both}"
     );
+    Ok(())
+}
+
+/// Borrowed turrets whose way back is refused: given back once it is free.
+pub(super) async fn lent_back(server: &Server) -> R<()> {
+    let case = "defense/lentback";
+    let _feed = world(server).await?;
+    lay(
+        server,
+        "local c=s.create_entity{name='steel-chest',position={60.5,0.5},force='player'} c.destructible=false c.insert{name='gun-turret',count=3} storage.lender=c \
+         for i=1,4 do local b=s.create_entity{name='behemoth-biter',position={60+i,6},force='enemy'} b.commandable.set_command{type=defines.command.stop,distraction=defines.distraction.by_enemy} end \
+         mod('defense').kit.lend(r,'gun-turret',3,{c}) c.remove_item{name='gun-turret',count=3} e.insert{name='gun-turret',count=3}",
+    )
+    .await?;
+    wait_ticks(server, 900).await?;
+    const AT: &str = "rcon.print(storage.lender.get_item_count('gun-turret')..' '..storage.engineers[0].entity.get_item_count('gun-turret'))";
+    let while_there = modl(server, AT).await?;
+    modl(server, "for _,b in pairs(game.surfaces[1].find_entities_filtered{name='behemoth-biter'}) do b.destroy() end storage.engineers[0].rests=nil game.speed=5 rcon.print(1)").await?;
+    let back = server
+        .until(&format!("{case}: given back"), 60.0, async || {
+            Ok((modl(server, AT).await?.trim() == "3 0").then_some(()))
+        })
+        .await;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    println!(
+        "lent back: while they stood {}, then {}",
+        while_there.trim(),
+        modl(server, AT).await?.trim()
+    );
+    check_eq!(
+        case,
+        while_there.trim(),
+        "0 3",
+        "nobody walks in among them"
+    );
+    back?;
     Ok(())
 }
