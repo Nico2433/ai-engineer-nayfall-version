@@ -83,19 +83,26 @@ async fn body(server: &Server) -> R<()> {
     ))
     .await?;
 
-    // Nothing from elsewhere: blocked, and waiting for the plates. A stock in a far chest is named in the ask, not counted.
+    // Nothing from elsewhere: blocked, and waiting for the plates. A stock in a far chest not worth the walk (20 plates, 150 tiles) is named in the
+    // ask, not counted.
     w.lua(&format!(
-        "{PRE}local q={{math.floor(e.position.x)+150,math.floor(e.position.y)}} s.request_to_generate_chunks(q,1) s.force_generate_chunk_requests() local at=assert(s.find_non_colliding_position('wooden-chest',q,30,1)) storage.far=s.create_entity{{name='wooden-chest',position=at,force=f}} storage.far.insert{{name='iron-plate',count=400}} rcon.print(1)"
+        "{PRE}local q={{math.floor(e.position.x)+150,math.floor(e.position.y)}} s.request_to_generate_chunks(q,1) s.force_generate_chunk_requests() local at=assert(s.find_non_colliding_position('wooden-chest',q,30,1)) storage.far=s.create_entity{{name='wooden-chest',position=at,force=f}} storage.far.insert{{name='iron-plate',count=20}} rcon.print(1)"
     ))
     .await?;
     ask_gears(&w).await?;
-    let v = read(&w).await?;
+    // (The base is looked through first: till then it says so and names nothing.)
+    let v = until(&w, 30, |v| {
+        goal(v)["reason"]
+            .as_str()
+            .is_some_and(|r| !r.contains("still looking"))
+    })
+    .await?;
     check!(
         "imports/far-stock-named",
         goal(&v)["reason"]
             .as_str()
-            .is_some_and(|r| r.contains("400 iron-plate in the chest at (")
-                && r.contains("a stock, not a supply, enough for about 20 minutes of this")),
+            .is_some_and(|r| r.contains("20 iron-plate in the chest at (")
+                && r.contains("a stock, not a supply, enough for about 1 minute of this")),
         "{v}"
     );
     w.lua(&format!(
