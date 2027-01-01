@@ -110,6 +110,20 @@ end
 
 local M = {}
 M.OFF_FIRE, M.LEAP_PAST = OFF_FIRE, LEAP_PAST
+-- The units on the move within `range` of it. `s` (a siege): one look, kept 5 ticks, for who asks every tick.
+function M.movers(e, range, s)
+  local c = s and s.coming
+  if c and game.tick - c.tick < 5 then
+    for i = #c.list, 1, -1 do if not c.list[i].valid then table.remove(c.list, i) end end
+    return c.list
+  end
+  local out = {}
+  for _, u in ipairs(enemies.near(e.surface, e.force, e.position, range)) do
+    if enemies.moves(u.type) then out[#out + 1] = u end
+  end
+  if s then s.coming = {tick = game.tick, list = out} end
+  return out
+end
 -- The least a turret must reach for the stand to come in to it: the leap that ends nearest is still out of the nests' notice.
 function M.least_reach(group)
   local far = 0

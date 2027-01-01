@@ -19,6 +19,8 @@ local locate = require("scripts.core.where")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local volley = require("scripts.combat.defense_volley")
 local gunproto = require("scripts.core.gun_proto")
+local how_near = require("scripts.knowledge.calm")
+local engineer = require("scripts.crew.engineer")
 local ammo_count = defense_ammo.ammo_count
 local ammo_inventory = defense_ammo.ammo_inventory
 local BLAST_MARGIN = arms.BLAST_MARGIN
@@ -455,6 +457,23 @@ local function plan_emplacement(rec, target, args)
 end
 
 ---------------------------------------------------------------------------
+-- Off the gun it holds (a walk to an empty one, an escape): back there when that may be walked (calm). No way back is no failure of the hold.
+local BACK_FROM, BACK_NEAR = 10, 8
+local function back_to_gun(rec, job, h)
+  local e = rec.entity
+  if h.no_way then return end
+  if not h.back then
+    if game.tick % 60 ~= 0 or util.distance(e.position, job.at) <= BACK_FROM or not how_near.may(e, job.at, "work").go then return end
+    h.back = {target = util.pos(job.at), radius = BACK_NEAR}
+  end
+  job.current = h.back
+  local ok, there = util.try(jobs.kinds.walk.tick, rec, h.back)
+  if not ok and type(there) == "table" and there.pending then error(there, 0) end
+  if ok and not there then return end
+  if not ok then util.unexpected("artillery walk back", there, rec.id) h.no_way = true end
+  h.back, job.current = nil, nil
+  engineer.halt(rec)
+end
 -- Firing at a group (defense_volley), and then, with a gun to hold, staying until the counterattack is over.
 jobs.kinds.volley = {
   release = volley.release,
@@ -473,6 +492,7 @@ jobs.kinds.volley = {
       job.describe = "holding the artillery at " .. serpent.line(util.pos(job.at))
       return nil
     end
+    back_to_gun(rec, job, h)
     -- (Looked at once a second.)
     if game.tick % 60 ~= 0 then return nil end
     local e = rec.entity
@@ -481,6 +501,7 @@ jobs.kinds.volley = {
     if not (quiet or game.tick - h.from >= HOLD_TICKS) then return nil end
     h.report.hold = {held_for_seconds = math.floor((game.tick - h.from) / 60), counterattack = (h.seen or 0) > 0 and "it came and was met" or "none came",
       ended = quiet and "no enemy near the gun for 15 s" or "time limit (5 minutes)", turrets_loaded_round_it = loaded_turrets_near(e, job.at)}
+    if h.back then job.current = nil engineer.halt(rec) end
     return h.report
   end,
 }

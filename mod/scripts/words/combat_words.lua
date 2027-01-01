@@ -194,6 +194,7 @@ return {
     return said .. ". It takes better armor or shields, artillery or a tank"
   end,
   out_of_fuel = function() return "out of fuel" end,
+  siege_walls = function(r) return r.n .. " " .. (r.item or "wall") .. " stay standing where I sieged from: walls aren't picked up" end,
   veh_stays = function(r) return "The " .. r.vehicle .. " stays at " .. r.at end,
   stuck_on_way_back = function() return "stuck on the way back" end,
   wrecked_left = function(r) return "wrecked (" .. r.health .. " health left)" end,

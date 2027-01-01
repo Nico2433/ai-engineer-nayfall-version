@@ -171,6 +171,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "assault_way_unsafe"}, "the way to the assault's spot is not safe"},
           {{code = "siege_first"}, "it is taken first when my gun reaches well past all of them and has rounds enough: a siege never stands in any reach"},
           {{code = "may_die", by = "big-biter", ammo = "firearm-magazine"}, "I may die there: firearm-magazine doesn't hurt a big-biter, and what the nests' units do to me isn't counted. Better rounds or more damage research is what helps"},
+          {{code = "siege_walls", n = 9, item = "stone-wall"}, "9 stone-wall stay standing where I sieged from: walls aren't picked up"},
           {{code = "veh_stays", vehicle = "tank", at = "(26.9,0.6)"}, "The tank stays at (26.9,0.6)"},
           {{code = "on_vehicle_way", name = "big-worm-turret", at = {x = 1.5, y = -2}}, "the big-worm-turret at {x = 1.5, y = -2} is on a vehicle's straight way: clear it first"},
           {{code = "nor_remnants", because = "None found", other = {code = "remnants_left", n = 2}}, "None found. Nest remnants that give it: 2 more lie where I don't go (by enemy nests, or out of reach): left there"},
