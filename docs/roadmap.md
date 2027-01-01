@@ -66,7 +66,7 @@ In the fights:
 
 ### The stall when a goal is asked for
 
-On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 ms for the first order after loading and 480 ms again, nearly all in `goals_search.root`. Gears took 101 ms, concrete 118. With the owner's mods in a new world an `electronic-circuit` plan took 247 ms in one tick (2026-12-27). Either spread the search over ticks and answer when it is done (the answer's wording is the owner's to settle), or first measure `goals_search`'s own functions.
+On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 ms for the first order after loading and 480 ms again, nearly all in `goals_search.root`: the map searches for sources (`sources.present`, 175 ms the first time), the shortfall check (`goals.supply_short`, 170), choosing recipe machines (`plan.recipe_machine`, 105, half of it the pipe nets), and over half of a later order in the search's own local functions, which the profile couldn't see. Gears took 101 ms, concrete 118. With the owner's mods in a new world an `electronic-circuit` plan took 247 ms in one tick (2026-12-27). Either spread the search over ticks and answer when it is done (the answer's wording is the owner's to settle), or first measure `goals_search`'s own functions.
 
 ### Then
 
@@ -189,6 +189,7 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 - **A way refused as dangerous ends a clear** without trying its other sides (`combat/clear_siege.lua`; read, not replayed).
 - **A fight's word told twice:** as it turns, and in the report after.
 - **Fortify makes what it lacks.** Of the base's stock `fortify` takes turrets, rounds and walls that lie ready; walls it would have to make of the base's bricks are left out and named as missing (owner's save, 2026-12-28: 6,000 bricks in chests, no walls). Have it gather and craft them first, as a clear does (`plan_gather`).
+- **Turrets nobody can load, with enemies near.** `fortify` lays them all the same when the only rounds are at a chest whose way is refused, and says so (`defense_fortify`); empty ones only get eaten. Decide whether not to lay them while enemies are within reach of the ring (proposed 2026-12-31; new behaviour, the owner decides).
 - **Cease-fire.** Check shelter when our guns won't fire, `fortify` and its advice, and a cease-fire set during a clear. Check hostile tanks and spidertrons with drivers or remotes as well as fixed guns.
 - **Other forces' guns.** Check arrival on uncharted ground and routes past 13 guns over 72 tiles. The short row in `defense/gpast` and `defense/gring` doesn't prove either.
 - **Lightning.** Hold long automatic supply and upkeep walks at night without a rod or cover. Keep player requests and a goal's own work separate from those trips.

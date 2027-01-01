@@ -192,7 +192,7 @@ local function came_short(rec, job, why)
   job.tried = job.tried or {}
   for unit in pairs(step.more.exclude) do job.tried[unit] = true end -- (into a set: the order is no decision)
   job.tried[step.expect_unit or step.from.unit] = true
-  job.again = {item = step.item, short = short, opts = step.more, why = why and text_of(why),
+  job.again = {item = step.item, short = short, opts = step.more, why = why and text_of(why), reason = util.walk_no(why),
     describe = job.current and job.current.describe}
   return true
 end
@@ -258,8 +258,9 @@ local kind_steps = {
       local how = ask_again(rec, job)
       if how == "wait" then return nil end
       if again.why and not how then
-        if not job.tolerant or job.steps[job.index].must then step_failure(job, again.why, again.describe) end
-        skip_step(rec, job, job.steps[job.index], again.why)
+        local why = {message = again.why, walk = again.reason} -- (the reason stays data beside its words)
+        if not job.tolerant or job.steps[job.index].must then step_failure(job, why, again.describe) end
+        skip_step(rec, job, job.steps[job.index], why)
         return nil
       end
       job.results[#job.results + 1] = again.why and {gone_elsewhere = again.why} or nil

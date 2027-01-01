@@ -12,12 +12,12 @@ local M = require("scripts.combat.defense_shared")
 local defense_ammo = require("scripts.combat.defense_ammo")
 local places = require("scripts.knowledge.guard_places")
 local containers = require("scripts.core.containers")
+local steps_job = require("scripts.core.steps")
 local craft = defense_ammo.craft
 local items_of_type = defense_ammo.items_of_type
 local why_not = defense_ammo.why_not
 
 local REPAIR_RANGE, REPAIR_LONGEST = 2.5, 5 * 3600
-local UNSAFE = 300 -- ticks before what was left as too dangerous is looked at again
 -- The damaged buildings to see to are on their places' lists (knowledge/guard_places), struck off as they are mended or gone, so whatever a
 -- repair job's end leaves undone (failed, called off, the engineer dead) is still there, for whoever is free first.
 local function repair_pack(e)
@@ -127,9 +127,7 @@ jobs.kinds.repair = {
     if not target or game.tick - job.began > REPAIR_LONGEST then
       local d = rec.defense or {}
       -- (One passed over is tried again, but not at once.)
-      -- (One left as too dangerous is looked at again soon: how long it rests is knowledge/calm's to say, which lets it go as
-      -- soon as nothing is there.)
-      if job.unsafe then d.next_repair = game.tick + UNSAFE elseif job.passed then d.next_repair = game.tick + 1800 end
+      if job.unsafe then d.next_repair = game.tick + steps_job.UNSAFE elseif job.passed then d.next_repair = game.tick + 1800 end
       -- (`repair_state` reads back false and restores nothing for a character without a player: probed on 2.1.28.)
       return util.by_script({repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10},
         "health restored and pack durability drained at the pack's repair speed")
