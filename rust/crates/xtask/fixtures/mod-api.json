@@ -1227,6 +1227,7 @@
     "turns": "function",
     "turret": "number",
     "way": "function",
+    "way_out": "function",
     "withdraw": "number",
     "worms_by": "function",
     "would_help": "function"
