@@ -110,7 +110,8 @@ local function billed(rec)
   local e, items = rec.entity, nil
   local book = ledger.peek(rec.id)
   for _, g in ipairs(book and book.list or {}) do
-    local bill = g.status == "ACTIVE" and g.bill
+    local active = g.status == "ACTIVE"
+    local bill = active and g.bill
     for _, b in ipairs(g.status == "BLOCKED" and g.blockers or {}) do bill = bill or b.bill end
     if bill and g.surface == e.surface.name then
       local list = {}
@@ -121,6 +122,17 @@ local function billed(rec)
         local need = takes(e, list, plan)
         for _, x in ipairs(list) do need[x[1]] = (need[x[1]] or 0) + math.min(x[2], e.get_item_count(x[1])) end
         for item, n in pairs(need) do items[item] = (items[item] or 0) + n end
+      end
+    end
+    -- (What a goal lives off from elsewhere without its coming at a rate, a pile brought for it, is the goal's: all of it that is in the
+    -- pack on its way to the machines. Light armour was made of it.)
+    if active and g.outside and not g.outside.sustained and g.surface == e.surface.name then
+      for item in pairs(g.outside.need) do -- (into a table: the order is no matter)
+        local held = e.get_item_count(item)
+        if held > 0 then
+          items = items or {}
+          items[item] = math.max(items[item] or 0, held)
+        end
       end
     end
   end

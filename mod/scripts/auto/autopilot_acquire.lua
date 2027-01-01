@@ -640,9 +640,17 @@ local function get_items(rec, w, list, label, opts)
       if not next(want) then break end
     end
   end
+  -- (While what this goal counts on another one for is still coming, nothing of the force's is fetched to make it by hand.)
+  local coming = false
+  if wait then
+    local have = 0
+    for _, item in ipairs(list) do have = have + e.get_item_count(item[1]) end
+    coming = still_coming(rec, "counted:" .. label, have)
+  end
   for _, t in ipairs(trips) do
     local line, n = t.line, planned[t.key]
-    if line.whose == "force" then
+    if line.whose == "force" and coming then -- (waited for instead)
+    elseif line.whose == "force" then
       local more = {exclude = {}, row = "build", by = opts and opts.by}
       todo[#todo + 1] = {pos = line.entity.position, step = supply.step(rec, line, t.item, n, more)}
     else
@@ -657,11 +665,7 @@ local function get_items(rec, w, list, label, opts)
     job.describe = label .. ": " .. job.describe
     return job, nil, true
   end
-  if wait then
-    local have = 0
-    for _, item in ipairs(list) do have = have + e.get_item_count(item[1]) end
-    if still_coming(rec, "counted:" .. label, have) then return nil, {code = "for_label", label = label, because = wait}, true end
-  end
+  if coming then return nil, {code = "for_label", label = label, because = wait}, true end
   local raw, crafts, unknown = looks(plan_crafts, rec.entity, list)
   -- (Which recipe isn't known for a few ticks: neither gathered nor crafted by a guess.)
   if unknown then return nil, {code = "for_label", label = label, because = {code = "seeing_what_is_had"}}, true end
