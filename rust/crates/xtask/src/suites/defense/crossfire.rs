@@ -137,3 +137,33 @@ pub(super) async fn crossfire(server: &Server) -> R<()> {
     );
     Ok(())
 }
+
+/// A blast refused for something of ours (a clear's guard) leaves no trace the hand trips over: an order that fetches from a chest
+/// of its own afterwards is done.
+pub(super) async fn handrefused(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-handrefused"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    modl(server, "local r=storage.engineers[0] local e=r.entity local s,p=e.surface,e.position r.defense={kit_on=false} e.clear_items_inside() \
+      local c=s.create_entity{name='steel-chest',position={p.x+4,p.y},force=e.force} c.insert{name='iron-plate',count=20} r.built=r.built or {} r.built[c.unit_number]=c \
+      s.create_entity{name='stone-wall',position={p.x,p.y+10},force=e.force} e.insert{name='rocket-launcher'} e.insert{name='explosive-rocket',count=5} \
+      mod('engineer').aim(r,{guard='explosive-rocket',slot=1,at={x=p.x,y=p.y+10}}) rcon.print(1)").await?;
+    feed.game
+        .tool_ok("craft", json!({"recipe": "iron-gear-wheel", "count": 5}))
+        .await?;
+    wait_ticks(server, 600).await?;
+    let got = modl(
+        server,
+        "rcon.print(storage.engineers[0].entity.get_item_count('iron-gear-wheel'))",
+    )
+    .await?;
+    check_eq!(
+        "defense/handrefused",
+        got.trim(),
+        "5",
+        "gears, from the plates in its chest"
+    );
+    Ok(())
+}
