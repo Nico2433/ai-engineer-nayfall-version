@@ -171,8 +171,9 @@ end
 -- result then comes from `defense_result` (set by defense.lua), so a partly done batch says exactly what was done.
 local function skip_step(rec, job, step, result)
   local message = type(result) == "table" and result.message or tostring(result)
+  local at = step.from or step -- (a collect out of the force's: its first place)
   job.skipped[#job.skipped + 1] = {step = job.index, action = step.action, tag = step.tag, item = step.item,
-    x = step.x, y = step.y, why = message,
+    x = at.x, y = at.y, why = message,
     no = type(result) == "table" and result.no or nil, walk = util.walk_no(result)}
   if step.bundle then job.dead[step.bundle] = true end
   M.release(job.current) -- (a ride still calling its vehicle by remote lets it go)

@@ -407,18 +407,27 @@ pub(super) async fn c79_layout(server: &Server, feed: &mut Feed) -> R<()> {
 /// Item 7: a fortify takes the turrets' ammo from the kit chest when the pack has none, loads each for the wave that attacked (not the
 /// floor), and a fight tops up the engineer's guns and the turrets within its reach from the pack.
 /// The same with the behemoths by the chest: nothing goes there, the job's end says the turrets stand empty and why, and they are
-/// loaded once the way is free.
-async fn barred(server: &Server, feed: &mut Feed) -> R<()> {
+/// loaded once the way is free. `production`: the chest is no kit chest but one of the force's, its production open to it.
+async fn barred(server: &Server, feed: &mut Feed, production: bool) -> R<()> {
     let case = "defense/c79-ammo";
     tidy(server).await?;
+    let (chest, role) = if production {
+        (
+            "storage-chest",
+            "storage.base_supply,storage.find_index,storage.standing=nil,nil,nil settings.global['ai-engineer-use-force-production']={value=true}",
+        )
+    } else {
+        ("steel-chest", "mod('memory').designate(r, c, 'kit')")
+    };
     server
         .mod_lua(&format!(
             "local e={E} local s=game.surfaces[1] local r=storage.engineers[0] e.clear_items_inside() e.insert{{name='gun-turret',count=4}} e.insert{{name='submachine-gun'}} \
-             local c=s.create_entity{{name='steel-chest',position={{60.5,0.5}},force='player'}} c.destructible=false s.request_to_generate_chunks({{64,0}},2) s.force_generate_chunk_requests() game.forces.player.chart(s,{{{{-64,-64}},{{96,64}}}}) c.insert{{name='firearm-magazine',count=400}} mod('memory').designate(r, c, 'kit') \
+             local c=s.create_entity{{name='{chest}',position={{60.5,0.5}},force='player'}} c.destructible=false s.request_to_generate_chunks({{64,0}},2) s.force_generate_chunk_requests() game.forces.player.chart(s,{{{{-64,-64}},{{96,64}}}}) c.insert{{name='firearm-magazine',count=400}} {role} \
              r.rests=nil r.defense=r.defense or {{}} r.defense.last={{position={{x=40,y=0}},tick=game.tick,what='medium-biter',attackers=80}} \
              for i=1,4 do s.create_entity{{name='behemoth-biter',position={{60+i,6}},force='enemy'}} end rcon.print(1)"
         ))
         .await?;
+    base_read(server).await?;
     let done = feed.count("job_done");
     let answer = tool(
         feed,
@@ -427,14 +436,14 @@ async fn barred(server: &Server, feed: &mut Feed) -> R<()> {
     )
     .await?;
     let first = answer.to_string();
-    println!("c79 ammo, barred, first answer: {first}");
+    println!("c79 ammo, barred (production {production}), first answer: {first}");
     feed.until(server, "the barred fortify", 240.0, |f| {
         f.count("job_done") > done
     })
     .await?;
     let said = serde_json::to_string(&feed.events.last()).unwrap_or_default();
     // (They are alive: who comes within their sight is bitten. Watched for 20 s: how near it came, its health, what is left in the chest.)
-    const AT: &str = "local s=game.surfaces[1] local e=storage.engineers[0].entity if not (e and e.valid) then rcon.print('0 0 0') return end local near=999 for _,b in pairs(s.find_entities_filtered{name='behemoth-biter'}) do near=math.min(near,((e.position.x-b.position.x)^2+(e.position.y-b.position.y)^2)^0.5) end rcon.print(math.floor(near)..' '..math.floor(e.health)..' '..s.find_entities_filtered{name='steel-chest'}[1].get_item_count())";
+    const AT: &str = "local s=game.surfaces[1] local e=storage.engineers[0].entity if not (e and e.valid) then rcon.print('0 0 0') return end local near=999 for _,b in pairs(s.find_entities_filtered{name='behemoth-biter'}) do near=math.min(near,((e.position.x-b.position.x)^2+(e.position.y-b.position.y)^2)^0.5) end rcon.print(math.floor(near)..' '..math.floor(e.health)..' '..s.find_entities_filtered{name={'steel-chest','storage-chest'}}[1].get_item_count())";
     let (mut nearest, mut health, mut left) = (999, 9999, String::new());
     for _ in 0..40 {
         let at = modl(server, AT).await?;
@@ -481,7 +490,22 @@ async fn barred(server: &Server, feed: &mut Feed) -> R<()> {
         )
         .await?;
     server.lua("game.speed=1 rcon.print(1)").await?;
+    modl(
+        server,
+        "settings.global['ai-engineer-use-force-production']={value=false} rcon.print(1)",
+    )
+    .await?;
     Ok(())
+}
+
+/// Until the base about it is read.
+async fn base_read(server: &Server) -> R<()> {
+    server
+        .until("the base read", 30.0, async || {
+            let ready = "rcon.print(tostring(mod('supply').ready(storage.engineers[0])))";
+            Ok((modl(server, ready).await?.trim() == "true").then_some(()))
+        })
+        .await
 }
 
 /// The rounds in a chest of the force's nobody gave it, its production open to it: they are fetched from there like any other.
@@ -496,12 +520,7 @@ async fn from_production(server: &Server, feed: &mut Feed) -> R<()> {
              r.defense=r.defense or {{}} r.defense.last=nil mod('supply').ready(r) rcon.print(1)"
         ))
         .await?;
-    server
-        .until(&format!("{case}: the base read"), 30.0, async || {
-            let ready = "rcon.print(tostring(mod('supply').ready(storage.engineers[0])))";
-            Ok((modl(server, ready).await?.trim() == "true").then_some(()))
-        })
-        .await?;
+    base_read(server).await?;
     let done = feed.count("job_done");
     let first = tool(
         feed,
@@ -572,7 +591,8 @@ pub(super) async fn c79_ammo(server: &Server, feed: &mut Feed) -> R<()> {
         "the ammo came from the kit chest: every turret loaded well past the floor: {list:?}"
     );
 
-    barred(server, feed).await?;
+    barred(server, feed, false).await?;
+    barred(server, feed, true).await?;
     from_production(server, feed).await?;
 
     // The engineer's guns and the turrets in its reach, topped up from the pack in a fight.
