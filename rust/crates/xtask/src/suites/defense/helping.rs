@@ -627,6 +627,44 @@ async fn helplapse(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Their hits over, it stays at the edge for as long as the spot behind them is in reach: of a worm, or of a biter at their side.
+async fn helpedge(server: &Server) -> R<()> {
+    // (In the worm's reach, 20 off it; the one hit, and nothing more for longer than a hit of theirs counts as attacking.)
+    let _feed = helped(server, "defense-helpedge", "local f=storage.engineers[1].entity f.teleport({16,0}) storage.worm.damage(1,'player','physical',f,f) storage.worm.destructible=false storage.nest.destructible=false rcon.print(1)").await?;
+    wait_ticks(server, 840).await?;
+    let got = state(server).await?;
+    check!(
+        "defense/helpedge",
+        got["near"].as_f64() > Some(30.0) && got["off"].as_f64() > Some(10.0),
+        "not up to them in the worm's reach: {got}"
+    );
+    // They come out of it with a biter at their side, one it can't hurt: as near as it can't bite it within a second.
+    modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity f.teleport({-60,0}) storage.biter=e.surface.create_entity{name='medium-biter',position={-62,0},force='enemy'} storage.biter.disabled_by_script=true storage.biter.destructible=false rcon.print(1)").await?;
+    wait_ticks(server, 420).await?;
+    let got = state(server).await?;
+    check!(
+        "defense/helpedge",
+        got["off"].as_f64() > Some(10.0),
+        "not up to them beside the biter: {got}"
+    );
+    // The biter gone, it goes up to them.
+    modl(server, "storage.biter.destroy() rcon.print(1)").await?;
+    wait_ticks(server, 420).await?;
+    let got = state(server).await?;
+    let edge = modl(
+        server,
+        "rcon.print(tostring(storage.engineers[0].job.edge))",
+    )
+    .await?;
+    check!(
+        "defense/helpedge",
+        got["off"].as_f64() < Some(6.0) && edge.trim() == "nil",
+        "up to them, the edge over ({}): {got}",
+        edge.trim()
+    );
+    Ok(())
+}
+
 /// Escaping, with nothing that can bite it within a second: who it follows under half health, what bites them is shot first.
 async fn helpflee(server: &Server) -> R<()> {
     let _feed = helped(server, "defense-helpflee", "local e,f=storage.engineers[0].entity,storage.engineers[1].entity e.remove_item{name='rocket-launcher'} e.remove_item{name='rocket',count=40} storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
@@ -692,6 +730,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helplapse") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helplapse)
+            .await?;
+    }
+    if wanted("helpedge") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpedge)
             .await?;
     }
     if wanted("helpflee") {
