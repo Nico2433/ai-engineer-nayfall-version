@@ -722,7 +722,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "ghosts_unbuilt", n = 3, tries = 4, what = "2 pipe", job = "no path"}, "3 of the block's ghosts aren't built after 4 tries: 2 pipe still to place (no path). What stands stays. Bring them (to a chest you give me) and resume this goal: it goes on from there"},
           {{code = "block_part_gone", name = "pipe", at = {x = 1, y = 2}, turned = false}, "the pipe at (1,2) isn't there: its ghost was taken away"},
           {{code = "block_part_gone", name = "pipe", at = {x = 1, y = 2}, turned = true}, "the pipe at (1,2) was turned: turn it back, or remove it, then resume this goal"},
-          {{code = "taps_need", lack = "2 splitter"}, "the taps need 2 splitter"},
+          {{code = "block_stood_on", who = "Ann", name = "pipe", at = {x = 1, y = 2}}, "Ann stands where its pipe goes, at (1,2)"}, {{code = "taps_need", lack = "2 splitter"}, "the taps need 2 splitter"},
           {{code = "taps_cant_get", lack = "2 splitter"}, "the block stands, its taps into the bus need 2 splitter and I can't get them. Bring them (to a chest you give me) and resume this goal: it goes on from there"},
           {{code = "no_pole_spot", kind = "inserter", x = 1, y = 2}, "no free tile for a pole that supplies the inserter at (1,2)"},
           {{code = "poles_unwired"}, "the poles can't be wired together"},

@@ -230,6 +230,19 @@ pub(super) async fn beside(server: &Server) -> R<()> {
             .is_some_and(|w| w.contains("no bus within 32 tiles")),
         "40 tiles off is no mark of the bus's: {far}"
     );
+    // The iron line ends at the mark: it hangs up the bus from it, where the line runs.
+    fresh(server, &case).await?;
+    modj(server, "for _, e in ipairs(game.surfaces[1].find_entities_filtered{type = 'transport-belt', area = {{1, 0.1}, {70, 0.9}}}) do e.destroy() end rcon.print('{}')").await?;
+    later(server, 600).await?;
+    let (x, y) = spot(&case, 0.5, 21.5);
+    ask(server, json!({"item": RED, "x": x, "y": y})).await??;
+    let at = sited(server).await?;
+    println!("  a line ending past the mark: {at}");
+    check!(
+        T,
+        stands(&at, "south") && at["x"].as_f64().is_some_and(|x| x < 4.0),
+        "it hangs where the line still runs: {at}"
+    );
     // Made by no block (a furnace's), and the usual way blocked, by a goal that stands so already too: what the bus can't is the
     // answer, never "that goal makes it already".
     fresh(server, &case).await?;

@@ -11,7 +11,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 35] = [
+pub(super) const NAMES: [&str; 36] = [
     "power over water",
     "power over too much water",
     "a rare machine lost",
@@ -31,6 +31,7 @@ pub(super) const NAMES: [&str; 35] = [
     "a tap that fails",
     "a tap that raises",
     "quiet jobs",
+    "somebody standing on it",
     "a goal that stood",
     "own research",
     "one graph, one answer",
@@ -101,6 +102,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "a tap that fails" => tap(server, false).await,
                     "a tap that raises" => tap(server, true).await,
                     "quiet jobs" => quiet(server).await,
+                    "somebody standing on it" => stood_on(server).await,
                     "a goal that stood" => stood(server).await,
                     "own research" => research(server).await,
                     "one graph, one answer" => pinned(server).await,
@@ -252,6 +254,58 @@ async fn quiet(server: &Server) -> R<()> {
         asked == json!({"asked": false}) && got == json!({"tries": 1}),
         "a block's job is no order of the player's, and a cut one is no try: {asked} {got}"
     );
+    Ok(())
+}
+
+/// Another engineer idle on the spot of one of its ghosts: the block waits for them by name, never asks for the part it holds, and
+/// goes on once they step off. (Seen by chance in `block-build`.)
+async fn stood_on(server: &Server) -> R<()> {
+    stage(server).await?;
+    let (x, y) = mark(&CASES[0]);
+    let added = goal(server, json!({"item": CASES[0].goal, "x": x, "y": y})).await?;
+    remember(server, &added["id"]).await?;
+    wait(server, "its ghosts", |s| s["phase"] == json!("build")).await?;
+    server
+        .game(APP)
+        .test_engineer(0, 7, Some("Second"), Some((20.0, 60.0)))
+        .await?;
+    modj(server, "local b = mod('block_build').get(storage.block) storage.notes = {} local g = mod('ui.gui') local note = g.note \
+        g.note = function(id, t, ...) storage.notes[#storage.notes + 1] = t return note(id, t, ...) end \
+        for _, x in ipairs(b.ghosts) do if x.valid and x.ghost_name == 'inserter' then storage.spot = x.position end end \
+        storage.engineers[7].entity.teleport(storage.spot) rcon.print('{}')").await?;
+    let said = server
+        .until("the block to say who stands there", 400.0, async || {
+            let v = modj(server, "local b = mod('block_build').get(storage.block) local all = table.concat(storage.notes, ' | ') \
+                rcon.print(helpers.table_to_json({phase = b.phase, why = b.why, said = all}))").await?;
+            Ok((v["phase"] != json!("build") || v["said"].as_str().is_some_and(|t| t.contains("block waits"))).then_some(v))
+        })
+        .await?;
+    println!("  {said}");
+    check!(
+        T,
+        said["phase"] == json!("build")
+            && said["said"]
+                .as_str()
+                .is_some_and(|t| t.contains("Second stands where its inserter goes")
+                    && t.matches("block waits").count() == 1),
+        "the block waits for who stands there: {said}"
+    );
+    later(server, 3000).await?;
+    let still = modj(server, "rcon.print(helpers.table_to_json({phase = mod('block_build').get(storage.block).phase, n = #storage.notes}))").await?;
+    check!(
+        T,
+        still["phase"] == json!("build"),
+        "and goes on waiting: {still}"
+    );
+    modj(
+        server,
+        "storage.engineers[7].entity.teleport({20, 60}) rcon.print('{}')",
+    )
+    .await?;
+    wait(server, "the block built", |s| {
+        s["phase"] == json!("measure")
+    })
+    .await?;
     Ok(())
 }
 

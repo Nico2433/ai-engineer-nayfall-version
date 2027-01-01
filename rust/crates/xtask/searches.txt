@@ -64,7 +64,7 @@
 1 G job/kind_walk: a free spot beside who it follows
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 5 G production/belt_line: ground of its belts and drills; its fuel chest
-2 G production/block_parts: does its part or ghost stand here
+3 G production/block_parts: does its part or ghost stand here, and who stands on a ghost of its
 1 G production/block_site: anything solid in its box
 3 G production/claims: its own question: the ghosts of others' plans where a search looks and where a part is about to go, and once those of a save from before the mark
 8 G production/block_taps: the bus belt and its parts at a tile

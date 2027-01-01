@@ -969,6 +969,8 @@
   "block_wait_words": {
     "block_doing_waits": "function",
     "block_enemies": "function",
+    "block_stood_on": "function",
+    "block_waits_body": "function",
     "block_waits_enemies": "function"
   },
   "block_watch": {

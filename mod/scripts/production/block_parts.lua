@@ -10,6 +10,7 @@ local jobs = require("scripts.job.jobs")
 local gui = require("scripts.ui.gui")
 local parts = require("scripts.knowledge.parts")
 local ledger = require("scripts.knowledge.goals_ledger")
+local roster = require("scripts.crew.roster")
 local bus_read = require("scripts.production.bus_read")
 
 local P = {}
@@ -250,6 +251,22 @@ function P.arrived(b, rec)
   return rec.entity.get_item_count(need) > 0 or jobs.to_hand(rec)(need, false, 1) > 0
 end
 
+-- Somebody else standing on one of the ghosts `left`, as a reason, or nil: no try of the engineer's builds it till they step off.
+local function stood_on(rec, left)
+  for _, g in ipairs(left) do
+    local box = geometry.footprint(g.ghost_prototype, g.position, util.direction_index(g.direction) or 0, 0)
+    for _, body in ipairs(g.surface.find_entities_filtered{area = box, type = "character"}) do
+      if body ~= rec.entity then
+        local who = body.player and body.player.name
+        for _, other in pairs(not who and storage.engineers or {}) do
+          if other.entity == body then who = roster.label(other) end
+        end
+        return {code = "block_stood_on", who = who or "somebody", name = g.ghost_name, at = util.pos(g.position)}
+      end
+    end
+  end
+end
+
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
 function P.build(b, rec)
   local goal = goal_of(b)
@@ -264,11 +281,14 @@ function P.build(b, rec)
     if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
     if b.tries >= TRIES then
-      -- (Nothing was built for the enemies there or on the way: tried on as long as they are, and said once.)
+      -- (Nothing was built for the enemies there or on the way, or for somebody standing on it: tried on as long as they are, and said once.)
       local way = calm.may(rec.entity, left[1].position, "work", {stay = 1, back = true})
-      if not way.go then
-        local why = {code = "block_enemies", because = calm.sight(way.v)}
-        if not b.told_way then gui.note(rec.id, words.say{code = "block_waits_enemies", goal = b.goal, because = why}) end
+      local why = not way.go and {code = "block_enemies", because = calm.sight(way.v)} or stood_on(rec, left)
+      if why then
+        if not b.told_way then
+          gui.note(rec.id, words.say(way.go and {code = "block_waits_body", goal = b.goal, because = why}
+            or {code = "block_waits_enemies", goal = b.goal, because = why}))
+        end
         b.told_way, b.tries = true, 0
         doing(b, words.say{code = "block_doing_waits", because = why})
       end

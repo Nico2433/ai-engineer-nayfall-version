@@ -101,6 +101,8 @@ function M.start(bus, block, names, mark, before, want)
     for k = 0, ALONG do places[#places + 1] = from - k end
   end
   for k = 0, ALONG do places[#places + 1] = i + k end
+  -- (Then up the bus from the mark: a line that ends not far past it is still tapped.)
+  for k = 1, ALONG do places[#places + 1] = i - k end
   return {bus = bus, block = block, names = names, places = places, sides = {side, -side}, asked = asked, named = want, s = 1, k = 1}
 end
 
