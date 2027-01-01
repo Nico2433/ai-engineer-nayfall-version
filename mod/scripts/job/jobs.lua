@@ -682,8 +682,12 @@ local function tick_one(rec, eid)
   end
 end
 
+local function each(rec, eid)
+  tick_one(rec, eid)
+  engineer.hold_line(rec) -- (after the job: it has the last word on the trigger)
+end
 function M.tick()
-  util.each_engineer("the tick", tick_one)
+  util.each_engineer("the tick", each)
 end
 
 return M

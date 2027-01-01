@@ -60,7 +60,11 @@ function M.clear_to_fire(rec, ammo_name, position, by)
   local body = by.body or e
   local info = threat.ammo(ammo_name)
   -- (With the force's friendly fire off, a shot never hurts what is ours: tested with a shotgun and a wall.)
-  if position and not by.body and info.line and e.force.friendly_fire and arms.own_in_line(e, position, info.scatter, info.strikes) then return false end
+  if position and not by.body and info.line and e.force.friendly_fire then
+    local _, reach = arms.launcher(e.get_inventory(defines.inventory.character_guns), ammo_name)
+    reach = reach or by.range or threat.reach_of(threat.category(ammo_name))
+    if arms.own_in_line(e, position, info.scatter, info.strikes, reach) then return false end
+  end
   if info.own <= 0 then return true end
   -- (A clear's atomic rocket is fired by its own plan, which doesn't ask here.)
   if threat.bomb(ammo_name) and not e.vehicle and not by.body then return false end
@@ -325,6 +329,19 @@ local function engaged(rec, row, index, range)
   end
   return geometry.nearest(row.who(rec, e.position, range), e.position)
 end
+-- `target` with the gun worth the most against it of those that reach it from here; nil when none does.
+local function shot_at(rec, guns, target)
+  local e = rec.entity
+  local d = util.distance(e.position, target.position)
+  local pick, value = nil, 0
+  for _, s in ipairs(guns) do
+    local v = d <= s.range - 1 and M.clear_to_fire(rec, s.ammo, target.position) and worth(e, s, target) or 0
+    if v > value then pick, value = s, v end
+  end
+  if not pick then return nil end
+  if e.selected_gun_index ~= pick.slot then F.aim(rec, {slot = pick.slot, defence = true}) end
+  return {target = target, slot = pick.slot, range = pick.range, held = rec.engage}
+end
 -- The best gun in hand first (M.select), then what that gun fires at; no target with nothing to fire at, or with no shot it may take.
 local function best(rec, row, ask)
   M.select(rec, ask and ask.without)
@@ -336,7 +353,12 @@ local function best(rec, row, ask)
   local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
   local target = row.order(rec, row, index, range)
   -- (Area weapons stay quiet with its own buildings in their blast.)
-  if target and not M.clear_to_fire(rec, ammo.name, target.position) then target = nil end
+  -- (Refused, another loaded gun that may fire at it takes it.)
+  if target and not M.clear_to_fire(rec, ammo.name, target.position) then
+    local got = shot_at(rec, (ready(rec, index)), target)
+    if got then return got end
+    target = nil
+  end
   -- (Rounds a siege counts on are its own: `reserved`.)
   if target and F.reserved(rec) == ammo.name then target = nil end
   return {target = target, slot = index, range = range, held = rec.engage}
@@ -487,19 +509,6 @@ end
 -- BADLY_HURT). The loaded gun worth the most against the worm of the group (the nest, with none) is kept for the group: what can
 -- bite it is shot with another. Else, they badly hurt, what bites them; else the group's target (line, worm, nearest); either with
 -- the best of the guns that reach it from here. None reaches: its own defence, without the kept one.
--- `target` with the gun worth the most against it of those that reach it from here; nil when none does.
-local function shot_at(rec, guns, target)
-  local e = rec.entity
-  local d = util.distance(e.position, target.position)
-  local pick, value = nil, 0
-  for _, s in ipairs(guns) do
-    local v = d <= s.range - 1 and M.clear_to_fire(rec, s.ammo, target.position) and worth(e, s, target) or 0
-    if v > value then pick, value = s, v end
-  end
-  if not pick then return nil end
-  if e.selected_gun_index ~= pick.slot then F.aim(rec, {slot = pick.slot, defence = true}) end
-  return {target = target, slot = pick.slot, range = pick.range, held = rec.engage}
-end
 -- While no gun reaches the group it is coming up to it, and a gun held down slows the walk: of the units only what could bite it
 -- within a second is shot, else what bites who it follows, badly hurt.
 local function nearing(rec, from, range)

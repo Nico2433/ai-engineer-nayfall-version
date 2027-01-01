@@ -92,6 +92,7 @@
     "blocked": "function",
     "blockers": "function",
     "first_hit": "function",
+    "ours_about": "function",
     "own_in_line": "function",
     "rounds_to_clear": "function",
     "scenery": "function"
@@ -2374,6 +2375,7 @@
     "give_kit": "function",
     "guarded": "function",
     "halt": "function",
+    "hold_line": "function",
     "id_of": "function",
     "ids": "function",
     "leave_vehicle": "function",
@@ -2453,6 +2455,7 @@
   "engineer_reflex": {
     "aim": "function",
     "defend": "function",
+    "hold_line": "function",
     "init": "function",
     "lock": "function",
     "locked": "function",

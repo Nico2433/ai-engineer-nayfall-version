@@ -19,20 +19,32 @@ end
 
 -- Whether something of ours stands in the way of pellets fired from the engineer at `position` (`spread`: how wide they scatter
 -- there): within a cone from half a tile wide at the muzzle. Only what they collide with (`strikes`, threat.ammo): robots fly over it.
-function M.own_in_line(e, position, spread, strikes)
+-- They fly on past the target, as far as the gun `reach`es (a shotgun's always do). And they are as wide as `spread` from the
+-- target on: no narrower than the real cone, whether the shot is aimed there or at the end of its reach.
+function M.own_in_line(e, position, spread, strikes, reach)
   local ax, ay = position.x - e.position.x, position.y - e.position.y
   local len = math.sqrt(ax * ax + ay * ay)
   if len < 0.5 then return false end
-  local mid = {x = e.position.x + ax / 2, y = e.position.y + ay / 2}
-  for _, ent in ipairs(e.surface.find_entities_filtered{position = mid, radius = len / 2 + spread + 4, force = enemies.spared(e.force)}) do
+  local far = math.max(len + 4, (reach or 0) + 1)
+  local mid = {x = e.position.x + ax / len * far / 2, y = e.position.y + ay / len * far / 2}
+  for _, ent in ipairs(e.surface.find_entities_filtered{position = mid, radius = far / 2 + spread + 4, force = enemies.spared(e.force)}) do
     if ent ~= e and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
       local along, off = off_line(ent, e.position, ax, ay, len)
-      -- (Past the target too: pellets fly on.)
-      if along > 0.5 and along < len + 4 then
+      if along > 0.5 and along < far then
         local half = math.max((ent.tile_width or 1), (ent.tile_height or 1)) / 2
-        if off < half + 0.2 + spread * math.min(along / len, 1) * 0.5 and struck(ent, strikes) then return true end
+        if off < half + 0.2 + spread * math.min(along / len, 1) and struck(ent, strikes) then return true end
       end
     end
+  end
+  return false
+end
+
+-- Whether anything of ours that moves by itself, besides the engineer and what it rides, is within `radius` of it: somebody who may
+-- walk into a line of fire held open.
+local MOVES = {"character", "car", "spider-vehicle", "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon"}
+function M.ours_about(e, radius)
+  for _, other in ipairs(e.surface.find_entities_filtered{type = MOVES, position = e.position, radius = radius, force = enemies.spared(e.force)}) do
+    if other ~= e and other ~= e.vehicle then return true end
   end
   return false
 end
