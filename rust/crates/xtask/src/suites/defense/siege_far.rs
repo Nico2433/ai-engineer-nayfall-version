@@ -41,12 +41,14 @@ pub(super) async fn run(session: &Session) -> R<()> {
 
 /// The engineer at 0,0 with a gun and its rounds and no turret, a kit chest beside it, a storage chest and a provider 200
 /// tiles off with top-ups; `near` gun turrets in the kit chest and `far` in the storage chest, with rounds where there are
-/// turrets. `about`: run with the scene.
+/// turrets. `about`: run with the scene. (What was read of the scene before's chests is dropped: a reading is kept for ten
+/// seconds, and that one says these hold nothing.)
 fn chests(near: u32, far: u32, about: &str) -> String {
     format!(
         "local s=game.surfaces[1] local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={{kit_on=false}} r.memory=nil \
          for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
          for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+         storage.base_supply,storage.find_index,storage.standing=nil,nil,nil \
          settings.global['ai-engineer-use-force-production']={{value=true}} e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
          e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
          e.insert{{name='submachine-gun'}} e.insert{{name='piercing-rounds-magazine',count=200}} \
@@ -76,6 +78,16 @@ async fn ordered(server: &Server, feed: &Feed, name: &str, args: Value) -> R<Str
     Ok(got)
 }
 
+/// Until the base about it is read.
+async fn base_read(server: &Server) -> R<()> {
+    server
+        .until("the base read", 30.0, async || {
+            let ready = "rcon.print(tostring(mod('supply').ready(storage.engineers[0])))";
+            Ok((modl(server, ready).await?.trim() == "true").then_some(()))
+        })
+        .await
+}
+
 pub(super) async fn arm_far_chest(server: &Server) -> R<()> {
     let case = "defense/armfarchest";
     let mut feed = world(server).await?;
@@ -88,7 +100,7 @@ pub(super) async fn arm_far_chest(server: &Server) -> R<()> {
         (20, 0, "", "defense", json!({"action": "arm"})),
     ] {
         modl(server, &chests(near, far, about)).await?;
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        base_read(server).await?;
         got.push(ordered(server, &feed, name, args).await?);
     }
     println!(
@@ -117,7 +129,7 @@ pub(super) async fn arm_far_chest(server: &Server) -> R<()> {
     );
     // Too few near: it arms with what is near, judges, and goes for the rest; nothing else comes from there.
     modl(server, &chests(1, 20, "")).await?;
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    base_read(server).await?;
     tool(&feed, "clear", json!({"x": 105, "y": 0})).await?;
     let first = modl(server, STEPS).await?.trim().to_string();
     let begin = std::time::Instant::now();
