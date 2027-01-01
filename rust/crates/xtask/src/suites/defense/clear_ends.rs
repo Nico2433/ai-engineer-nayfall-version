@@ -7,6 +7,7 @@ use super::*;
 mod errors;
 mod leaves;
 mod settled;
+mod stands;
 
 /// The cases of this file that were asked for.
 pub(super) async fn cases(session: &Session) -> R<()> {
@@ -43,6 +44,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), fleet_home).await?;
     }
     errors::cases(session, options).await?;
+    stands::cases(session, options).await?;
     settled::cases(session, options).await?;
     leaves::cases(session, options).await
 }

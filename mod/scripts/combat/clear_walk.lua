@@ -416,6 +416,22 @@ local function standing(job)
   return out
 end
 local function next_stage(job, stage) job.stage, job.current = stage, nil end
+-- A blocker that is already on the job's list: its group is taken next, when it isn't the one being fought. True when moved.
+local function move_up(rec, job, t)
+  for _, m in ipairs(alive(job.group or {})) do if m == t then return false end end
+  for i, g in ipairs(job.groups) do
+    for _, m in ipairs(alive(g)) do
+      if m == t then
+        table.insert(job.groups, 1, table.remove(job.groups, i))
+        job.current, job.detour = nil, nil
+        engineer.halt(rec)
+        next_stage(job, "pick")
+        return true
+      end
+    end
+  end
+  return false
+end
 -- A fallen turret of the job's that stands again is loaded, counted and taken back like the rest: on the engineer's build
 -- list, where its top-ups look, and on the job's.
 local function retake(rec, job)
@@ -494,4 +510,4 @@ local function fighting(rec, job)
 end
 local stages = {}
 
-return {fetch_stand = fetch_stand, unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, failed = failed, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}
+return {fetch_stand = fetch_stand, unshut = unshut, post = post, retake = retake, announce = announce, fighting = fighting, fall_back = fall_back, TAKEN = TAKEN, count_dead = count_dead, fleets = fleets, HUNT_RADIUS = HUNT_RADIUS, flee_spot = flee_spot, HUNT_TICKS = HUNT_TICKS, away = away, failed = failed, finish = finish, ground = ground, hunt_job = hunt_job, loose = loose, move = move, move_up = move_up, next_stage = next_stage, pick_up = pick_up, place = place, settle = settle, stages = stages, standing = standing, stock = stock, tally = tally, turret_spot = turret_spot, walk = walk}

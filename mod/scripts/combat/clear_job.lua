@@ -572,7 +572,8 @@ local function connected(e, list)
   end
   return out
 end
--- A blocker met on a walk: its cluster is taken first when the estimate says it can be (`clear_walk.walk` asks). True when adopted.
+-- A blocker met on a walk: its cluster is taken first when the estimate says it can be, also when it is already on the list
+-- (`clear_walk.walk` asks). Once for each blocker, so two groups can't send each other round for ever. True when taken.
 function M.adopt(rec, job, t)
   job.adopted = job.adopted or {}
   if job.over or not t.valid or job.adopted[t.unit_number] then return false end -- (an end that met a nest is an end)
@@ -582,7 +583,7 @@ function M.adopt(rec, job, t)
   for _, m in ipairs(alive(job.all)) do known[m.unit_number] = true end -- (the job's own dead stay in it)
   local fresh = {}
   for _, m in ipairs((fired_at(e, connected(e, {t})))) do if not known[m.unit_number] then fresh[#fresh + 1] = m end end
-  if #fresh == 0 then return false end
+  if #fresh == 0 then return clear_walk.move_up(rec, job, t) end
   local group = groups(fresh, e.position)[1]
   local ok, plan, why = pcall(choose, rec, job, group)
   if not ok then util.unexpected("clear plan", plan) end

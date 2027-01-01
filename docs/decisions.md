@@ -65,7 +65,7 @@ What is settled today and why, by theme. Read it before reopening a choice. A de
   - A siege is taken first when its gun goes by leaps and has rounds for twice the shots it takes, however small the nest. A gun goes by leaps when it reaches 25 tiles or more past the longest worm there (farther with a mod that takes turrets away).
   - Otherwise the siege is still taken when there is no assault, when the assault's way isn't safe, takes it into a worm's reach or needs more than 6 turrets. Else the assault (`choose_way`, `combat/clear_estimate.lua`).
   - By leaps the first stand is as far from the nearest nest or worm as its gun reaches, or a support turret when that reaches less, less 3 tiles; where no side has room for that, it takes the side that falls least short. A support that reaches too little for the nearest leap to stay out of the nests' notice doesn't bring the stand in.
-  - The stand is out of every worm's reach. Only where another group's worm, or another force's gun, reaches every side does it take such a stand rather than refuse the nest.
+  - The stand is out of every worm's reach. Where another group's worm reaches every side, that group is taken first, also when it is already on the job's list (once for each worm). Only where another force's gun reaches every side does it take such a stand rather than refuse the nest.
   - A leap ends at most 10 tiles nearer than the first stand's distance, never within a worm's or a gun's reach. The old turrets stay up; with too few in the pack for a new stand, the farther half of the last one goes along.
   - A turret with a minimum range (a mortar) is support, never the front.
   - All of it comes from the prototypes: no gun's or turret's name, no distance of its own for any gun.

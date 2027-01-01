@@ -126,6 +126,7 @@ Date: 26. 12. 2026
     - Claude Code, Codex and OpenCode: a silent run is logged after 1 minute and stopped after 4 (6 on a local server).
     - Claude Sonnet and Opus are now 5.6, at the same prices.
   Bugfixes:
+    - A nest it can only reach past a worm of the same order no longer ends the clear: it takes that worm first.
     - A clear that fails half-way goes back for its turrets, or says how many stay and where, and where it left its vehicle.
     - Its shotgun no longer hits you or your vehicle when you stand behind what it fires at or walk into its line: it holds fire, or takes another gun.
     - A clear no longer gives up after five minutes while nests are still falling: a siege ends after two minutes with nothing destroyed, and the others count their time from the last thing destroyed.

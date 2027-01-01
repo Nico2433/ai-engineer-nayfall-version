@@ -1550,6 +1550,7 @@
     "hunt_job": "function",
     "loose": "function",
     "move": "function",
+    "move_up": "function",
     "next_stage": "function",
     "pick_up": "function",
     "place": "function",
