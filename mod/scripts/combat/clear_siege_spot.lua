@@ -52,20 +52,26 @@ local function notice_of(t)
   return sent and enemies.notice(sent) or 0
 end
 
--- How far out along (ux, uy) from `f` the stand must be: from there on out nothing of `group` reaches, with SIEGE_MARGIN to spare.
--- `wish`: and nothing of its nests takes notice.
--- (Each asks only of the sides it covers: one behind the nest asks for little here, one the line passes wide of for nothing.)
+-- How far from `t` a stand must be, whichever side it is on: past its reach, with SIEGE_MARGIN to spare.
+-- `wish`: and out of its notice, if it is a nest.
 -- `keep` (compat.keep_out, `types` what it counts): a mod takes away what is built within that of any of them, and the turrets
 -- stand a little ahead of the stand and about their spot.
+local function off_it(t, keep, types, wish)
+  local r = math.max(reach_of(t), wish and notice_of(t) or 0) + SIEGE_MARGIN
+  for _, type in ipairs(keep > 0 and types or {}) do
+    if type == t.type then r = math.max(r, keep + SIEGE_FRONT + CLEAR_OF_KEEP) end
+  end
+  return r
+end
+
+-- How far out along (ux, uy) from `f` the stand must be: from there on out it is off all of `group` (off_it).
+-- (Each asks only of the sides it covers: one behind the nest asks for little here, one the line passes wide of for nothing.)
 local function depth_along(group, f, ux, uy, keep, types, wish)
-  local counted = {}
-  for _, type in ipairs(types or {}) do counted[type] = true end
   local depth = 0
   for _, t in ipairs(group) do
     local vx, vy = t.position.x - f.x, t.position.y - f.y
     local along, off = vx * ux + vy * uy, vx * uy - vy * ux
-    local r = math.max(reach_of(t), wish and notice_of(t) or 0) + SIEGE_MARGIN
-    if keep > 0 and counted[t.type] then r = math.max(r, keep + SIEGE_FRONT + CLEAR_OF_KEEP) end
+    local r = off_it(t, keep, types, wish)
     if math.abs(off) < r then depth = math.max(depth, along + math.sqrt(r * r - off * off)) end
   end
   return depth
@@ -326,12 +332,12 @@ end
 -- doesn't; with none it reaches from, the least deep; and on a way it reaches from, it stands out of the biters' notice, or as
 -- far that way as it reaches, or as far as there is ground to stand on; a way that holds it all goes before one that doesn't),
 -- again (a way's `way`: that one first, no farther out than out of every reach), from (the sides are taken as seen from there,
--- not from where it stands), rounds_spare (what is held past the siege's own shots, for what is in the way), hold (by leaps, how far off the nearest nest it
--- stands; default the gun's reach less LEAP_PAST). Nil: no way
--- round takes turrets.
+-- not from where it stands), rate and shots (the siege's gun's: what a round lost on the way costs), rounds_spare (what is held
+-- past the siege's own shots, for what is in the way), hold (by leaps, how far off the nearest nest it stands; default the gun's
+-- reach less LEAP_PAST). Nil: no way round takes turrets.
 -- Of the ways round, in order from the engineer's own side, one the gun reaches from; of those, one whose rounds in the way can
--- be spared; then the least short of the gun's distance (in SHORT_STEP), then the fewest rounds, then the least short. A near
--- stand with a clear line is no answer to a far one with a tree or two in its way.
+-- be spared; then the least short of the gun's distance (in SHORT_STEP), then the quickest (without `rate`, the fewest rounds),
+-- then the least short. A near stand with a clear line is no answer to a far one with a tree or two in its way.
 function M.positions(e, group, opts)
   opts = opts or {}
   local first
@@ -344,10 +350,10 @@ function M.positions(e, group, opts)
   local ux, uy = from.x - f.x, from.y - f.y
   local ways, far = {}, 0
   local all = opts.leap and opts.range and all_about(e, f, opts.range * 2) or {}
-  -- (By leaps or as ever: of the gun against what of the group reaches farthest, one answer for every way round.)
-  local worst = 0
-  for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
-  local leaps = opts.leap and opts.range and opts.range - worst - SIEGE_MARGIN >= LEAP
+  -- (By leaps or as ever: of the gun against what of the group keeps it farthest off, one answer for every way round.)
+  local off = 0
+  for _, t in ipairs(group) do off = math.max(off, off_it(t, keep, types)) end
+  local leaps = opts.leap and opts.range and opts.range - off >= LEAP
   -- (By the shorter arm: past another nest is no good where the support that brought the stand in reaches nothing.)
   local arm = opts.hold and opts.hold + LEAP_PAST or opts.range
   local function reaches(p)
@@ -379,8 +385,7 @@ function M.positions(e, group, opts)
       if short < 0.1 then short = 0 end
     end
     far = math.max(far, dist)
-    ways[#ways + 1] = {leaps = leaps, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range,
-      unseen = dist + SIEGE_MARGIN >= depth_along(group, f, dx, dy, keep, types, true)}
+    ways[#ways + 1] = {leaps = leaps, turn = turn, side = side, dist = dist, must = must, short = short, again = again, way = {x = dx, y = dy}, reached = not opts.range or must + 1 <= opts.range}
   end
   if opts.again then add(true, opts.again.x, opts.again.y, true) end
   local function round(turns)
@@ -413,8 +418,8 @@ function M.positions(e, group, opts)
     if paid ~= other then return paid end
     local step, their = math.floor(pos.short / SHORT_STEP), math.floor(than.short / SHORT_STEP)
     if paid and step ~= their then return step < their end
-    -- (Then the seconds each takes: the shots to clear what is in the way, and the walk there. One tree isn't worth going round
-    -- the nest for.)
+    -- (Then the seconds each takes, a round lost to what is in the way charged its share of the siege: four trees are worth a few
+    -- steps to a side, one isn't worth going round the nest.)
     if paid and opts.rate then
       if pos.seconds ~= than.seconds then return pos.seconds < than.seconds end
       return pos.short < than.short
@@ -424,7 +429,7 @@ function M.positions(e, group, opts)
   for _, way in ipairs(ways) do
     local turn, side, dist = way.turn, way.side, way.dist
     local pos = {first = first, stand = geometry.toward(f, side, dist), at = geometry.toward(f, side, dist - SIEGE_FRONT),
-      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, unseen = way.unseen, leaps = way.leaps, must = way.must, short = way.short, way = way.way}
+      safe = geometry.toward(f, side, dist + 14), depth = dist, blocked = 0, reached = way.reached, leaps = way.leaps, must = way.must, short = way.short, way = way.way}
     local ok = not opts.proto or takes(e, opts.proto, pos.at)
     if opts.range then
       if not opts.proto and (not least or pos.must < least.must) then least = pos end
@@ -441,7 +446,10 @@ function M.positions(e, group, opts)
     end
     if ok then
       if scenery then pos.blocked = arms_line.rounds_to_clear(scenery, pos.stand, group, info, mult) end
-      if opts.rate then pos.seconds = pos.blocked / opts.rate + motion.walk_seconds(e, util.distance(from, pos.stand)) end
+      if opts.rate then
+        local walk = motion.walk_seconds(e, util.distance(from, pos.stand))
+        pos.seconds = walk + pos.blocked * (walk / math.max(opts.shots, 1) + 1 / opts.rate)
+      end
       -- (Another group's worm may reach the stand on any side, straight on too, and the waiting spot.)
       if opts.proto and not clear_of_guns(e, pos.stand) then
         if better(pos, spare) then spare = pos end

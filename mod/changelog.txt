@@ -60,7 +60,7 @@ Date: 26. 12. 2026
     - A farm with no harvest for ten minutes no longer holds back the plates everything else waits for.
     - The combat kit no longer crafts with the plates and parts a waiting goal's whole bill is made of.
     - A bus column short of something that isn't coming (fuel, room for a furnace) no longer keeps plates from the other machines while it waits.
-    - A nest or worm is besieged first when that can be done from out of its notice with rounds enough.
+    - A nest or worm is besieged first when your gun reaches well past it and has rounds enough.
     - A siege now uses your mortars and other turrets as support, and they keep their ammo while it shoots. It stands no farther off than they reach, so it may come nearer than your gun needs; moving on, up to 10 tiles nearer still.
     - For a siege, when no enemies are about, it fetches mortars or other support turrets and their rounds from your chests when the trip is shorter than the siege itself or its own ammo may run short, then puts back what is left.
     - The coal mine for the boilers is planned again when something of yours ends up on a spot of its plan, instead of failing three times.

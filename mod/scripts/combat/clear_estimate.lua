@@ -52,10 +52,11 @@ function M.gap_for(expect)
   -- (Spacing them for the splash was measured to lose turrets, as in fortify: the gap stays close; the splash is reported.)
   return 2.2 + 0 * splash
 end
+-- (`front`: the turrets a clear stands behind hit what comes up to them. A mortar is support: how many there are decides nothing.)
 local function expect_of(e, group, reach_first)
   local list = {}
   for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n, f.health / f.n) end
-  return {enemies = list, bearing = true, reach_first = reach_first}
+  return {enemies = list, bearing = true, front = true, reach_first = reach_first}
 end
 -- Electric turrets (lasers, tesla) held, in the chests the engineer may take from, or makeable, that reach past `reach` - said when an ammo
 -- turret is out-ranged, since they need a power supply at the nest and the engineer carries none that far ("nothing portable").
@@ -527,7 +528,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
   local cover = gunproto.attack(prototypes.entity[front.proto]).range
   local spot, result, stands, rounds, mags, why, waiting
   for _ = 1, 2 do
-    spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, rate = gun.rate, leap = true, hold = hold,
+    spot = siege_positions(e, group, {proto = front.proto, ammo = gun.ammo, gun = gun.name, range = gun.range, rate = gun.rate, shots = shots, leap = true, hold = hold,
       rounds_spare = (e.get_item_count(gun.ammo) + craftable(e, gun.ammo)) * size - own_shots})
     stands = nil
     if not (spot and spot.reached) then
@@ -538,7 +539,7 @@ local function siege_plan(rec, group, ban_said, by, fetch, waits)
     -- (The loaded magazines are in this count. What is short is said with the turrets' shortfall, all at once.)
     mags = math.ceil(rounds / size)
     result = {shots = shots, blocked = spot.blocked, rate = gun.rate, mult = gun.mult, gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-      n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds + spot.blocked / gun.rate, rounds = rounds, reach = worst, depth = spot.depth, hold = hold, unseen = spot.unseen}
+      n = front.n, each = front.each, mags = mags, choice = front.choice, gap = front.gap, seconds = seconds + spot.blocked / gun.rate, rounds = rounds, reach = worst, depth = spot.depth, hold = hold}
     result.may_end_short = may_end_short(result, math.max(e.get_item_count(gun.ammo), mags)) -- (it makes up to `mags`: siege_prepare)
     -- (The gun's rounds above are counted without it: a turret that dies must not leave the gun dry.)
     if spot.leaps then
@@ -690,8 +691,8 @@ local function choose(rec, job, group)
   table.insert(reasons, job.artillery_why or {code = "no_artillery_in_range"})
   local plan, no, lacks, ban_said = turret_plan(rec, group, job.without)
   local turret_no = no
-  -- A siege first when it stands out of the nests' notice with rounds enough: it never stands in any reach. From nearer, or short
-  -- of rounds, the assault's cost decides; the estimate of both goes with it.
+  -- A siege first when its gun reaches past all of them by enough to go by leaps, with rounds enough: it never stands in any reach.
+  -- With less to spare, or short of rounds, the assault's cost decides; the estimate of both goes with it.
   -- (The map's ban on building near nests is said once: by the assault's reason, which carries it whole.)
   local fetch = not (job.sally or job.support_fetched or defense.kit.chased(rec))
   local siege, siege_no, siege_lacks = siege_plan(rec, group, ban_said, not job.sally and rec.owner or nil,
@@ -703,8 +704,9 @@ local function choose(rec, job, group)
       seconds = math.floor(siege.seconds), shots = math.floor(siege.rounds), n = siege.n, turret = siege.turret,
       support = siege.support and {n = siege.support.n, item = siege.support.item} or nil,
       stands = siege.stands and siege.stands > 1 and siege.stands or nil, last = siege.stands and math.floor(siege.last)}
-    -- (First only where it is one from far: out of the nests' notice, with rounds to spare. Else as it was: by the assault's cost.)
-    local far = siege.unseen and not siege.may_end_short
+    -- (With a short gun what the nests send is at its stand before the turrets have felled it: few small biters cost it more there
+    -- than the assault, many or big ones less.)
+    local far = siege.stands and not siege.may_end_short
     local pick_siege = not plan or blocked or far or (plan.cost or 0) > 0 or plan.n > 6
     local chose = not plan and {code = "assault_cant"} or blocked and {code = "assault_way_unsafe"} or far and {code = "siege_first"} or
       (plan.cost or 0) > 0 and {code = "assault_dashes"} or plan.n > 6 and {code = "assault_crowd", n = plan.n} or {code = "assault_quicker"}

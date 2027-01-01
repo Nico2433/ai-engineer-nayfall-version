@@ -11,7 +11,7 @@ const FLAT: &str = "local r=storage.engineers[0] local e=r.entity local s=e.surf
 
 async fn answer(server: &Server, lua: &str) -> R<Value> {
     let got = modl(server, &format!("{FLAT}{lua}")).await?;
-    serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}").into())
+    serde_json::from_str(got.trim()).map_err(|e| format!("{e}: {got}"))
 }
 
 /// Acid lies over the ground a leap would cross, once the first stand is up: straight ahead only (`side`), every way ahead
@@ -93,13 +93,20 @@ pub(super) async fn wide_group(server: &Server) -> R<()> {
     let v = answer(server, "local S,D=mod('clear_siege_spot'),mod('util').distance \
         local function put(name,x,y) return s.create_entity{name=name,position={x,y},force='enemy'} end \
         local group={put('medium-worm-turret',100,-15),put('medium-worm-turret',100,15)} local all={group[1],group[2],put('biter-spawner',45,0)} \
+        local c=mod('compat.loader') local kept=c.keep_out c.keep_out=function() return 50,{'turret','unit-spawner'} end \
+        local off=S.positions(e,{group[1]},{proto='gun-turret',range=70,leap=true,hold=67}) c.keep_out=kept \
         local p=S.positions(e,group,{proto='gun-turret',range=70,leap=true,hold=67}) local near=1e9 for _,n in ipairs(all) do near=math.min(near,D(n.position,p.stand)) end \
-        rcon.print(helpers.table_to_json{leaps=p.leaps==true,near=near})").await?;
+        rcon.print(helpers.table_to_json{leaps=p.leaps==true,near=near,kept=off.leaps==true})").await?;
     println!("{case}: wide {v}");
     check!(
         case,
         v["leaps"] == true && v["near"].as_f64() >= Some(62.0),
         "a wide group is taken by leaps, from the gun's distance: {v}"
+    );
+    check!(
+        case,
+        v["kept"] == false,
+        "no leaps where a mod takes away turrets within 50 of a nest: there is no nearer stand to leap to: {v}"
     );
     Ok(())
 }
@@ -209,6 +216,25 @@ pub(super) async fn short_support(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// One strong support turret held that can't hit what stands next to it, and twelve plain ones: the plain ones hold the front, and
+/// having only one of the other doesn't refuse the siege.
+pub(super) async fn front_holds(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let _feed = kitnext::world(server).await?;
+    let v = answer(server, "e.clear_items_inside() e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() \
+        for _,i in ipairs({{'rocket-launcher',1},{'rocket',600},{'gun-turret',12},{'piercing-rounds-magazine',400},{'dart-turret',1},{'dart',20}}) do e.insert{name=i[1],count=i[2]} end \
+        local nest={} for _,p in ipairs({{100,0},{100,-6},{100,6}}) do nest[#nest+1]=s.create_entity{name='biter-spawner',position=p,force='enemy'} end \
+        local plan,why=mod('clear_estimate').choose(r,{},nest) \
+        rcon.print(helpers.table_to_json{method=plan and plan.method or 'none',front=plan and plan.turret,support=plan and plan.support and plan.support.item,why=why})").await?;
+    println!("{case}: front {v}");
+    check!(
+        case,
+        v["method"] == "siege" && v["front"] == "gun-turret" && v["support"] == "dart-turret",
+        "the plain turrets hold the front, the other helps: {v}"
+    );
+    Ok(())
+}
+
 /// One tree in the way of every near stand, and a clear line only from the far side of the nest: the walk round costs far
 /// more than the rounds the tree takes.
 pub(super) async fn one_tree(server: &Server) -> R<()> {
@@ -217,7 +243,7 @@ pub(super) async fn one_tree(server: &Server) -> R<()> {
     siege_guns::gear(server, 200, 0).await?;
     let v = answer(server, "local n=s.create_entity{name='biter-spawner',position={100,0},force='enemy'} n.disabled_by_script=true \
         for i=0,719 do local a=math.rad(i/2) if math.abs(i/2-0)>20 and math.abs(i/2-360)>20 then s.create_entity{name='tree-01',position={100+50*math.cos(a),50*math.sin(a)}} end end \
-        local p=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher',rate=1,rounds_spare=1000}) \
+        local p=mod('clear_siege_spot').positions(e,{n},{proto='gun-turret',range=70,leap=true,ammo='rocket',gun='rocket-launcher',rate=1,shots=4,rounds_spare=1000}) \
         rcon.print(helpers.table_to_json{walk=mod('util').distance(p.stand,e.position),blocked=p.blocked,stand=p.stand})").await?;
     println!("{case}: one tree {v}");
     check!(

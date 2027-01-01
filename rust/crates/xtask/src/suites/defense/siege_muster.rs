@@ -49,13 +49,14 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         session.server(options(), wedged).await?;
     }
     if wanted("siegefirst") {
-        for far in [false, true] {
+        for gun in [
+            Some(siege_stand::short_gun_mod()),
+            None,
+            Some(long_gun_mod()),
+        ] {
+            let far = gun.as_ref().is_some_and(|g| g.0 == "long-gun-fixture");
             let mut o = options();
-            o.fixture_mods = vec![if far {
-                long_gun_mod()
-            } else {
-                siege_stand::short_gun_mod()
-            }];
+            o.fixture_mods = gun.into_iter().collect();
             session
                 .server(o, async |s| siege_stand::siege_first(s, far).await)
                 .await?;
@@ -77,9 +78,10 @@ pub(super) async fn cases(session: &Session) -> R<()> {
         let mut o = options();
         o.fixture_mods = vec![siege_supplies::stopped_fixture()];
         session.server(o, siege_mends::one_tree).await?;
-        for (reach, scene) in [(50, 0), (50, 1), (22, 2)] {
+        for (reach, scene) in [(50, 0), (50, 1), (22, 2), (80, 3)] {
             let mut o = options();
-            o.fixture_mods = vec![siege_stand::gear_mod(reach, 0, 40, 1.0)];
+            let (least, damage) = if scene == 3 { (10, 4000) } else { (0, 40) };
+            o.fixture_mods = vec![siege_stand::gear_mod(reach, least, damage, 1.0)];
             if scene == 1 {
                 o.fixture_mods.push(siege_mends::tough_nest_fixture());
             }
@@ -87,6 +89,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
                 .server(o, async |s| match scene {
                     0 => siege_mends::room_for_support(s).await,
                     1 => siege_mends::support_idle(s).await,
+                    3 => siege_mends::front_holds(s).await,
                     _ => siege_mends::short_support(s).await,
                 })
                 .await?;

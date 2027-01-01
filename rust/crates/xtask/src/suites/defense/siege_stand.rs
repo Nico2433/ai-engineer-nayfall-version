@@ -153,7 +153,7 @@ async fn asked(server: &Server, held: u32, stubs: u32) -> R<Value> {
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let said = modl(server, "local r=storage.engineers[0] local plan,why=mod('clear_estimate').choose(r,{},storage.nest) local s=plan and plan.support \
         rcon.print(helpers.table_to_json{method=plan and plan.method,hold=plan and plan.hold,front=plan and plan.turret,support=s and s.item or 'none',n=s and s.n or 0,note=plan and plan.support_note,why=why})").await?;
-    serde_json::from_str(said.trim()).map_err(|e| format!("{e}: {said}").into())
+    serde_json::from_str(said.trim()).map_err(|e| format!("{e}: {said}"))
 }
 
 /// The stand is at the shorter of the two arms' reach, whatever they are: a support that reaches less than the gun brings it
@@ -286,9 +286,9 @@ pub(super) async fn leaves_loaded(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Where either would do (two nests, no worm, turrets and a gun that reaches past them) the siege is taken first only when it
-/// stands out of the nests' notice (`far`: a gun of 70, at 67); with a gun of 30, standing at 27 inside the 30 a biter sees,
-/// it is the assault, as ever. `CASE=siegefirst`.
+/// Where either would do (two nests, no worm, turrets and a gun that reaches past them) the siege is taken first only when its
+/// gun reaches far enough past them to go by leaps (`far`: 70); with one of 30 or the game's own 36, which stands at 33, just out
+/// of a biter's sight, it is the assault, as ever. `CASE=siegefirst`.
 pub(super) async fn siege_first(server: &Server, far: bool) -> R<()> {
     let case = "defense/siegefirst";
     let _feed = kitnext::world(server).await?;
