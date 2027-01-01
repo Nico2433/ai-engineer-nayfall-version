@@ -515,6 +515,12 @@ local function end_job(rec, job, ok, result)
   local churned = churn.judge(rec, job, ok)
   if churned then ok, result, job.no = false, churned, nil end
   M.log(rec, ok and "done" or "failed", job)
+  -- (A clear ended from outside its own tick, on another surface or with what it was about gone, says the turrets it leaves.)
+  if not ok and job.kind == "clear" then
+    note_turrets(rec, {job})
+    local _, left = M.cut_turrets(rec)
+    if left then result = (type(result) == "table" and result.message or tostring(result)) .. ". " .. left end
+  end
   M.release(job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
