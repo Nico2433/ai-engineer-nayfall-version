@@ -113,7 +113,7 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 - **Recipe furnaces.** With `RECIPE_FURNACES=1`, 20 of 62 jobs are red because the scenes make furnaces by script with no recipe or look them up by type. Set the recipes there, so that a real fault can't hide behind one.
 - **Landfill by robots.** Where robots lay the landfill and the engineer places the building on it, the building can still be skipped (`job/kind_ghosts.lua`).
 - **A herd close in front.** Enemies within about 10 to 20 tiles ahead, with the spot past them, count as already on the engineer: it warns and goes. Ask "not ahead" of units within reach too (`knowledge/calm_walk.lua`).
-- **Units that pass the turrets.** No way of clearing counts what the nests' units do to the engineer, only what worms do. Two nests with 14 medium and big biters about, heavy armor, no shield, eight plays each: a siege with a gun of 36 tiles lost the engineer 8 times, the assault 7, a siege with a gun of 70 3; the estimate allowed all three. It counts only the kind a nest sends most (`enemies.spawned`), and 3 of the 14 were big biters, which the turrets' rounds can't hurt by its own sums. Counting them alone isn't the mend: where the rounds hurt nothing, a siege lays three turrets "as a wall" (`combat/clear_estimate.lua`, `combat/turret_need.lua`).
+- **Units that pass the turrets.** A siege and an assault count what worms do to the engineer, not what the nests' units do (on foot and in a vehicle they are counted). Two nests with 14 medium and big biters about, heavy armor, no shield, eight plays each: a siege with a gun of 36 tiles lost the engineer 8 times, the assault 7, a siege with a gun of 70 3; the estimate allowed all three. Since then it warns that it may die when its turrets' rounds don't hurt something there. It counts only the kind a nest sends most (`enemies.spawned`), and 3 of the 14 were big biters, which the turrets' rounds can't hurt by its own sums. Counting them alone isn't the mend: where the rounds hurt nothing, a siege lays three turrets "as a wall" (`combat/clear_estimate.lua`, `combat/turret_need.lua`).
 - **Reload under attack.** Eight medium biters at four empty turrets 50 tiles away still killed the engineer about half the time in the reported trial. Compare the walk time with how long the empty turrets will last (`combat/reload_safety.lua`).
 
 ## Production
@@ -207,7 +207,6 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 ### Walking and danger (left by the 0.3.0 reviews)
 
 - **In, bitten, out, in again.** On the way past firing worms to a far chest it flees, takes the job up again, three or four times, and can die. What bit it should be known when the order is taken up, and a second flight should end it, saying what is in the way.
-- **A siege's walk to its safe spot** is judged by what stands near the way as it sets out, not by what comes out before it arrives.
 - **The walk back for a siege's turrets crosses burning ground.** A leap asks the ground; the walk that picks the turrets up afterwards doesn't (4 health lost in a scene; `combat/clear_stages.lua`, `recover`).
 - **Idle within a worm's reach.** When a job ends and none follows, it stays where a worm reaches until the first hit, flees and goes back.
 - **One finder for the way round.** `knowledge/calm_round` has a walk's search and a clear's wider one; measure the wider one for walks too.
@@ -223,7 +222,8 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 - A guest's clear opens the gear chests, as the owner's does; the owner's to decide.
 - The rifle can fire at a big enemy 7 tiles off while others bite.
 - A lone spidertron's rockets are judged launcher by launcher, so a clear can refuse as too few with plenty held.
-- Caught by biters before a siege is up, it falls back and the clear ends, instead of laying its turrets where it stands.
+- Caught by biters while it still fetches and crafts for a siege, it falls back and the clear ends. Once on its way to the stand it lays its turrets where it stands.
+- A siege's estimate of a wide group can say "from 72 tiles" where the stand was asked at 67. The figure is measured to the nest or worm nearest where the engineer set out, the stand from the nearest of all (`siege_summary`; `clear_siege_spot` `positions`; read, not replayed).
 
 ### Arming and gear (left by the 0.3.0 reviews)
 

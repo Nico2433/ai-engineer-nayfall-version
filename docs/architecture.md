@@ -120,8 +120,9 @@ As of 0.3.0. An engine here **evaluates** (says how things are), **decides** (sa
 | What is fired at, with which gun | `crew/shot`; `crew/engineer_reflex` | shot decides; the reflex holds the trigger and the gun in hand |
 | Which guns are carried, with which rounds | `combat/gear`, `combat/wear` | gear decides; wear puts it on |
 | Whether a fight on foot is won, how many turrets it takes | `combat/match`, `combat/turret_need` | evaluate |
+| How a clear takes a nest, and whether it may die there | `combat/clear_estimate` | evaluates and decides. Where a siege stands and leaps to is `combat/clear_siege_spot`'s and `clear_siege_leap`'s |
 | Who sees to an attack, with how many turrets | `combat/guards` | decides; keep-busy makes the trip (`auto/autopilot_defend`) |
-| Getting away | `combat/defense_reaction` | decides and acts |
+| Getting away | `combat/defense_reaction` | decides and acts. A siege steps out of a reach and off fire by itself (`combat/clear_siege`) |
 | Turrets' rounds, damaged buildings | `combat/defense_upkeep`, `combat/mend` | decide and act |
 
 | Layer | Today |
