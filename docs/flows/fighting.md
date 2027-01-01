@@ -42,6 +42,8 @@ flowchart TD
 | `turret`, `use` | `combat/defense_reaction.lua` `loaded_turret`, `drop_turrets` | `defense/chased`, `defense/fights` |
 | `stand` | `combat/defense_reaction.lua` `stance` | `evade/standing` |
 
+A target in its gun's reach sends it off before a hit only when something within 32 tiles would attack it. While it helps somebody it follows ([following](moving.md#coming-to-somebody-and-following)), only what can bite it counts: within a second, or within two when that is after it, with the worms that reach it and another force's guns. It puts no turrets down until something hits it, and where moving would gain nothing it stays and helps (`combat/defense_reaction.lua` `counted`, `spares`; `defense/helpevade`, `defense/helpnoturrets`).
+
 In a vehicle's seat only a hit on the vehicle counts. A ride is then set aside and it drives away from them (`defense/ride-hit`); a drive somewhere goes on.
 
 By itself it fires at another force's player only once that player has hit it or the vehicle it sits in, not for being at war with their force, and not at the rest of their side (`crew/shot.lua`; `defense/whofires`).
