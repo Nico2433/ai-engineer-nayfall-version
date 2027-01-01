@@ -23,7 +23,7 @@ function M.hold_line(rec)
   local reach = v and M.vehicle_range(v) or select(2, arms.launcher(e.get_inventory(defines.inventory.character_guns), ammo.name))
   if arms_line.ours_about(e, (reach or 40) + 4) and not F.shoot_guard(rec, ammo.name, e.shooting_state.position) then
     e.shooting_state = {state = defines.shooting.not_shooting}
-    rec.shooting, rec.refused = nil, game.tick
+    rec.shooting = nil
   end
 end
 
