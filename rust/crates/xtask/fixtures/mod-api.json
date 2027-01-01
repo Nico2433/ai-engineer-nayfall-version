@@ -1497,6 +1497,7 @@
     "gap": "function",
     "leap_spot": "function",
     "least_reach": "function",
+    "movers": "function",
     "off_fire": "function",
     "positions": "function",
     "safe_names": "function",

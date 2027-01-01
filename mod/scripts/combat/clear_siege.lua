@@ -74,13 +74,6 @@ local function name_support(job, e, first)
   end
   job.siege.filtered = not area and job.siege.support or nil
 end
-local function movers(e, range)
-  local out = {}
-  for _, u in ipairs(defense.hostile_near(e, range)) do
-    if enemies.moves(u.type) then out[#out + 1] = u end
-  end
-  return out
-end
 -- Its own turrets right beside it shutting a way the path finder won't give (between two it can walk out, and `walkable.flood`
 -- says so, yet no path is given from there; a straight step only presses into them). In quiet, the nearest one is taken up, to
 -- be asked again: one at a time, so no more than opens the way. True when one was.
@@ -88,7 +81,7 @@ local BOXED = 3 -- tiles to its box: a turret farther off than this walls nobody
 local PRESSED = 30 -- ticks a straight step may go without moving the body
 local function free_way(rec, job)
   local e = rec.entity
-  if movers(e, QUIET_TILES)[1] then return false end
+  if siege_spot.movers(e, QUIET_TILES)[1] then return false end
   local near, nd
   for _, t in ipairs(job.turrets or {}) do
     local d = t.valid and siege_spot.gap(e.position, t.position, t)
@@ -258,7 +251,7 @@ local function seen_by(rec, job)
     for _, u in ipairs(s.seen.list) do if u.valid then out[#out + 1] = u end end
     return out, s.seen.met, s.seen.reached
   end
-  for _, u in ipairs(movers(e, QUIET_TILES)) do
+  for _, u in ipairs(siege_spot.movers(e, QUIET_TILES)) do
     if util.distance(u.position, e.position) <= enemies.notice(u.prototype) then out[#out + 1] = u end
   end
   local met = out[1] == nil or match.meets(rec, out, "together") == true
@@ -468,7 +461,7 @@ local function meet(rec, job, coming)
 end
 -- On to the next stand (`leap`), or what that waits for. True when that is what this tick is for.
 local function go_on(rec, job, left, arm)
-  local coming = movers(rec.entity, QUIET_TILES)
+  local coming = siege_spot.movers(rec.entity, QUIET_TILES, job.siege)
   if arm and coming[1] then return false end -- (its gun has targets: it fires on meanwhile)
   local to, why = leap.ready(rec, job, left, coming[1] ~= nil, arm)
   if arm and why == "wait" then return false end
@@ -566,7 +559,7 @@ function stages.siege_fire(rec, job)
   end
   if not target and job.siege.early then
     -- (Laid short of the stand: what comes is met here. With nothing on the move near, they are taken back and it goes on.)
-    local coming = movers(e, QUIET_TILES)
+    local coming = siege_spot.movers(e, QUIET_TILES, job.siege)
     if coming[1] then return meet(rec, job, coming) end
     if job.siege.leaps and go_on(rec, job, left) then return end
     siege_end(rec, job)
