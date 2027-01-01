@@ -129,6 +129,22 @@ local function barred(rec, job, at)
   return true
 end
 
+-- A leg to the edge (`held_back`'s). Turned back, any other walk goes to its turrets; this one stops where it stands: what was
+-- judged is the rest of the way, not this ground. Refused or stopped, it is asked again after ASK_AGAIN (`edge.till`), as a barred
+-- way is, and fires from here meanwhile; what does come to this ground is the escape's. Not where a worm or gun reaches it: there
+-- it walks on, as it was turned.
+local function to_edge(rec, job, edge)
+  if game.tick < (edge.till or 0) then return end
+  local refused = toward(rec, job, edge.spot)
+  local turned = job.turned
+  if turned and turned.why.code == "turned_death" and calm.may(rec.entity, rec.entity.position, "reload").go then
+    job.walk, job.turned = nil, nil
+    engineer.running(rec, job) -- (no turrets gone back to: nothing holds its fire)
+  elseif not refused then return end
+  engineer.halt(rec)
+  edge.till = game.tick + ASK_AGAIN
+end
+
 local EDGE_TICKS = 30 -- the edge of what reaches the spot behind them is looked for this often
 -- While who it follows attacks nests or worms (knowledge/struck) it goes no nearer than where none reaches: behind them when
 -- that spot is out of reach, else as far as that on the way there. Their hits over, the edge stays until nothing reaches that spot,
@@ -141,18 +157,22 @@ local function held_back(rec, job, at)
   if not edge or game.tick - edge.tick >= EDGE_TICKS or util.distance(edge.at, at) > FOLLOW_MOVED then
     local spot = behind(e.surface, e.name, at, e.position)
     local out = calm.may(e, spot, "reload").go -- (out of the worms' reach)
-    edge = {tick = game.tick, at = {x = at.x, y = at.y}}
+    edge = {tick = game.tick, at = {x = at.x, y = at.y}, till = job.edge and job.edge.till}
     -- (Begun with it already in a reach, behind somebody who stands in one: out of it first, and it helps from there.)
     edge.out = helping and calm.way_out(e, job.edge and job.edge.out) or nil
     if edge.out then edge.spot = edge.out
     elseif not (out and helping) then edge.spot = calm.short_of(e, spot, out) or util.pos(e.position) end
+    -- (Worked out from where it stands, the spot shifts a little each time, and another target is another walk, which stands
+    -- still until its path is found: the one it is walking to is kept while the new one is no farther off than that.)
+    local was = job.edge and job.edge.spot
+    if was and edge.spot and util.distance(was, edge.spot) <= FOLLOW_SLACK then edge.spot = was end
     if out and not helping and util.distance(edge.spot, spot) <= FOLLOW_SLACK then edge = nil end
     job.edge = edge
     if not edge then return false end
   end
   if not edge.spot then return false end
   if util.distance(e.position, edge.spot) > FOLLOW_SLACK then
-    if toward(rec, job, edge.spot) then edge.spot = util.pos(e.position) end
+    to_edge(rec, job, edge)
   elseif job.walk then engineer.halt(rec) job.walk = nil end
   return true
 end
