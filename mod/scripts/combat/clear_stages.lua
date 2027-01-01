@@ -315,23 +315,25 @@ end
 -- The support turrets and their rounds are fetched before the siege (clear_support named them), then the siege goes on as it was
 -- planned: the fight isn't judged afresh, from wherever the trip ended. Chased, a chest emptied or the setting off: it goes on with
 -- what it has (bitten: hurt's to say, as anywhere). What it took is noted as lent (kit_lent gives it back).
-local function fetch_over(job)
+local function fetch_over(rec, job)
   if job.obtain and job.obtain.current then jobs.release(job.obtain.current) end
+  defense.kit.lent_taken(rec)
   job.obtain, job.fetching = nil, nil
 end
 function stages.siege_fetch(rec, job)
-  if hurt(rec, job) then return fetch_over(job) end
+  if hurt(rec, job) then return fetch_over(rec, job) end
   if defense.kit.chased(rec) then
-    fetch_over(job)
+    fetch_over(rec, job)
     return next_stage(job, "siege_prepare")
   end
   if job.obtain and not obtain.tick(rec, job) then return end
+  defense.kit.lent_taken(rec) -- (which chests the last one came out of)
   local want = job.fetching and table.remove(job.fetching, 1)
   if not want then
-    fetch_over(job)
+    fetch_over(rec, job)
     return next_stage(job, "siege_prepare")
   end
-  defense.kit.lend(rec, want.item, want.count, want.chest)
+  defense.kit.lend(rec, want.item, want.count, want.chests)
   obtain.start(rec, job, {item = want.item, need = want.count, row = want.row or "gear"})
 end
 function stages.flee(rec, job)

@@ -560,6 +560,8 @@ local STAGES = {
     return M.refill(rec, e) -- (own_trips)
   end,
   function(rec, e)
+    -- (The base not read yet: arming and the gun stage would make what may lie there. The pass ends; it is over in seconds.)
+    if not supply.look_over(rec) then return true end
     local before = wearing(e)
     defense.arm(rec, {surplus = true, quiet = true, unread = true})
     say_swaps(rec, e, before)
@@ -630,6 +632,7 @@ function M.forget_missing()
     if d then
       d.kit_run, d.kit_idle, d.kit_moved = nil, nil, nil
       gone.drop_keys(d.taken)
+      gone.drop_keys(d.lent)
       local swapped = d.swapped
       if swapped then
         gone.drop_keys(swapped.items)

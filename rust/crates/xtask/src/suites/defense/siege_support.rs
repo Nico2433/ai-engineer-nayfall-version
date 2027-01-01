@@ -246,6 +246,30 @@ pub(super) async fn siege_support(server: &Server) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     set_kit(server, false).await?;
+    // Taken from two chests: each gets back what came out of it.
+    const SECOND: &str = "local d=s.create_entity{name='steel-chest',position={-4.5,10.5},force='player'} d.insert{name='mortar-turret',count=2} d.insert{name='mortar-bomb',count=40} mod('memory').designate(r,d,'storage') storage.chest2=d";
+    let two = fetch(
+        server,
+        &mut feed,
+        20,
+        "",
+        (-4.5, -10.5),
+        &format!("{MORE_NESTS} {SECOND}"),
+    )
+    .await?;
+    const BOTH: &str = "rcon.print(storage.chest.get_item_count('mortar-turret')..' '..storage.chest2.get_item_count('mortar-turret')..' '..storage.engineers[0].entity.get_item_count('mortar-turret'))";
+    let begin = std::time::Instant::now();
+    while begin.elapsed().as_secs() < 60 && modl(server, BOTH).await?.trim() != "1 2 0" {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    let held = modl(server, BOTH).await?;
+    println!("{case}: two {two}\n{case}: two, back {held}");
+    check_eq!(
+        case,
+        held.trim(),
+        "1 2 0",
+        "each chest gets back what came out of it: {two}"
+    );
     // A rocket turret (36) with the first target 40 from the stand: behind the engineer it would reach nothing.
     let laid = modl(server, "local r=storage.engineers[0] local e=r.entity mod('jobs').cancel(r) r.defense={kit_on=false} \
         e.clear_items_inside() e.teleport({0,0}) for _,n in ipairs({{'gun-turret',1},{'firearm-magazine',20},{'rocket-turret',1},{'rocket',20}}) do e.insert{name=n[1],count=n[2]} end \

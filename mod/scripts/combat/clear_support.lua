@@ -36,8 +36,9 @@ local function base_holds(rec, item, need, by, row)
   local a = supply.where(rec, {item = item, need = need, row = row or "gear", by = by})
   local n = 0
   for _, line in ipairs(a.lines) do n = n + line.avail end
-  local first = a.lines[1]
-  return n, first and {x = first.x, y = first.y, chest = first.entity}, a
+  local first, chests = a.lines[1], {}
+  for _, line in ipairs(a.lines) do chests[#chests + 1] = line.entity end -- (what is taken may come out of any of them)
+  return n, first and {x = first.x, y = first.y, chests = chests}, a
 end
 
 -- Seconds off a siege of `seconds` that `n` turrets take: target by target, the gun's damage a second and theirs on those they
@@ -99,13 +100,13 @@ local function count(e, held, stock, spare, more, targets, seconds, walk, comes_
 end
 
 -- A second stand's worth of front turrets and their rounds (`ask.front`: the siege's plan) for a siege by leaps: the trips for
--- what the pack lacks of them and the base gives ({item, count, x, y, chest}), or nil: nothing lacks, is had, or can be gone for.
+-- what the pack lacks of them and the base gives ({item, count, x, y, chests}), or nil: nothing lacks, is had, or can be gone for.
 function M.second(rec, ask)
   local e, front, want = rec.entity, ask.front, {}
   local function add(item, short)
     if short <= 0 then return end
     local n, place = base_holds(rec, item, short, ask.by)
-    if n > 0 then want[#want + 1] = {item = item, count = math.min(n, short), x = place.x, y = place.y, chest = place.chest} end
+    if n > 0 then want[#want + 1] = {item = item, count = math.min(n, short), x = place.x, y = place.y, chests = place.chests} end
   end
   add(front.turret, 2 * front.n - e.get_item_count(front.turret))
   if want[1] then add(front.tammo, 2 * front.n * front.each - util.turret_spare(e, front.tammo)) end
@@ -197,9 +198,9 @@ function M.support(rec, ask)
       if with then
         local each = math.max(math.min(math.floor((spare + got.n) / with), fires(targets, with, rate, ask.seconds, SPARE)), 1)
         local want = {}
-        if with > held then want[#want + 1] = {item = item, count = with - held, x = place.x, y = place.y, chest = place.chest, row = "support"} end
+        if with > held then want[#want + 1] = {item = item, count = with - held, x = place.x, y = place.y, chests = place.chests, row = "support"} end
         -- (No trip for rounds alone with enough in the pack to fell them all.)
-        if with * each > spare and got.n > 0 and (want[1] or spare < with * fires(targets, with, rate, ask.seconds, 1)) then want[#want + 1] = {item = ammo, count = math.min(with * each - spare, got.n), x = got.place.x, y = got.place.y, chest = got.place.chest, row = "support"} end
+        if with * each > spare and got.n > 0 and (want[1] or spare < with * fires(targets, with, rate, ask.seconds, 1)) then want[#want + 1] = {item = ammo, count = math.min(with * each - spare, got.n), x = got.place.x, y = got.place.y, chests = got.place.chests, row = "support"} end
         if want[1] then
           local way = trip(e, want, spot.stand)
           -- (The kind chosen is used: gone for when the trip is shorter than the siege itself.)
