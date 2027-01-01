@@ -1196,6 +1196,7 @@
     "chase": "number",
     "corpse": "number",
     "foe": "function",
+    "fought": "function",
     "gear": "number",
     "ghosts": "number",
     "give_back": "number",

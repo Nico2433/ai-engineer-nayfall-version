@@ -37,10 +37,19 @@ local OWN_CLOCK = {kit = true, repair = true, upkeep = true}
 local OWN_JUDGE = {rounds = true, shelter = true, sally = true}
 
 -- By whom a walk is judged on its way (knowledge/calm.turns): "trip" to a corpse, "work" of the mod's own, else "order". Nil: by the job itself
--- (OWN_WAY, OWN_JUDGE; the insert of a turret's reload or a list for one under attack, combat/reload_safety), or it is getting away already.
+-- (OWN_WAY, OWN_JUDGE; a reload list's insert into a turret that has something to fight now, knowledge/calm.fought), or it is getting away already.
+-- (Asked at every step of the walk, answered once a second: it reads the enemies round the turret.)
+local function for_fight(rec, top, job)
+  if not ((top.reload or top.under_attack) and job.kind == "insert" and job.target and job.target.valid) then return false end
+  if not job.fought or game.tick - job.fought.tick >= 60 then
+    local units, gun = how_near.fought(rec.entity, job.target)
+    job.fought = {tick = game.tick, is = #units > 0 or gun ~= nil}
+  end
+  return job.fought.is
+end
 local function asker(rec, job)
   local top = rec.job or job
-  if OWN_WAY[top.kind] or OWN_JUDGE[top.defense] or top.reload and job.kind == "insert" or top.under_attack or job.fleeing or job.turned then return nil end
+  if OWN_WAY[top.kind] or OWN_JUDGE[top.defense] or for_fight(rec, top, job) or job.fleeing or job.turned then return nil end
   if job.kind == "recover" then return "trip" end
   return (top.auto or top.block or OWN_CLOCK[top.defense]) and "work" or "order"
 end
