@@ -589,10 +589,10 @@ async fn helpafter(server: &Server) -> R<()> {
 /// Helping, on its way up to the group's reach it fires only at what can bite it within a second (a gun held down slows its walk).
 async fn helpcreep(server: &Server) -> R<()> {
     let _feed = helped(server, "defense-helpcreep", "local e,f=storage.engineers[0].entity,storage.engineers[1].entity e.remove_item{name='rocket-launcher'} e.remove_item{name='rocket',count=40} storage.worm.damage(1,'player','physical',f,f) rcon.print(1)").await?;
-    // (On its way up: it gets there in 80 ticks.)
+    // (On its way up: it gets there in 80 ticks. 15: in the gun's 18 as it walks away, no bite within a second.)
     wait_ticks(server, 20).await?;
     modl(server, "local e=storage.engineers[0].entity storage.biter=e.surface.create_entity{name='big-biter',position={e.position.x-17,e.position.y},force='enemy'} storage.biter.disabled_by_script=true rcon.print(1)").await?;
-    for (off, fires) in [(17, false), (8, true)] {
+    for (off, fires) in [(15, false), (8, true)] {
         modl(server, &format!("local e=storage.engineers[0].entity storage.biter.teleport({{e.position.x-{off},e.position.y}}) rcon.print(1)")).await?;
         modl(server, THEY_HIT).await?;
         let got = firing(server, 20).await?;
@@ -708,10 +708,12 @@ async fn helpflee(server: &Server) -> R<()> {
     modl(server, "local e,f=storage.engineers[0].entity,storage.engineers[1].entity local p=e.position local function big(x) local b=e.surface.create_entity{name='big-biter',position={p.x+x,p.y},force='enemy'} b.disabled_by_script=true b.destructible=false return b end \
       big(-15.8) big(16.8) f.teleport({p.x+18.3,p.y}) f.health=f.max_health*0.4 rcon.print(1)").await?;
     modl(server, THEY_HIT).await?;
-    let got = firing(server, 10).await?;
+    let got = firing(server, 30).await?;
     check!(
         "defense/helpflee",
-        job_of_first(server).await? == "evade" && got["at"]["x"].as_f64() > got["x"].as_f64(),
+        job_of_first(server).await? == "evade"
+            && got["shoot"].as_i64() != Some(0)
+            && got["at"]["x"].as_f64() > got["x"].as_f64(),
         "theirs is on the right: {got}"
     );
     Ok(())
