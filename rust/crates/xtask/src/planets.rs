@@ -99,7 +99,7 @@ pub fn case(name: &str) -> Option<PlanetCase> {
 /// Chunks generated around the spawn (8: Fulgora's starter vault is within 256 tiles).
 pub const RADIUS: i64 = 8;
 /// The Obsidiax version whose first-visit code `setup_obsidiax` copies.
-const OBSIDIAX: &str = "1.0.30";
+const OBSIDIAX: &str = "1.0.31";
 
 /// The server options of a case (`port` of the suite).
 pub fn options(name: &str, port: u16) -> R<StartOptions> {
@@ -270,7 +270,7 @@ pub async fn start_planet<'a>(server: &'a Server, name: &str, app: Option<&str>)
     })
 }
 
-/// What Obsidiax 1.0.30 does on the first player's arrival (its control.lua `initialize_obsidiax`, Any Planet Start branch, and
+/// What Obsidiax 1.0.30 and 1.0.31 do on the first player's arrival (its control.lua `initialize_obsidiax`, Any Planet Start branch, and
 /// `on_player_created`), copied: those functions are local to the mod and need a player. Only what the tests check: the discovery
 /// research, its two storage flags, the starter rock plants and the failed engineer's chest. Not copied: freezing the obsidiax
 /// tiles within 100 and the frozen dark daytime.

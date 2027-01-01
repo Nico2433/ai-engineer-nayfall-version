@@ -6,19 +6,19 @@
 -- puts a hidden 800° heater (obsidiax-heat-pipe) under every building a player or robot builds within 4 tiles of
 -- lava (Chebyshev, from the building's position) and keeps it hot. It ignores script_raised_built, so our
 -- engineer's buildings froze by lava. `built`, `removed` and `tick` do the same for our builds, in our own
--- storage (Obsidiax's is its own). Tied to 1.0.30: with another version the heating is off (logged once per load)
+-- storage (Obsidiax's is its own). Tied to the versions whose control.lua was read (1.0.31's is 1.0.30's): with another the heating is off (logged once per load)
 -- and tick removes the heaters we made, one a tick.
 local M = {name = "obsidiax"}
 
-local VERSION = "1.0.30"
+local VERSIONS = {["1.0.30"] = true, ["1.0.31"] = true}
 local HEATER = "obsidiax-heat-pipe"
 local HOT = 800
 
 local version = script.active_mods["obsidiax"]
-local heating = version == VERSION
+local heating = VERSIONS[version] == true
 if not heating then
   log("AI Engineer: Obsidiax " .. tostring(version) .. " is loaded, but heating our engineer's builds by lava is "
-    .. "tied to Obsidiax " .. VERSION .. " (scripts/compat/obsidiax.lua): off")
+    .. "tied to Obsidiax 1.0.30 and 1.0.31 (scripts/compat/obsidiax.lua): off")
 end
 
 -- Obsidiax's is_obsidiax: the obsidiax surface, or nauvis under Space Is Fake with its map set to obsidiax.
