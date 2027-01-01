@@ -13,7 +13,7 @@ A goal with a place on a bus, or with one bus near home, becomes a block: machin
 ```mermaid
 flowchart TD
   ask([A goal for an item]):::start --> place{Was a place named, or pinged?}:::ask
-  place -->|yes| there{A bus within 8 tiles of it?}:::ask
+  place -->|yes| there{A bus there, or beside it?}:::ask
   there -->|no| column([The usual goal, saying why]):::good
   there -->|yes| may{May it take the base's production?}:::ask
   may -->|no| no([Refused: ping the bus, or turn the setting on]):::bad

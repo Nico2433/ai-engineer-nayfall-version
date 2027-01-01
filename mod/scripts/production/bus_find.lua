@@ -13,9 +13,10 @@ local LONG = 12 -- tiles a line of a bus runs at least
 local BROKEN = 6 -- tiles a run may miss belts (a dive, a splitter) and go on
 local APART = 3 -- rows between two neighbouring lines, at most (two free tiles)
 local READS = 48 -- places read at most, nearest first
+local BESIDE = 4 -- of them for a mark beside a bus
 
-local function belts(surface, force, center, limit)
-  return {type = "transport-belt", force = force, position = center, radius = M.RADIUS, limit = limit}
+local function belts(surface, force, center, limit, radius)
+  return {type = "transport-belt", force = force, position = center, radius = radius or M.RADIUS, limit = limit}
 end
 
 -- How many belts, undergrounds and splitters `force` has within RADIUS of `center`: whether what was read there has changed.
@@ -102,15 +103,33 @@ local function places(s)
   return out
 end
 
--- One place: the bus there, kept when it carries something and isn't one already found.
-local function read(s, place)
-  local bus = bus_read.read(s.surface, s.force, place)
-  if not bus then return end
-  local items = {}
-  for _, l in ipairs(bus.lines) do
+-- The bus at `place` and the items on it; nil when there is none or it carries nothing.
+local function carrying(s, place)
+  local bus, items = bus_read.read(s.surface, s.force, place), {}
+  for _, l in ipairs(bus and bus.lines or {}) do
     for _, name in pairs(l.lanes) do items[name] = true end
   end
-  if not next(items) then return end
+  if next(items) then return bus, items end
+end
+
+-- The bus that runs beside `at`, within `tiles` of it, and the place on it nearest `at`: of those nearest, the one with the most lines,
+-- or nil. In one go: so few belts lie that near.
+function M.beside(surface, force, at, tiles)
+  local s = M.start(surface, force, at)
+  for _, belt in ipairs(surface.find_entities_filtered(belts(surface, force, at, nil, tiles))) do sort(s, belt) end
+  local best, on
+  for k, place in ipairs(places(s)) do
+    if k > BESIDE then break end
+    local bus = carrying(s, place)
+    if bus and not (best and #best.lines >= #bus.lines) then best, on = bus, {x = place.x, y = place.y} end
+  end
+  return best, on
+end
+
+-- One place: the bus there, kept when it isn't one already found.
+local function read(s, place)
+  local bus, items = carrying(s, place)
+  if not bus then return end
   local first = bus_read.center(bus, bus.extent.from, bus.lines[1].y)
   local key = bus.dir .. ":" .. first.x .. ":" .. first.y
   if s.seen[key] then return end
