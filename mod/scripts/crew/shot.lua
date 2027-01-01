@@ -511,12 +511,7 @@ local function biting(rec, at, round, range)
   end
   return out[1] and threat.priority(out, e.position, threat.worn(e), nil, range) or nil
 end
--- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are; `ask.hurt`: they are under
--- BADLY_HURT). The loaded gun worth the most against the worm of the group (the nest, with none) is kept for the group: what can
--- bite it is shot with another. Else, they badly hurt, what bites them; else the group's target (line, worm, nearest); either with
--- the best of the guns that reach it from here. None reaches: its own defence, without the kept one.
--- While no gun reaches the group it is coming up to it, and a gun held down slows the walk: of the units only what could bite it
--- within a second is shot, else what bites who it follows, badly hurt.
+-- Coming up to a group no gun of its reaches yet: a gun held down slows the walk, so only what could bite it within a second.
 local function nearing(rec, from, range)
   local out = {}
   for _, u in ipairs(roaming(rec, from, range)) do
@@ -526,6 +521,10 @@ local function nearing(rec, from, range)
 end
 local function nearest_of(rec, row, _, range) return geometry.nearest(row.who(rec, rec.entity.position, range), rec.entity.position) end
 local NEARING = {who = nearing, order = nearest_of, gun = best}
+-- Helping who it follows (`ask.group`: the nests and worms they hit; `ask.with`: where they are; `ask.hurt`: they are under
+-- BADLY_HURT). The loaded gun worth the most against the worm of the group (the nest, with none) is kept for the group: what can
+-- bite it is shot with another. Else, they badly hurt, what bites them; else the group's target (line, worm, nearest); either with
+-- the best of the guns that reach it from here. None reaches: its own defence, without the kept one; walking up, NEARING's.
 local function kept(rec, row, ask)
   local e = rec.entity
   local guns, widest, round = ready(rec)
@@ -544,7 +543,7 @@ local function kept(rec, row, ask)
   end
   if not reaches then
     local theirs = ask.hurt and not bites_now(rec, e.position, 1) and biting(rec, ask.with, round, widest)
-    return theirs and shot_at(rec, guns, theirs) or best(rec, NEARING, own and #guns > 1 and {without = own.slot} or nil)
+    return theirs and shot_at(rec, guns, theirs) or best(rec, e.walking_state.walking and NEARING or DEFENCE, own and #guns > 1 and {without = own.slot} or nil)
   end
   if not own then return best(rec, DEFENCE) end
   if own.count * (prototypes.item[own.ammo].magazine_size or 1) < FEW then
@@ -557,7 +556,8 @@ local function kept(rec, row, ask)
   local target = ask.hurt and biting(rec, ask.with, round, widest)
     or row.order(rec, row, {from = ask.from, range = widest, ammo = own.ammo, group = ask.group})
   return target and shot_at(rec, guns, target) or best(rec, DEFENCE, other)
-end-- Getting away while who it follows is badly hurt (`ask.with`: where they are): with nothing that could bite it within a second,
+end
+-- Getting away while who it follows is badly hurt (`ask.with`: where they are): with nothing that could bite it within a second,
 -- what bites them comes first, at whatever its guns reach.
 local function fleeing(rec, row, ask)
   if ask and ask.with and not bites_now(rec, rec.entity.position, 1) then
