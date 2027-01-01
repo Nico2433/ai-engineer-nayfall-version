@@ -433,19 +433,27 @@ end
 -- The nearest ground out of every worm's and gun's reach for `e`, standing in one: ring by ring, straight away from what reaches it
 -- first, then to each side, and by a way that takes it no farther into any. `kept`: the spot it is walking to, kept while it is still
 -- out. Nil: it is in no reach, or there is none within OUT_MOST tiles.
-local OUT_STEP, OUT_MOST = 3, 48
+local OUT_STEP, OUT_MOST, SHIFT = 3, 48, 2
 function M.way_out(e, kept)
   local here = e.position
   local foes = enemies.near(e.surface, e.force, here, OUT_MOST + 64, GUNS)
   local thing = passed({here, here}, foes)
   if not thing then return nil end
   if kept and not passed({kept, kept}, foes) then return kept end
+  -- (Each read once, and the spots then weighed by arithmetic: with 60 worms and none out of reach, `passed` a spot cost 6-8 ms.)
+  local circles = {}
+  for i, f in ipairs(foes) do circles[i] = {at = f.position, r = M.reach(f)} end
+  local function inside(p, by)
+    for _, c in ipairs(circles) do if geometry.distance(p, c.at) < c.r - by then return true end end
+  end
   local away = math.atan2(here.y - thing.position.y, here.x - thing.position.x)
   for d = OUT_STEP, OUT_MOST, OUT_STEP do
     for _, turn in ipairs({0, 45, -45, 90, -90, 135, -135}) do
       local a = away + math.rad(turn)
-      local p = e.surface.find_non_colliding_position(e.name, {x = here.x + d * math.cos(a), y = here.y + d * math.sin(a)}, 2, 0.5)
-      if p and not passed({p, p}, foes) and not passed({here, p}, foes, nil, here) then return p end
+      local spot = {x = here.x + d * math.cos(a), y = here.y + d * math.sin(a)}
+      -- (Free ground is looked for within SHIFT of the spot: one that far inside a reach has none outside it.)
+      local p = not inside(spot, SHIFT) and e.surface.find_non_colliding_position(e.name, spot, SHIFT, 0.5)
+      if p and not inside(p, 0) and not passed({here, p}, foes, nil, here) then return p end
     end
   end
 end
