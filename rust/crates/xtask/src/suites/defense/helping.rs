@@ -1,6 +1,8 @@
 //! Helping who it follows: whose hits on a nest or a worm say that they are attacking (knowledge/struck). `CASE=struck`.
 use super::*;
 
+mod audit;
+
 /// Engineer 0 follows engineer 1, a worm and a nest side by side and a nest far off; each look starts with nothing remembered.
 const SCENE: &str = "local r,o=storage.engineers[0],storage.engineers[1] local e,f=r.entity,o.entity local s=e.surface mod('jobs').cancel(r) r.job=nil \
   local function enemy(n,x) local u=s.create_entity{name=n,position={x,30},force='enemy'} u.disabled_by_script=true return u end \
@@ -707,6 +709,7 @@ async fn helpflee(server: &Server) -> R<()> {
 }
 
 pub(super) async fn cases(session: &Session) -> R<()> {
+    audit::cases(session).await?;
     if wanted("helpevade") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpevade)

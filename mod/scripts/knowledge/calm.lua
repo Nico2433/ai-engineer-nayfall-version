@@ -430,6 +430,26 @@ local function reload_row(e, to, o)
   return {go = thing == nil, thing = thing}
 end
 
+-- The nearest ground out of every worm's and gun's reach for `e`, standing in one: ring by ring, straight away from what reaches it
+-- first, then to each side, and by a way that takes it no farther into any. `kept`: the spot it is walking to, kept while it is still
+-- out. Nil: it is in no reach, or there is none within OUT_MOST tiles.
+local OUT_STEP, OUT_MOST = 3, 48
+function M.way_out(e, kept)
+  local here = e.position
+  local foes = enemies.near(e.surface, e.force, here, OUT_MOST + 64, GUNS)
+  local thing = passed({here, here}, foes)
+  if not thing then return nil end
+  if kept and not passed({kept, kept}, foes) then return kept end
+  local away = math.atan2(here.y - thing.position.y, here.x - thing.position.x)
+  for d = OUT_STEP, OUT_MOST, OUT_STEP do
+    for _, turn in ipairs({0, 45, -45, 90, -90, 135, -135}) do
+      local a = away + math.rad(turn)
+      local p = e.surface.find_non_colliding_position(e.name, {x = here.x + d * math.cos(a), y = here.y + d * math.sin(a)}, 2, 0.5)
+      if p and not passed({p, p}, foes) and not passed({here, p}, foes, nil, here) then return p end
+    end
+  end
+end
+
 -- A waypoint round what reaches the way of `e` to `to`, or nil. By who asks: "clear" (`but`: the group it dashes at, {[unit number] =
 -- true}): each nest and worm by M.reach, both sides tried. (A walk's is calm_round.way_round, asked as its path is judged.)
 function M.round(e, to, who, about_way)
