@@ -87,4 +87,4 @@ keep-fed fuel	own belt	not
 keep-fed fuel	own chest 300 off	told
 keep-fed fuel	own car	told
 keep-fed fuel	kit chest	silent
-keep-fed fuel	given chest 300 off	not
+keep-fed fuel	given chest 300 off	told
