@@ -17,10 +17,15 @@ local function off_line(ent, from, ax, ay, len)
   return (bx * ax + by * ay) / len, math.abs(bx * ay - by * ax) / len
 end
 
+-- What of ours moves by itself: it may walk into a line of fire held open, and a round that reaches it is never a pellet too many.
+local MOVES = {"character", "car", "spider-vehicle", "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon"}
+local moves = {}
+for _, t in ipairs(MOVES) do moves[t] = true end
 -- Whether something of ours stands in the way of pellets fired from the engineer at `position` (`spread`: how wide they scatter
 -- there): within a cone from half a tile wide at the muzzle. Only what they collide with (`strikes`, threat.ammo): robots fly over it.
--- They fly on past the target, as far as the gun `reach`es (a shotgun's always do). And they are as wide as `spread` from the
--- target on: no narrower than the real cone, whether the shot is aimed there or at the end of its reach.
+-- What moves by itself counts as far as the gun `reach`es (a shotgun's pellets always fly on that far), and they are as wide as
+-- `spread` from the target on: no narrower than the real cone, aimed there or at the end of its reach. A building counts just past
+-- the target and in half that width: a stray pellet on a wall is nothing, not firing while it is bitten is its life.
 function M.own_in_line(e, position, spread, strikes, reach)
   local ax, ay = position.x - e.position.x, position.y - e.position.y
   local len = math.sqrt(ax * ax + ay * ay)
@@ -30,9 +35,10 @@ function M.own_in_line(e, position, spread, strikes, reach)
   for _, ent in ipairs(e.surface.find_entities_filtered{position = mid, radius = far / 2 + spread + 4, force = enemies.spared(e.force)}) do
     if ent ~= e and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
       local along, off = off_line(ent, e.position, ax, ay, len)
-      if along > 0.5 and along < far then
+      local moving = moves[ent.type]
+      if along > 0.5 and along < (moving and far or len + 4) then
         local half = math.max((ent.tile_width or 1), (ent.tile_height or 1)) / 2
-        if off < half + 0.2 + spread * math.min(along / len, 1) and struck(ent, strikes) then return true end
+        if off < half + 0.2 + spread * math.min(along / len, 1) * (moving and 1 or 0.5) and struck(ent, strikes) then return true end
       end
     end
   end
@@ -41,7 +47,6 @@ end
 
 -- Whether anything of ours that moves by itself, besides the engineer and what it rides, is within `radius` of it: somebody who may
 -- walk into a line of fire held open.
-local MOVES = {"character", "car", "spider-vehicle", "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon"}
 function M.ours_about(e, radius)
   for _, other in ipairs(e.surface.find_entities_filtered{type = MOVES, position = e.position, radius = radius, force = enemies.spared(e.force)}) do
     if other ~= e and other ~= e.vehicle then return true end

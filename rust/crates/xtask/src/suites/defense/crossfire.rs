@@ -69,6 +69,30 @@ pub(super) async fn crossfire(server: &Server) -> R<()> {
         "big-biter firearm-magazine",
         "not silent with a gun that may fire"
     );
+    // (vi) A wall of ours far behind what bites it is no reason to hold fire: a building is counted only just past the target.
+    set(shotgun, 1.5, None).await?;
+    modl(server, "local e=storage.engineers[0].entity e.surface.create_entity{name='stone-wall',position={e.position.x+11.5,e.position.y},force=e.force} rcon.print(1)").await?;
+    watch().await?;
+    let got = modj(server, SEEN).await?;
+    println!("crossfire: {got}");
+    check!(
+        "defense/crossfire",
+        got["rounds"].as_i64() < Some(200),
+        "a wall far behind: {got}"
+    );
+    // (vii) Helping, the launcher kept for the worm: the shotgun refused, the submachine gun takes it, not the kept one.
+    stage(server, at, "{'shotgun',1},{'piercing-shotgun-shell',20},{'submachine-gun',1},{'firearm-magazine',20},{'rocket-launcher',1},{'rocket',20}").await?;
+    let got = modl(server, "local r=storage.engineers[0] local e=r.entity local s,p=e.surface,e.position r.defense.calm_until=game.tick+100000 r.engage=nil if storage.other and storage.other.valid then storage.other.destroy() end \
+      local function one(n,x,y,f) local u=s.create_entity{name=n,position={p.x+x,p.y+y},force=f} if f=='enemy' then u.disabled_by_script=true end return u end \
+      storage.other=one('character',7.5,1.1,e.force) one('big-biter',4.4,0,'enemy') one('small-biter',-3.6,0,'enemy') local worm=one('medium-worm-turret',0,-30,'enemy') \
+      local got=mod('engineer').choose(r,'helping',{group={worm},with=storage.other.position,from=p,hurt=false}) local a=e.get_inventory(defines.inventory.character_ammo)[e.selected_gun_index] \
+      rcon.print(tostring(got.target and got.target.name)..' '..(a.valid_for_read and a.name or '-'))").await?;
+    check_eq!(
+        "defense/crossfire",
+        got.trim(),
+        "big-biter firearm-magazine",
+        "the kept gun stays kept"
+    );
     // (iv) Nobody on the line: the shotgun fires.
     set(shotgun, 10.0, Some((4.0, 9.0))).await?;
     watch().await?;

@@ -329,6 +329,21 @@ local function engaged(rec, row, index, range)
   end
   return geometry.nearest(row.who(rec, e.position, range), e.position)
 end
+-- Who counts for cutting into a job's shot: everything hostile that walks about, and that it may fire at.
+local function moving(rec, from, range)
+  local e, out = rec.entity, {}
+  for _, u in ipairs(enemies.near(e.surface, e.force, from, range)) do
+    if enemies.moves(u.type) and M.may_shoot(rec, u) then out[#out + 1] = u end
+  end
+  return out
+end
+-- Whether somebody can bite whoever stands at `at` (it, who it follows): dealt with before what is being attacked.
+local function bites_now(rec, at, round)
+  for _, u in ipairs(moving(rec, at, threat.bite_range())) do
+    if threat.can_bite(u, at, round) then return true end
+  end
+  return false
+end
 -- `target` with the gun worth the most against it of those that reach it from here; nil when none does.
 local function shot_at(rec, guns, target)
   local e = rec.entity
@@ -353,23 +368,21 @@ local function best(rec, row, ask)
   local range = arms.range_with(gunproto.attack(gun.prototype), ammo.name)
   local target = row.order(rec, row, index, range)
   -- (Area weapons stay quiet with its own buildings in their blast.)
-  -- (Refused, another loaded gun that may fire at it takes it.)
+  -- (Refused, another loaded gun that may fire at it takes it: the one kept for something else only when no other may, and
+  -- something can bite it.)
   if target and not M.clear_to_fire(rec, ammo.name, target.position) then
-    local got = shot_at(rec, (ready(rec, index)), target)
+    local free, kept_gun = {}, {}
+    for _, s in ipairs((ready(rec, index))) do
+      local to = s.slot == (ask and ask.without) and kept_gun or free
+      to[#to + 1] = s
+    end
+    local got = shot_at(rec, free, target) or kept_gun[1] and bites_now(rec, e.position, 1) and shot_at(rec, kept_gun, target)
     if got then return got end
     target = nil
   end
   -- (Rounds a siege counts on are its own: `reserved`.)
   if target and F.reserved(rec) == ammo.name then target = nil end
   return {target = target, slot = index, range = range, held = rec.engage}
-end
--- Who counts for cutting into a job's shot: everything hostile that walks about, and that it may fire at.
-local function moving(rec, from, range)
-  local e, out = rec.entity, {}
-  for _, u in ipairs(enemies.near(e.surface, e.force, from, range)) do
-    if enemies.moves(u.type) and M.may_shoot(rec, u) then out[#out + 1] = u end
-  end
-  return out
 end
 -- The one that matters most to what is worn (threat.priority).
 local function priority(rec, row, ask)
@@ -489,13 +502,6 @@ local function spare(rec, _, ask)
 end
 local DEFENCE = {who = roaming, order = engaged, gun = best} -- on foot, by itself
 local FEW = 10   -- rounds left in the gun kept for them: under this they are for its own life
--- Whether somebody can bite whoever stands at `at` (it, who it follows): dealt with before what is being attacked.
-local function bites_now(rec, at, round)
-  for _, u in ipairs(moving(rec, at, threat.bite_range())) do
-    if threat.can_bite(u, at, round) then return true end
-  end
-  return false
-end
 -- Of those who can bite whoever stands at `at` within a round, the one that matters most to what is worn, among those a gun of
 -- `rec`'s reaches from here.
 local function biting(rec, at, round, range)
