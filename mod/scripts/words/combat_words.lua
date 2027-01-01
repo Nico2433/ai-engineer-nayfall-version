@@ -291,6 +291,15 @@ return {
     ", but a wider ring was measured to lose turrets to spitters (the turrets stop covering each other), so the ring stays at the radius asked" end,
   spacing_no_splash = function() return "tight: the enemies expected have no splash (melee or single-target)" end,
   -- `power`: the turret that needs a pole with power.
+  -- Turrets laid whose rounds aren't gone for (defense_fortify, defense_result). `death`: an order's way, refused only as that.
+  fortify_will_be_empty = function(r, to, say)
+    return r.n .. " turret(s) will stand empty for now: the rounds are at (" .. r.at.x .. ", " .. r.at.y .. "), and going there " ..
+      (r.death and "is sure death" or "is too dangerous") .. " (" .. say(r.because, to) .. "). I load them by myself once the way is free"
+  end,
+  fortify_empty = function(r)
+    return r.n .. " turret(s) stand empty: the rounds are at (" .. r.at.x .. ", " .. r.at.y .. ") and I didn't go (" .. r.why ..
+      "). I load them by myself once the way is free"
+  end,
   fortify_no_spot = function(r) return "no free spot within " .. r.tiles .. " tiles of the " .. r.shape .. (r.off_planned and ", off planned ground" or "") ..
     (r.power and (" where a pole with power reaches (" .. r.power .. " needs power)") or "") end,
   vehicle_direct_kept = function(r) return r.keep .. " of " .. r.of .. " " .. r.vehicle .. " guns stay on " .. r.ammo ..

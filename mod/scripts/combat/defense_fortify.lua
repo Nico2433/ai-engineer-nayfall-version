@@ -3,6 +3,8 @@
 local barred = require("scripts.core.barred")
 local util = require("scripts.core.util")
 local words = require("scripts.words.init")
+local how_near = require("scripts.knowledge.calm")
+local jobs_policy = require("scripts.job.jobs_policy")
 local claims = require("scripts.production.claims")
 local geometry = require("scripts.core.geometry")
 local handcraft = require("scripts.core.handcraft")
@@ -658,6 +660,26 @@ function M.fortify(rec, args)
   for _, item in ipairs(names) do take_for(item, need_items[item]) end
   if wall_item and wall_count > 0 then take_for(wall_item, wall_count) end
   if gate_item and gates > 0 then take_for(gate_item, gates) end
+  -- (Rounds only at a chest whose way is refused: the turrets are laid all the same, and it is said now what will be missing. The
+  -- question is the one the trip asks: an order's, or the mod's own work's.)
+  do
+    local who = jobs_policy.by_itself(rec) and "work" or "order"
+    local have, refused, empty, used = {}, nil, 0, 0
+    for _, t in ipairs(takes) do
+      local may = need_items[t.item] and how_near.may(e, {x = t.x, y = t.y}, who)
+      if may and not may.go then refused = refused or {at = {x = t.x, y = t.y}, item = t.item, v = may.v}
+      elseif may then have[t.item] = (have[t.item] or 0) + t.count end
+    end
+    for _, st in ipairs(refused and steps or {}) do
+      if st.action == "insert" and st.item == refused.item then
+        if packed(st.item) + (have[st.item] or 0) - used <= 0 then empty = empty + 1 end
+        used = used + st.count
+      end
+    end
+    if empty > 0 then
+      notes[#notes + 1] = words.say({code = "fortify_will_be_empty", n = empty, at = refused.at, death = who == "order", because = how_near.sight(refused.v)})
+    end
+  end
   if #takes > 0 and #steps > 0 then
     -- (A bundle is the position of its first step: they all move down by the steps put in front.)
     for _, st in ipairs(steps) do if type(st.bundle) == "number" then st.bundle = st.bundle + #takes end end

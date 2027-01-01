@@ -162,6 +162,17 @@ function M.plates_for_rounds(rec)
   end
   return false
 end
+-- Whether the rounds of `steps` hang on a take from a chest it was refused or turned back from, the way there refused still,
+-- with none of them in the pack: then it looks again later and doesn't set out.
+local function barred(rec, e, steps)
+  local refused = false
+  for _, s in ipairs(steps) do
+    if s.action == "take" and how_near.still_refused(rec, s) then refused = true
+    elseif s.action == "insert" and e.get_item_count(s.item) > 0 then return false end
+  end
+  return refused
+end
+
 local function upkeep(rec, e)
   local turrets = owned(rec, TURRET_TYPES)
   local arty = owned(rec, ARTILLERY_TYPES)
@@ -317,6 +328,7 @@ local function upkeep(rec, e)
   for _, f in ipairs(fed) do serve(steps, f.l, f.insert) end
   if #steps > 0 then
     if stays then d.held = true return end -- (it holds rounds for them and stays where it is)
+    if barred(rec, e, steps) then d.next_upkeep = game.tick + steps_job.UNSAFE return end
     -- (Past 20 steps the rest waits for the next round.)
     steps_job.cap(steps)
     jobs.start(rec, "upkeep", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
@@ -355,10 +367,7 @@ local function upkeep(rec, e)
     local fetch, name = ammo_upgrade.fetch_rounds(rec, lacking, math.min(lacks, 20))
     if fetch then
       if stays then d.held = true return end
-      -- (A chest it was refused or turned back from, the way there refused still: it looks again, and doesn't set out.)
-      for _, s in ipairs(fetch) do
-        if s.action == "take" and how_near.still_refused(rec, s) then d.next_upkeep = game.tick + steps_job.UNSAFE return end
-      end
+      if barred(rec, e, fetch) then d.next_upkeep = game.tick + steps_job.UNSAFE return end
       jobs.start(rec, "upkeep", {steps = fetch, tolerant = true, defense = "upkeep", describe = "fetching what it takes to make " .. name .. " for the turrets"})
       d.short, d.next_upkeep = nil, game.tick + 300
       return

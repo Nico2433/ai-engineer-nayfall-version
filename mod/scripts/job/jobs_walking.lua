@@ -37,10 +37,10 @@ local OWN_CLOCK = {kit = true, repair = true, upkeep = true}
 local OWN_JUDGE = {rounds = true, shelter = true, sally = true}
 
 -- By whom a walk is judged on its way (knowledge/calm.turns): "trip" to a corpse, "work" of the mod's own, else "order". Nil: by the job itself
--- (OWN_WAY, OWN_JUDGE; a turret's reload or one under attack, combat/reload_safety), or it is getting away already.
+-- (OWN_WAY, OWN_JUDGE; the insert of a turret's reload or a list for one under attack, combat/reload_safety), or it is getting away already.
 local function asker(rec, job)
   local top = rec.job or job
-  if OWN_WAY[top.kind] or OWN_JUDGE[top.defense] or top.reload or top.under_attack or job.fleeing or job.turned then return nil end
+  if OWN_WAY[top.kind] or OWN_JUDGE[top.defense] or top.reload and job.kind == "insert" or top.under_attack or job.fleeing or job.turned then return nil end
   if job.kind == "recover" then return "trip" end
   return (top.auto or top.block or OWN_CLOCK[top.defense]) and "work" or "order"
 end

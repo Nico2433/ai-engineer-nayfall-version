@@ -190,6 +190,7 @@ On `live-2318` (profiled 2026-12-31) a science pack no bus can hang took 1,102 m
 - **The siege's side on equal rounds.** One tile of the side asked for sends it to the far side, and the comment says otherwise (`combat/clear_siege_spot.lua`).
 - **A fight's word told twice:** as it turns, and in the report after.
 - **Fortify makes what it lacks.** Of the base's stock `fortify` takes turrets, rounds and walls that lie ready; walls it would have to make of the base's bricks are left out and named as missing (owner's save, 2026-12-28: 6,000 bricks in chests, no walls). Have it gather and craft them first, as a clear does (`plan_gather`).
+- **Turrets nobody can load, with enemies near.** `fortify` lays them all the same when the only rounds are at a chest whose way is refused, and says so (`defense_fortify`); empty ones only get eaten. Decide whether not to lay them while enemies are within reach of the ring (proposed 2026-12-31; new behaviour, the owner decides).
 - **Cease-fire.** Check shelter when our guns won't fire, `fortify` and its advice, and a cease-fire set during a clear. Check hostile tanks and spidertrons with drivers or remotes as well as fixed guns.
 - **Other forces' guns.** Check arrival on uncharted ground and routes past 13 guns over 72 tiles. The short row in `defense/gpast` and `defense/gring` doesn't prove either.
 - **Lightning.** Hold long automatic supply and upkeep walks at night without a rod or cover. Keep player requests and a goal's own work separate from those trips.
