@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 
 /// The cases of this file that were asked for.
 pub(super) async fn cases(session: &Session) -> R<()> {
@@ -765,19 +766,46 @@ async fn siege_follow(server: &Server) -> R<()> {
     );
     server.lua("game.speed=2 rcon.print(1)").await?;
     // The first nest down: the rockets and the other gun are gone, and a biter of it stands beside the second.
-    const FIRST: &str =
-        "local n=0 for _,t in ipairs(storage.first) do if t.valid then n=n+1 end end rcon.print(n)";
-    for _ in 0..600 {
-        if modl(server, FIRST).await?.trim() == "0" {
+    // (Looked for and done in one call, the game run ten ticks at a time however loaded the host is: once it has set off for the second, rockets gone are a siege run dry.)
+    let first = format!(
+        "for _,t in ipairs(storage.first) do if t.valid then rcon.print('') return end end \
+         local r=storage.engineers[0] local e={E} e.get_inventory(defines.inventory.character_ammo)[2].clear() e.remove_item{{name='rocket',count=1000}} e.get_inventory(defines.inventory.character_guns)[1].clear() \
+         local u=e.surface.create_entity{{name='small-biter',position={{80,48}},force='enemy'}} u.disabled_by_script=true rcon.print(tostring(r.job and r.job.stage))"
+    );
+    let mut stage = String::new();
+    for _ in 0..1800 {
+        stage = modl(server, &first).await?;
+        if !stage.trim().is_empty() {
             break;
         }
-        wait_ticks(server, 30).await?;
+        modl(
+            server,
+            "game.tick_paused=true game.ticks_to_run=10 rcon.print(1)",
+        )
+        .await?;
+        server
+            .until_every(
+                "ten ticks run",
+                60.0,
+                Duration::from_millis(5),
+                async || {
+                    Ok(
+                        (server.lua("rcon.print(game.ticks_to_run)").await?.trim() == "0")
+                            .then_some(()),
+                    )
+                },
+            )
+            .await?;
     }
-    modl(server, &format!(
-        "local e={E} e.get_inventory(defines.inventory.character_ammo)[2].clear() e.remove_item{{name='rocket',count=1000}} e.get_inventory(defines.inventory.character_guns)[1].clear() \
-         local u=e.surface.create_entity{{name='small-biter',position={{80,48}},force='enemy'}} u.disabled_by_script=true rcon.print(1)"
-    ))
-    .await?;
+    modl(server, "game.tick_paused=false rcon.print(1)").await?;
+    println!("{case}: the rockets gone in stage {}", stage.trim());
+    check!(
+        case,
+        !stage.trim().is_empty()
+            && !stage.starts_with("siege_muster")
+            && !stage.starts_with("siege_approach"),
+        "gone before it sets off for the second: {stage}"
+    );
     server.lua("game.speed=10 rcon.print(1)").await?;
     feed.until(server, "the clear job", 600.0, |f| {
         f.count("job_done") > done || f.count("job_failed") > failed
