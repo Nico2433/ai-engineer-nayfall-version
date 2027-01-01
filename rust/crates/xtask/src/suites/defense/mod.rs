@@ -70,6 +70,7 @@ mod seat;
 mod siege;
 mod siege_acid;
 mod siege_far;
+mod siege_follow;
 mod siege_guns;
 mod siege_mends;
 mod siege_muster;
