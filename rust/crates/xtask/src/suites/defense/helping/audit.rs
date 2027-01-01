@@ -1,4 +1,4 @@
-//! Helping who it follows, what a reading of the code found (`CASE=helpinside,helpfew`).
+//! Helping who it follows, what a reading of the code found (`CASE=helpinside,helpfew,helpwalks`).
 use super::*;
 
 /// The cases of this file that were asked for.
@@ -16,6 +16,11 @@ pub(super) async fn cases(session: &Session) -> R<()> {
     if wanted("helpfew") {
         session
             .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpfew)
+            .await?;
+    }
+    if wanted("helpwalks") {
+        session
+            .server(StartOptions::port(ports::DEFENSE_BYSTANDERS), helpwalks)
             .await?;
     }
     Ok(())
@@ -97,6 +102,34 @@ async fn helpfew(server: &Server) -> R<()> {
             && got["slot"] == got["rockets"]
             && got["few"] == json!(false),
         "fifty rockets are not few: {got}"
+    );
+    Ok(())
+}
+
+/// On the way to the edge, from far off and off the eight directions, it keeps to a walk while the edge moves little (7 walks
+/// here; 18 with one for every look).
+async fn helpwalks(server: &Server) -> R<()> {
+    let _feed = helped(server, "defense-helpwalks", "local e,f=storage.engineers[0].entity,storage.engineers[1].entity f.teleport({16,0}) e.teleport({-47,-31}) \
+        storage.walks=0 rcon.print(1)").await?;
+    const LOOK: &str = "local r=storage.engineers[0] local w=r.job and r.job.walk if w and w~=storage.last then storage.walks=storage.walks+1 storage.last=w end \
+        local edge=r.job and r.job.edge local U=mod('util') \
+        rcon.print(helpers.table_to_json{walks=storage.walks,left=edge and edge.spot and U.distance(r.entity.position,edge.spot) or 999})";
+    let mut got = json!(null);
+    for i in 0..120 {
+        if i % 10 == 0 {
+            they_hit(server).await?;
+        }
+        wait_ticks(server, 5).await?;
+        got = modj(server, LOOK).await?;
+        if got["left"].as_f64() < Some(1.5) {
+            break;
+        }
+    }
+    println!("helpwalks: {got}");
+    check!(
+        "defense/helpwalks",
+        got["left"].as_f64() < Some(1.5) && got["walks"].as_i64() <= Some(9),
+        "there, on few walks: {got}"
     );
     Ok(())
 }
