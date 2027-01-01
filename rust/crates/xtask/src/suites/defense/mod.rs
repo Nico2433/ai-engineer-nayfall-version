@@ -112,7 +112,6 @@ use kitnext::*;
 use layout::*;
 use mends::*;
 use natives::*;
-use pellets::*;
 use perf::*;
 use powered::*;
 use reach::*;
