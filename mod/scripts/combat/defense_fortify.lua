@@ -627,6 +627,7 @@ function M.fortify(rec, args)
     notes[#notes + 1] = "no ammo for the " .. item .. " is safe where it stands: " .. off.ammo .. " would reach " .. off.hits
   end
   -- Turrets already standing are topped up (with ammo whose blast fits where each stands).
+  local loaded = {} -- (the top-ups of those that hold rounds: by step)
   for _, t in ipairs(existing) do
     if t.type == "ammo-turret" then
       local standing = arms.turret_ctx(e.force, t.prototype, {surface = e.surface, at = t.position, self = t, enemies = {}})
@@ -639,6 +640,7 @@ function M.fortify(rec, args)
       local n = ammo_count(t)
       if name and standing and n < each and not arms.too_wide(name, standing.room) then
         steps[#steps + 1] = {action = "insert", item = name, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", bundle = #steps + 1}
+        if n > 0 then loaded[steps[#steps]] = true end
         need_items[name] = (need_items[name] or 0) + (each - n)
       end
     end
@@ -664,16 +666,24 @@ function M.fortify(rec, args)
   -- question is the one the trip asks: an order's, or the mod's own work's.)
   do
     local who = jobs_policy.by_itself(rec) and "work" or "order"
-    local have, refused, empty, used = {}, nil, 0, 0
+    local have, lacking, refused, empty = {}, {}, nil, 0
     for _, t in ipairs(takes) do
       local may = need_items[t.item] and how_near.may(e, {x = t.x, y = t.y}, who)
-      if may and not may.go then refused = refused or {at = {x = t.x, y = t.y}, item = t.item, v = may.v}
+      if may and not may.go then
+        if prototypes.item[t.item].type == "ammo" then
+          lacking[t.item], refused = true, refused or {at = {x = t.x, y = t.y}, v = may.v}
+        end
       elseif may then have[t.item] = (have[t.item] or 0) + t.count end
     end
-    for _, st in ipairs(refused and steps or {}) do
-      if st.action == "insert" and st.item == refused.item then
-        if packed(st.item) + (have[st.item] or 0) - used <= 0 then empty = empty + 1 end
-        used = used + st.count
+    -- (A turret it won't have is none that stands empty, nor is one that holds rounds already.)
+    local left, unlaid = {}, {}
+    local function holds(item) left[item] = left[item] or packed(item) + (have[item] or 0) return left[item] end
+    for i, st in ipairs(refused and steps or {}) do
+      if st.action == "place" then
+        if holds(st.item) > 0 then left[st.item] = left[st.item] - 1 else unlaid[i] = true end
+      elseif st.action == "insert" and lacking[st.item] and not unlaid[st.bundle] then
+        if holds(st.item) <= 0 and not loaded[st] then empty = empty + 1 end
+        left[st.item] = left[st.item] - st.count
       end
     end
     if empty > 0 then
