@@ -265,3 +265,48 @@ pub(super) fn tough_nest_fixture() -> (String, Vec<(String, String)>) {
         ],
     )
 }
+
+/// Two nests with big biters about and only rounds that don't hurt one: the first answer and its estimate say it may die, by
+/// what and with which rounds. With small ones about, which they do hurt, nothing of the sort. It refuses nothing.
+pub(super) async fn may_die(server: &Server) -> R<()> {
+    let case = "defense/siegeleap";
+    let mut feed = kitnext::world(server).await?;
+    for (biter, warned) in [("big-biter", true), ("small-biter", false)] {
+        // (No damage research: with all of it a yellow magazine hurts a big biter too.)
+        answer(server, &format!("e.force.set_ammo_damage_modifier('bullet',0) e.force.set_turret_attack_modifier('gun-turret',0) e.clear_items_inside() e.get_inventory(defines.inventory.character_guns).clear() e.get_inventory(defines.inventory.character_ammo).clear() \
+            for _,i in ipairs({{{{'rocket-launcher',1}},{{'rocket',200}},{{'gun-turret',10}},{{'firearm-magazine',200}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+            for _,p in ipairs({{{{100,0}},{{108,6}}}}) do s.create_entity{{name='biter-spawner',position=p,force='enemy'}}.disabled_by_script=true end \
+            for i=1,3 do s.create_entity{{name='{biter}',position={{96,i*3}},force='enemy'}}.disabled_by_script=true end rcon.print('{{}}')")).await?;
+        feed.poll().await?;
+        let started = tool(&feed, "clear", json!({"x": 104, "y": 3})).await?;
+        let first = &started["first"];
+        println!("{case}: may die {biter} {first}");
+        let says = |v: &Value| {
+            v.as_str()
+                .is_some_and(|w| w.contains(biter) && w.contains("firearm-magazine"))
+        };
+        if warned {
+            check!(
+                case,
+                says(&first["warning"]) && says(&first["estimate"]["warning"]),
+                "it may die, said in the answer and the estimate: {started}"
+            );
+            check!(
+                case,
+                started["set_off"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("may die")),
+                "and to its owner as it sets off: {started}"
+            );
+        } else {
+            check!(
+                case,
+                !first.is_null()
+                    && first["warning"].is_null()
+                    && first["estimate"]["warning"].is_null(),
+                "rounds that hurt what is there: nothing said: {started}"
+            );
+        }
+    }
+    Ok(())
+}

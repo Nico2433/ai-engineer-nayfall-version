@@ -671,7 +671,7 @@ local function atomic_plan(rec, group)
   return {gun = gun, ammo = ammo, quality = quality, range = range, radius = radius, fetch = fetch, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
     spawners = best.spawners, worms = best.worms, n = 0, each = 0}
 end
-local function choose(rec, job, group)
+local function choose_way(rec, job, group)
   local reasons = {}
   -- A vehicle named (clear's `vehicle`): it is the way, or the job says why not.
   if job.vehicle_only then
@@ -744,6 +744,33 @@ local function choose(rec, job, group)
     reasons = rest
   end
   return nil, {code = "reasons_joined", list = reasons}, nearest
+end
+-- A clear counts what worms do to the engineer, not what the nests' units do: where one standing about, or one they send, isn't
+-- hurt at all by the rounds of the turrets it stands behind (the turret count's own sums), it may die.
+local function unhurt(e, group, proto, ammo)
+  local turret = prototypes.entity[proto]
+  local stats = threat.shot_stats(e.force, gunproto.attack(turret), ammo, proto)
+  local about, asked = foes(e, group), {}
+  for _, t in ipairs(group) do
+    for _, u in ipairs(fired_at(e, roamers(e, t.position, ROAMER_SEEN))) do about[#about + 1] = {proto = u.prototype, n = 1} end
+  end
+  for _, f in ipairs(about) do
+    local name = f.proto.name
+    if f.proto.type ~= "unit-spawner" and f.proto.type ~= "turret" and not asked[name] then
+      asked[name] = true
+      if not fight({{proto = f.proto, n = 1}}, ammo, stats.rate, stats.mult, threat.resistances(turret)) then return {code = "may_die", by = name, ammo = ammo} end
+    end
+  end
+end
+-- The way (choose_way), and with the two that stand behind turrets whether it may die there: said, nothing refused.
+local function choose(rec, job, group)
+  local found = table.pack(choose_way(rec, job, group))
+  local plan = found[1]
+  if plan and (plan.method == "siege" or plan.method == "turrets") then
+    plan.may_die = unhurt(rec.entity, group, plan.proto, plan.tammo or plan.ammo)
+    if plan.may_die and plan.estimate then plan.estimate.warning = words.say(plan.may_die) end
+  end
+  return table.unpack(found, 1, found.n)
 end
 
 ---------------------------------------------------------------------------

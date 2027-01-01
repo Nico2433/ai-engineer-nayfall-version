@@ -127,6 +127,9 @@ return {
   assault_crowd = function(r) return "the assault needs " .. r.n .. " turrets at once" end,
   assault_quicker = function() return "the assault crosses no reach and needs few turrets: it costs less than a siege from this near" end,
   siege_first = function() return "it is taken first when my gun reaches well past all of them and has rounds enough: a siege never stands in any reach" end,
+  may_die = function(r)
+    return "I may die there: " .. r.ammo .. " doesn't hurt a " .. r.by .. ", and what the nests' units do to me isn't counted. Better rounds or more damage research is what helps"
+  end,
   on_vehicle_way = function(r) return "the " .. r.name .. " at " .. serpent.line(r.at) .. " is on a vehicle's straight way: clear it first" end,
   -- What a vehicle holds (`held`: clear_vehicle.held_report's list, or nil where it has no gun) and why some of it can't go in.
   veh_held = function(r, to, say)

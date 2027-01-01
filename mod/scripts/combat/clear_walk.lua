@@ -118,6 +118,7 @@ local function announce(rec, job, plan, group)
     end
     against = nests .. " nests and " .. worms .. " worms at " .. geometry.short_text(util.pos(alive(group)[1].position))
   else against = "the loose units there" end
+  if plan.may_die then risk = (risk and (risk .. "; ") or "") .. words.say(plan.may_die) end
   job.set_off = "Setting off against " .. against .. ": " .. how .. "." .. (risk and (" Risk: " .. risk .. ".") or "")
   gui.tell(rec, job.set_off)
   return job.set_off

@@ -170,6 +170,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
           {{code = "assault_cant"}, "the assault can't be done"},
           {{code = "assault_way_unsafe"}, "the way to the assault's spot is not safe"},
           {{code = "siege_first"}, "it is taken first when my gun reaches well past all of them and has rounds enough: a siege never stands in any reach"},
+          {{code = "may_die", by = "big-biter", ammo = "firearm-magazine"}, "I may die there: firearm-magazine doesn't hurt a big-biter, and what the nests' units do to me isn't counted. Better rounds or more damage research is what helps"},
           {{code = "on_vehicle_way", name = "big-worm-turret", at = {x = 1.5, y = -2}}, "the big-worm-turret at {x = 1.5, y = -2} is on a vehicle's straight way: clear it first"},
           {{code = "nor_remnants", because = "None found", other = {code = "remnants_left", n = 2}}, "None found. Nest remnants that give it: 2 more lie where I don't go (by enemy nests, or out of reach): left there"},
           {{code = "grid_roboport_idle"}, "a roboport with no construction robots to charge stays out"},

@@ -74,6 +74,7 @@ pub(super) async fn cases(session: &Session) -> R<()> {
                 .server(o, async |s| siege_mends::over_acid(s, mode).await)
                 .await?;
         }
+        session.server(options(), siege_mends::may_die).await?;
         session.server(options(), siege_mends::wide_group).await?;
         let mut o = options();
         o.fixture_mods = vec![siege_supplies::stopped_fixture()];
