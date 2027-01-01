@@ -243,7 +243,7 @@ One dive passes `floor((reach + 1) / 3)` lines: 2, 2, 3 and 4 for reach 5, 7, 9 
 - **Taken** = what the takers hanging downstream of those belts really took over that minute, plus `takes` of our blocks not measured yet.
 - **Left** = made − taken, per item, shared over its lines that stood **backed up** at the mark (`bus_meter`). A line that isn't full has nothing to spare.
 - **Asked** = the takers at full speed. When asked plus the block exceeds made, the goal says it in one sentence and is built all the same.
-- A rate asked for that doesn't fit, with something to spare, is built for what does fit and says the figure. With nothing to spare it is refused (nothing built), saying what to add:
+- A rate asked for that doesn't fit, with something to spare, is built for what does fit and says the figure. With less than one machine takes, from a tenth of it on, the smallest block goes up, and it says what part of the time the line keeps it busy. With nothing to spare it is refused (nothing built), saying what to add:
 > RATE_LIMIT: the lines leave 0.00/s at most: copper-plate. copper-plate gives 0.0/s to spare, the block needs 3.7/s; one more copper-plate smelter block fills it. …
 - **After the taps,** two game minutes are measured and the goal completes with the real rate. Short, it names the item whose branch into the block stands unfilled (not the ones the block stopped using), what reaches it, what it needs and what to add:
 > … copper-plate gives 2.6/s to spare, the block needs 3.7/s: it runs at 1.3/s; one more copper-plate smelter block fills it

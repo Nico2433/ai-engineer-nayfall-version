@@ -47,8 +47,8 @@
 1 destroy job/put_down: stays, because it is the item entity it just moved into the pack
 1 destroy job/kind_place: stays, because it is the drill it placed this tick when its chest can't go in; the item was not taken
 4 destroy job/travel_ride: stays, because they are its own copy rocket, and the pod on arrival
-2 destroy production/block_build: stays, because they are the block's own ghosts
 3 destroy production/block_parts: stays, because they are the block's own ghosts (others' are marked `theirs` and left)
+2 orders job/put_down: stays, because it is the trees under its own ghosts, marked as the game marks them for a blueprint a player forces down, and let go with the ghosts
 1 seat crew/ship: stays, because it seats the engineer as a cargo pod's passenger
 1 seat job/travel_ride: stays, because it leaves the pod on arrival
 1 enemy combat/clear_estimate: stays, because is_enemy is the engine's answer, cease-fire and friends included

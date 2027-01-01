@@ -7,10 +7,12 @@ local geometry = require("scripts.core.geometry")
 local calm = require("scripts.knowledge.calm")
 local words = require("scripts.words.init")
 local jobs = require("scripts.job.jobs")
+local put_down = require("scripts.job.put_down")
 local gui = require("scripts.ui.gui")
 local parts = require("scripts.knowledge.parts")
 local ledger = require("scripts.knowledge.goals_ledger")
 local roster = require("scripts.crew.roster")
+local stopped = require("scripts.crew.stopped")
 local bus_read = require("scripts.production.bus_read")
 
 local P = {}
@@ -21,6 +23,7 @@ P.TRIES = 5 -- jobs started again for what one left unbuilt
 local TRIES = P.TRIES
 local GETTING = 30 * 60 * 60 -- how long parts being got hold off giving up
 local RETRY = 600 -- ticks between them
+local ROBOTS = 2 -- tries the robots have their share in
 local PARTS_RETRY, PARTS_WAIT = 120, 36000 -- ticks between two looks for the taps' parts, and without one more of them
 local CHEST_SLOTS = 10
 
@@ -135,6 +138,17 @@ P.quality_for = quality_for
 -- player's: used, never taken away.
 function P.ours(b, ghost) return (ghost.tags or {}).aie_block == b.id end
 
+-- What grows or lies under a ghost of the block's is marked with it, and kept to be left alone if the ghosts are taken away.
+function P.cut(b, ghost)
+  b.cut = b.cut or {}
+  for _, thing in ipairs(put_down.mark(ghost)) do b.cut[#b.cut + 1] = thing end
+end
+
+local function uncut(b)
+  put_down.unmark(b.cut, b.force)
+  b.cut = nil
+end
+
 -- The ghosts at `position`, of `name` and `force` alone where they are said.
 local function ghosts_at(surface, position, name, force)
   return surface.find_entities_filtered{type = "entity-ghost", ghost_name = name, position = position, force = force}
@@ -143,6 +157,7 @@ end
 -- The ghosts of `b` still unbuilt taken away: those in `list` but a player's found on a part's spot, and any of its own on
 -- a spot of the block (a part that died since the last look).
 function P.scrap(b, list)
+  uncut(b)
   for _, g in ipairs(list or {}) do
     if g.valid and not (b.theirs and b.theirs[g.unit_number]) then g.destroy{raise_destroy = true} end
   end
@@ -176,6 +191,7 @@ local function ghost_of(b, rec, goal, t)
   if not ghost and util.can_build(surface, e.force, name, t.position, t.dir) then
     ghost = surface.create_entity{name = "entity-ghost", inner_name = name, quality = quality, force = e.force,
       position = t.position, direction = t.dir * 4, type = t.type, tags = {aie_block = b.id}, raise_built = true}
+    if ghost then P.cut(b, ghost) end
   end
   if ghost and t.recipe then ghost.set_recipe(t.recipe) end
   return ghost
@@ -251,20 +267,28 @@ function P.arrived(b, rec)
   return rec.entity.get_item_count(need) > 0 or jobs.to_hand(rec)(need, false, 1) > 0
 end
 
--- Somebody else standing on one of the ghosts `left`, as a reason, or nil: no try of the engineer's builds it till they step off.
-local function stood_on(rec, left)
-  for _, g in ipairs(left) do
-    local box = geometry.footprint(g.ghost_prototype, g.position, util.direction_index(g.direction) or 0, 0)
-    for _, body in ipairs(g.surface.find_entities_filtered{area = box, type = "character"}) do
-      if body ~= rec.entity then
-        local who = body.player and body.player.name
-        for _, other in pairs(not who and storage.engineers or {}) do
-          if other.entity == body then who = roster.label(other) end
-        end
-        return {code = "block_stood_on", who = who or "somebody", name = g.ghost_name, at = util.pos(g.position)}
+-- Somebody else standing on one of the ghosts `left`, as a reason, or nil: nothing is built there till they step off. An engineer
+-- at nothing is sent off it and isn't told of (one told to stop stays where it is): second, true.
+local function stood_on(b, rec, left)
+  local bodies, out, sent = {}, nil, nil
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    if other ~= rec and other.entity and other.entity.valid then bodies[#bodies + 1] = {body = other.entity, rec = other, who = roster.label(other)} end
+  end
+  for _, player in ipairs(rec.entity.force.connected_players) do
+    if player.character then bodies[#bodies + 1] = {body = player.character, who = player.name} end
+  end
+  for _, x in ipairs(bodies) do
+    for _, g in ipairs(x.body.surface == rec.entity.surface and left or {}) do
+      local box = geometry.footprint(g.ghost_prototype, g.position, util.direction_index(g.direction) or 0, 0)
+      if geometry.overlaps(box, x.body.bounding_box) then
+        local spot = x.rec and not (x.rec.job or stopped.holds(x.rec, "orders") or ordered(x.rec)) and put_down.off(x.body, box)
+        if spot then start_job(b, x.rec, "walk", {x = spot.x, y = spot.y, near = 0.5}) sent = true break end
+        out = out or {code = "block_stood_on", who = x.who, name = g.ghost_name, at = util.pos(g.position)}
       end
     end
   end
+  return out, sent
 end
 
 -- The `build` phase: the ghosts built by hand, then each machine given its recipe.
@@ -280,10 +304,13 @@ function P.build(b, rec)
     -- (Tries are of a job that built nothing.)
     if b.left_at and #left < b.left_at then b.tries = 0 end
     if b.tried and game.tick - b.tried < RETRY then return end
+    local stood, sent
+    if b.tries > 0 then stood, sent = stood_on(b, rec, left) end
+    if sent then b.tries = 0 end
     if b.tries >= TRIES then
       -- (Nothing was built for the enemies there or on the way, or for somebody standing on it: tried on as long as they are, and said once.)
       local way = calm.may(rec.entity, left[1].position, "work", {stay = 1, back = true})
-      local why = not way.go and {code = "block_enemies", because = calm.sight(way.v)} or stood_on(rec, left)
+      local why = not way.go and {code = "block_enemies", because = calm.sight(way.v)} or stood
       if why then
         if not b.told_way then
           gui.note(rec.id, words.say(way.go and {code = "block_waits_body", goal = b.goal, because = why}
@@ -310,8 +337,10 @@ function P.build(b, rec)
     end
     b.tries, b.tried, b.left_at = b.tries + 1, game.tick, #left
     local at = left[1].position
-    return start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = left, goal = b.goal_id, blueprint = {name = b.goal, ghosts = #left}})
+    -- (What the robots were left and didn't build either, it builds itself.)
+    return start_job(b, rec, "ghosts", {x = at.x, y = at.y, radius = 64, only = left, goal = b.goal_id, by_hand = b.tries > ROBOTS or nil, blueprint = {name = b.goal, ghosts = #left}})
   end
+  uncut(b)
   -- Every ghost is gone: built, taken away, or built and lost since.
   local e = rec.entity
   b.ghosts, b.ghost_t = {}, {}

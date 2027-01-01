@@ -11,6 +11,7 @@ local jobs_ghost_rules = require("scripts.job.jobs_ghost_rules")
 local by_build_order = require("scripts.job.jobs_policy").by_build_order
 local source = require("scripts.job.blueprint_source")
 local ground = require("scripts.job.ground")
+local put_down = require("scripts.job.put_down")
 local words = require("scripts.words.init")
 
 local M = {}
@@ -399,6 +400,7 @@ function M.ghost(rec, name, position, direction)
     raise_built = true}
   if not ghost then return nil, {code = "nothing_placed", at = position} end
   parts.mark_ghost(ghost)
+  put_down.mark(ghost)
   return ghost
 end
 

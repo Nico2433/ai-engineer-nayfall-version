@@ -11,7 +11,7 @@ use crate::suites::ports;
 use crate::{R, check};
 use serde_json::{Value, json};
 
-pub(super) const NAMES: [&str; 36] = [
+pub(super) const NAMES: [&str; 37] = [
     "power over water",
     "power over too much water",
     "a rare machine lost",
@@ -32,6 +32,7 @@ pub(super) const NAMES: [&str; 36] = [
     "a tap that raises",
     "quiet jobs",
     "somebody standing on it",
+    "trees where robots build",
     "a goal that stood",
     "own research",
     "one graph, one answer",
@@ -103,6 +104,7 @@ pub(super) async fn cases(s: &Session, only: &Selection) -> R<()> {
                     "a tap that raises" => tap(server, true).await,
                     "quiet jobs" => quiet(server).await,
                     "somebody standing on it" => stood_on(server).await,
+                    "trees where robots build" => trees(server).await,
                     "a goal that stood" => stood(server).await,
                     "own research" => research(server).await,
                     "one graph, one answer" => pinned(server).await,
@@ -257,8 +259,8 @@ async fn quiet(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Another engineer idle on the spot of one of its ghosts: the block waits for them by name, never asks for the part it holds, and
-/// goes on once they step off. (Seen by chance in `block-build`.)
+/// Another engineer on the spot of one of its ghosts: told to stop, the block waits for them by name and never asks for the part it
+/// holds; at nothing, they step off and it goes on. (Seen by chance in `block-build`.)
 async fn stood_on(server: &Server) -> R<()> {
     stage(server).await?;
     let (x, y) = mark(&CASES[0]);
@@ -272,7 +274,7 @@ async fn stood_on(server: &Server) -> R<()> {
     modj(server, "local b = mod('block_build').get(storage.block) storage.notes = {} local g = mod('ui.gui') local note = g.note \
         g.note = function(id, t, ...) storage.notes[#storage.notes + 1] = t return note(id, t, ...) end \
         for _, x in ipairs(b.ghosts) do if x.valid and x.ghost_name == 'inserter' then storage.spot = x.position end end \
-        storage.engineers[7].entity.teleport(storage.spot) rcon.print('{}')").await?;
+        storage.engineers[7].entity.teleport(storage.spot) mod('stopped').hold(storage.engineers[7], 'player') rcon.print('{}')").await?;
     let said = server
         .until("the block to say who stands there", 400.0, async || {
             let v = modj(server, "local b = mod('block_build').get(storage.block) local all = table.concat(storage.notes, ' | ') \
@@ -299,9 +301,46 @@ async fn stood_on(server: &Server) -> R<()> {
     );
     modj(
         server,
-        "storage.engineers[7].entity.teleport({20, 60}) rcon.print('{}')",
+        "mod('stopped').let_go(storage.engineers[7]) rcon.print('{}')",
     )
     .await?;
+    wait(server, "the block built", |s| {
+        s["phase"] == json!("measure")
+    })
+    .await?;
+    Ok(())
+}
+
+/// Trees on the block's ground, in reach of a network whose robots build it: a robot can't build over a tree nobody marked, it
+/// hovers there with the part (the owner's bus, 1-1). Cancelled half-way, the trees still standing are nobody's to cut.
+async fn trees(server: &Server) -> R<()> {
+    stage(server).await?;
+    modj(server, "local s, f = game.surfaces[1], game.forces.player \
+        for x = -40, 60, 4 do for y = 5, 62, 3 do s.create_entity{name = 'tree-01', position = {x + 0.3, y + 0.4}} end end \
+        local function make(name, x, y) return s.create_entity{name = name, position = {x, y}, force = f} end \
+        make('electric-energy-interface', 30, 72) make('medium-electric-pole', 27.5, 70.5) \
+        local port = make('roboport', 24, 72) port.insert{name = 'construction-robot', count = 30} \
+        local c = make('passive-provider-chest', 20.5, 70.5) for n, k in pairs({['transport-belt'] = 800, inserter = 200, ['long-handed-inserter'] = 100, \
+          ['assembling-machine-1'] = 60, ['small-electric-pole'] = 100, ['wooden-chest'] = 10}) do c.insert{name = n, count = k} end rcon.print('{}')").await?;
+    later(server, 600).await?;
+    const MARKED: &str = "local n, all = 0, 0 for _, t in ipairs(game.surfaces[1].find_entities_filtered{type = 'tree', area = {{-45, 3}, {65, 64}}}) do all = all + 1 if t.to_be_deconstructed() then n = n + 1 end end rcon.print(helpers.table_to_json({marked = n, trees = all}))";
+    let (x, y) = mark(&CASES[0]);
+    let ask = json!({"item": CASES[0].goal, "x": x, "y": y});
+    let first = goal(server, ask.clone()).await?;
+    remember(server, &first["id"]).await?;
+    wait(server, "its ghosts", |s| s["phase"] == json!("build")).await?;
+    let marked = modj(server, MARKED).await?;
+    goal(server, json!({"action": "cancel", "id": first["id"]})).await?;
+    later(server, 60).await?;
+    let after = modj(server, MARKED).await?;
+    println!("  laid: {marked}, cancelled: {after}");
+    check!(
+        T,
+        marked["marked"].as_i64() > Some(5) && after["marked"] == json!(0),
+        "the trees under its ghosts are marked as a player's would be, and left alone once it is cancelled: {marked} {after}"
+    );
+    let added = goal(server, ask).await?;
+    remember(server, &added["id"]).await?;
     wait(server, "the block built", |s| {
         s["phase"] == json!("measure")
     })

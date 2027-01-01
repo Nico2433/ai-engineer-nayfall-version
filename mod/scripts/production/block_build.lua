@@ -593,9 +593,7 @@ function phases.ghosts(b, rec)
     local there = out or standing(e.surface, e.force, t.name, t.position, t.dir)
     if not there and (not util.can_build(e.surface, e.force, t.name, t.position, t.dir) or claims.ghost_in_way(e.surface, t.name, t.position, t.dir)) then
       -- (Someone built there since the site was chosen: ours go, and another place is looked for, once.)
-      for _, g in ipairs(b.ghosts) do
-        if g.valid then g.destroy{raise_destroy = true} end
-      end
+      block_parts.scrap(b, b.ghosts)
       if b.resited then return blocked(b, {code = "block_built_over", at = t.position}, "NO_ROOM") end
       b.resited, b.todo, b.ghosts = true, nil, nil
       if goal and goal.hung then goal.hung.boxes = {}; goals.touch(goal, rec.id) end
@@ -606,13 +604,12 @@ function phases.ghosts(b, rec)
     local ghost = not there and e.surface.create_entity{name = "entity-ghost", inner_name = t.name, force = e.force, position = t.position,
       direction = t.dir * 4, tags = {aie_block = b.id}, raise_built = true}
     if ghost == nil then
-      for _, g in ipairs(b.ghosts) do
-        if g.valid then g.destroy{raise_destroy = true} end
-      end
+      block_parts.scrap(b, b.ghosts)
       return blocked(b, {code = "block_not_placed", name = t.name, at = t.position})
     end
     if ghost then
       if t.recipe then ghost.set_recipe(t.recipe) end
+      block_parts.cut(b, ghost)
       b.ghosts[#b.ghosts + 1] = ghost
       b.ghost_t = b.ghost_t or {}
       b.ghost_t[#b.ghosts] = i -- (which of b.todo it is: bound once it stands)

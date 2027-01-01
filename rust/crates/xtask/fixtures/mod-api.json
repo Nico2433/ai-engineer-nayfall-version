@@ -906,6 +906,7 @@
     "awaiting": "function",
     "bind_taps": "function",
     "build": "function",
+    "cut": "function",
     "due": "function",
     "in_hole": "function",
     "init": "function",
@@ -4951,7 +4952,10 @@
   },
   "put_down": {
     "clear_at_once": "function",
-    "tick": "function"
+    "mark": "function",
+    "off": "function",
+    "tick": "function",
+    "unmark": "function"
   },
   "raids": {
     "group": "function",

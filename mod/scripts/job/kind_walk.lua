@@ -21,7 +21,7 @@ local function head_for(rec, job, at)
     local spot, warning = check_safe(rec, target, true)
     target, job.warning, job.set_out = spot, warning, util.pos(rec.entity.position)
   else check_spot(rec, target) end
-  job.target, job.radius = target, walk_radius(rec.entity.surface, target)
+  job.target, job.radius = target, at.near or walk_radius(rec.entity.surface, target) -- (`near`: a step aside)
   job.describe = "walking to " .. geometry.short_text(target)
 end
 

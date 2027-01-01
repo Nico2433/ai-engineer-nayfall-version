@@ -47,6 +47,8 @@ flowchart TD
 
 A mark beside the bus, and a bus that lacks something: the usual goal is made there. Where somebody pointed at a bus no block can be hung from and the usual goal is blocked too, the goal stays blocked with the bus's reason (`no_way_either`, `block-bus` "a mark beside").
 
+What grows under its ghosts is marked with them (`put_down.mark`), as the game does for a blueprint a player forces down: a robot can't build over an unmarked tree and hovers there. Cancelled, those marks go too. What the robots were left and didn't build in two tries the engineer builds by hand. Somebody standing on a ghost is waited for by name; an engineer at nothing is sent a step aside (`block-bus` "trees where robots build", "somebody standing on it").
+
 Autopilot doesn't hang blocks by itself: that is switched off in the code (`BY_ITSELF` in `production/block_goal.lua`).
 
 Asked for again, the block that is there answers, whatever place is named, and a paused one goes on; another recipe or side than it has is refused. A blocked one goes on when something of it stands and no other place, recipe or side is named; else it is cancelled and a new one read (`try` in `production/block_goal.lua`, `audit/same_place`). With no place named or pinged and a usual goal for the item there already, nothing is hung.

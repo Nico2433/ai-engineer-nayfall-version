@@ -59,12 +59,12 @@
 1 G job/kind_ghosts: the ghosts a call is about, does the planned thing stand
 4 G job/build_site: what stands on the ground the new building takes, the items lying there, its own ghost on the spot, and what a mod put there in the place of what was built
 2 G job/kind_place: what stands where it places, and the inserter in the gap
-1 G job/put_down: what to clear off the spot it puts a building on
+2 G job/put_down: what to clear off the spot it puts a building on, and off a ghost's
 2 G job/kind_travel: a landing pad, a free spot
 1 G job/kind_walk: a free spot beside who it follows
 4 G knowledge/world_facts: which resources, fluids and kinds of tree, rock and fish are round home, for its brief
 5 G production/belt_line: ground of its belts and drills; its fuel chest
-3 G production/block_parts: does its part or ghost stand here, and who stands on a ghost of its
+2 G production/block_parts: does its part or ghost stand here
 1 G production/block_site: anything solid in its box
 3 G production/claims: its own question: the ghosts of others' plans where a search looks and where a part is about to go, and once those of a save from before the mark
 8 G production/block_taps: the bus belt and its parts at a tile

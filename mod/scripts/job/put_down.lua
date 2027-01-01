@@ -39,6 +39,26 @@ local function next_in_the_way(e, part, rec, skip)
   end
 end
 
+-- The trees and rocks under `ghost` marked to be taken down, as the game does for a blueprint a player forces down: a robot can't
+-- build over one that isn't marked, and hovers there. Returns those it marked, for M.unmark when the ghost is taken away.
+function M.mark(ghost)
+  local out = {}
+  local box = geometry.footprint(ghost.ghost_prototype, ghost.position, util.direction_index(ghost.direction) or 0, 0)
+  for _, thing in ipairs(ghost.surface.find_entities_filtered{area = box, type = {"tree", "simple-entity"}}) do
+    if thing.minable and not thing.to_be_deconstructed() and thing.order_deconstruction(ghost.force) then out[#out + 1] = thing end
+  end
+  return out
+end
+
+function M.unmark(list, force)
+  for _, thing in ipairs(list or {}) do
+    if thing.valid and thing.to_be_deconstructed() then thing.cancel_deconstruction(force) end
+  end
+end
+
+-- Where `body` steps to, off the ground of `box`, or nil.
+function M.off(body, box) return (shut_in.stand(body, box)) end
+
 -- The spot of `part` cleared at once, for what goes in the same tick as the building before it or not at all (a drill's chest).
 function M.clear_at_once(e, part, rec)
   local thing = next_in_the_way(e, part, rec)
