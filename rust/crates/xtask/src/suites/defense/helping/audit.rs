@@ -151,10 +151,12 @@ async fn helpturn(server: &Server) -> R<()> {
         wait_ticks(server, 10).await?;
     }
     let from = modj(server, LOOK).await?["x"].as_f64().unwrap_or(0.0);
+    // (Way enough ahead that the walk's own look falls on the wave before it is there.)
+    let left = modj(server, "local r=storage.engineers[0] local w=r.job and r.job.walk rcon.print(helpers.table_to_json{left=w and w.judged and w.target.x-r.entity.position.x or 0})").await?["left"].as_f64().unwrap_or(0.0);
     check!(
         "defense/helpturn",
-        from > -46.0 && from < -20.0,
-        "on its way to the edge: {from}"
+        left >= 25.0,
+        "on its way to the edge, looked at, with {left:.1} tiles left from {from:.1}"
     );
     modl(server, "local e=storage.engineers[0].entity for i=1,30 do local u=e.surface.create_entity{name='big-biter',position={e.position.x+26+i%3,e.position.y-15+i},force='enemy'} u.disabled_by_script=true end rcon.print(1)").await?;
     let (mut back, mut turned, mut stopped, mut fled) = (from, Value::Null, false, false);
