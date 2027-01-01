@@ -7,6 +7,9 @@ pub(super) async fn cases(session: &Session, options: impl Fn() -> StartOptions)
     if wanted("clearwormfirst") {
         session.server(options(), worm_first).await?;
     }
+    if wanted("clearearly") {
+        session.server(options(), early).await?;
+    }
     Ok(())
 }
 
@@ -66,6 +69,58 @@ async fn worm_first(server: &Server) -> R<()> {
         case,
         how == json!("siege") && left == "0",
         "a siege, and all fall: {how}, {left} left: {end}"
+    );
+    Ok(())
+}
+
+/// A cluster of nests, too much for an assault, at each of `at`; the engineer with rockets, turrets and `pack`.
+async fn clusters(server: &Server, at: &str, pack: &str) -> R<()> {
+    gear(server, 200, 100).await?;
+    modl(server, &format!("local e=storage.engineers[0].entity local s=e.surface game.forces.enemy.set_evolution_factor(0.7,s) \
+        s.request_to_generate_chunks({{80,60}},6) s.force_generate_chunk_requests() \
+        for _,c in ipairs({at}) do for _,x in ipairs({{-8,-4,0,4,8}}) do s.create_entity{{name='biter-spawner',position={{c[1]+x,c[2]}},force='enemy'}}.disabled_by_script=true end end \
+        for _,i in ipairs({{{{'gun-turret',30}},{{'piercing-rounds-magazine',1200}},{pack}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)")).await?;
+    Ok(())
+}
+
+const AT_STAND: &str = "local j=storage.engineers[0].job rcon.print(tostring(j~=nil and j.stage=='siege_fire' and #j.siege.stands==1 ";
+
+/// A stand laid short, whose nest falls from there: the next nest's stand has its walls.
+async fn early(server: &Server) -> R<()> {
+    let case = "defense/clearearly";
+    let feed = kitnext::world(server).await?;
+    clusters(server, "{{80,0},{80,120}}", "{'stone-wall',40}").await?;
+    tool(&feed, "clear", json!({"x": 80, "y": 60, "radius": 80})).await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    until(server, "the first stand", 120.0, &format!("{AT_STAND}))")).await?;
+    // (As one laid short of its stand by biters on the way leaves it; the nest then falls from there.)
+    let first = say(
+        server,
+        "local j=storage.engineers[0].job j.siege.early=true local n=j.siege.walls or 0 \
+        for _,t in ipairs(j.group) do if t.valid then t.destroy() end end rcon.print(n)",
+    )
+    .await?;
+    check!(
+        case,
+        first != "0",
+        "scene: walls at the first stand: {first}"
+    );
+    until(
+        server,
+        "the second stand",
+        120.0,
+        &format!("{AT_STAND}and j.group[1].valid and j.group[1].position.y>60))"),
+    )
+    .await?;
+    let both = say(
+        server,
+        "rcon.print(storage.engineers[0].job.siege.walls or 0)",
+    )
+    .await?;
+    check!(
+        case,
+        both.parse::<i32>().unwrap_or(0) > first.parse::<i32>().unwrap_or(0),
+        "the second stand has walls: {first} after the first, {both} after the second"
     );
     Ok(())
 }

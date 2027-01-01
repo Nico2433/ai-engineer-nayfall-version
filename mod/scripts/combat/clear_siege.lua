@@ -143,7 +143,7 @@ function stages.siege_prepare(rec, job)
   -- (By leaps the next stand is asked from the last one, wherever it went for turrets in between.)
   local pos = siege_positions(e, left, {proto = plan.proto, bad = s.bad, ammo = plan.ammo, gun = plan.gun_name, range = plan.range, again = s.again, from = job.judged_from or s.leaps and job.stand or nil, leap = true, hold = plan.hold,
     rate = plan.rate, shots = plan.shots, rounds_spare = e.get_item_count(plan.ammo) * math.max(prototypes.item[plan.ammo].magazine_size or 1, 1) - (plan.rounds - plan.blocked)})
-  s.again, job.judged_from = nil, nil
+  s.again, s.early, job.judged_from = nil, nil, nil -- (a stand asked anew: short of the last one says nothing of it)
   if not (pos and pos.reached) then return finish(rec, job, s.tries and no_way(s) or "no turret could be placed at any spot round the nest") end
   s.way = pos.depth > pos.must and pos.way or nil
   job.siege.placed, job.siege.closing, job.siege.straight = false, nil, nil
