@@ -1151,6 +1151,7 @@
   "bus_find": {
     "RADIUS": "number",
     "belt_count": "function",
+    "beside": "function",
     "possible": "function",
     "start": "function",
     "step": "function"

@@ -341,8 +341,8 @@ function M.column(rec, goal, why, at, or_not)
   end
   if or_not and (not ok or new.status == "BLOCKED") then
     if ok and not stood then drop() goals.cancel(rec.id, new) end
-    goal.hung, goal.status = hung, "ACTIVE"
-    goals.touch(goal, rec.id)
+    goal.hung = hung
+    goals.take_up(rec.id, goal)
     return false
   end
   if not ok then
