@@ -170,12 +170,13 @@ pub(super) async fn reload_ends(server: &Server) -> R<()> {
 }
 
 /// The base not read yet: no gun is made of spare plates, since the better one may lie there.
+/// (`armor_again`: bare, its own care makes an armor at once whatever lies about, and some runs it got there before the check.)
 pub(super) async fn kit_guns(server: &Server) -> R<()> {
     let case = "defense/kitguns";
     let _feed = world(server).await?;
     lay(
         server,
-        "local c=s.create_entity{name='steel-chest',position={8.5,0.5},force=e.force} c.insert{name='submachine-gun',count=1} c.insert{name='modular-armor',count=1} \
+        "r.armor_again=game.tick+1e6 local c=s.create_entity{name='steel-chest',position={8.5,0.5},force=e.force} c.insert{name='submachine-gun',count=1} c.insert{name='modular-armor',count=1} \
          settings.global['ai-engineer-use-force-production']={value=true} mod('supply').ready(r) \
          for _,i in ipairs({{'iron-plate',200},{'copper-plate',200},{'iron-gear-wheel',100},{'steel-plate',100},{'electronic-circuit',100},{'advanced-circuit',50}}) do e.insert{name=i[1],count=i[2]} end",
     )
