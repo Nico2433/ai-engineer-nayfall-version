@@ -16,7 +16,7 @@ pub(in crate::suites) const CASES: &[&str] = &[
     "cell_upgraded", "site_upgraded", "cell_poles", "cut_tries", "farm_upgraded", "own_site_tries", "chest_logistic", "slot_away", "outpost_short", "pack_lanes",
     "far_lab", "drill_feeds", "drill_digs", "ground_research", "power_kinds", "their_boilers", "stash_room", "ghost_held", "belted_dry",
     "wire_hop", "judge_modules", "judge_loader", "part_tiers", "wire_river", "step_own", "spot_no_walk", "column_river", "doubled_plan", "churn", "smelting_tiers", "two_recipes", "goal_furnace", "remnants", "growth_claims", "coal_claims", "growth_poles", "unmade_ground", "smelt_pick", "recipe_product", "burner_fed", "turret_item", "spill_belt", "brought_fuel",
-    "grow_taken", "grow_gone", "round_stopped", "kept_again", "asked_only", "paused_by", "site_wakes", "chosen_kept", "lane_freed", "research_refused", "spent_maker", "hung_chests", "outpost_fuel", "recipe_changed", "fed_any_way", "line_paused",
+    "grow_taken", "grow_gone", "round_stopped", "kept_again", "asked_only", "paused_by", "site_wakes", "chosen_kept", "lane_freed", "research_refused", "research_unfed", "spent_maker", "hung_chests", "outpost_fuel", "recipe_changed", "fed_any_way", "line_paused",
     "doubled_goal", "conflict_resume", "rest_keeps", "died_any",
     "one_building", "same_answer", "other_quality", "asked_by_name", "bare_ground", "upgraded_bus", "bare_ice", "crossing_line",
     "grow_upgraded", "goal_kept", "goal_slow", "goal_moves", "supply_measured", "goal_again", "goal_part_lost", "pole_round",

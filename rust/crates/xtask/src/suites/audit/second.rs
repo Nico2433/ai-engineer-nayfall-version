@@ -161,6 +161,17 @@ pub(super) async fn role_chests(server: &Server) -> R<()> {
           stone("half the stone of a chest an arm takes from", 60, chest("stone", 120, false, "stone-furnace"), 1000)
           plates("plates an order put there", 0, chest("iron-plate", 90, true))
           plates("plates kept for the arm's machine", 0, chest("iron-plate", 80, false, "iron-gear-wheel"))
+          -- (As they fall into an ore line's chest they are waited for, then taken in one go: 2 at a time, a trip every second.)
+          local near = AP.ore_patch_near
+          AP.ore_patch_near = function() return {x = 20, y = 20} end
+          local c = chest("iron-plate", 2)
+          local w = AP.survey(rec) w.chests, w.plate_chests, w.count["pair:iron-ore"] = {}, {c}, 1
+          local a, why = AP.get_items(rec, w, {{"iron-gear-wheel", 50}}, "x")
+          check("plates still falling into the line's chest", 0, c, a)
+          c.insert{name = "iron-plate", count = 198}
+          a = AP.get_items(rec, w, {{"iron-gear-wheel", 50}}, "x")
+          if not a then bad[#bad + 1] = "enough in the line's chest and none taken" end
+          AP.ore_patch_near = near
           round("the round, plates an order put there", 0, chest("iron-plate", 200, true))
           round("the round, plates over the arm's machine's share", 50, chest("iron-plate", 150, false, "iron-gear-wheel"))
         end)
