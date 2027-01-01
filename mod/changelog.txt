@@ -47,7 +47,7 @@ Date: 26. 12. 2026
     - Autopilot spreads planning over time, reducing pauses after loading and late in the game.
     - Looking for room, planning lines and routes, finding resources, choosing a gun and aiming artillery cost far less at once.
     - Fixed a gradual slowdown in heavily modded games as the engineer's data grew.
-    - It costs the game less in fights, in big bases, while feeding machines and when idle.
+    - It costs the game less in fights, in big bases, while feeding machines and when idle, and looks around faster where there are many belts.
     - Outposts and lines are planned far sooner: a small outpost takes a few seconds instead of a minute and a half.
   Changes:
     - It judges fights on foot better: fewer it takes are lost, but it now turns down some shotgun and spitter fights it used to win.
@@ -95,6 +95,7 @@ Date: 26. 12. 2026
     - A goal stopped by repeated failures is tried again, and a busy or unpowered furnace no longer blocks one.
     - Ping a chest or furnace and it takes from it; builds also use the chests of places it remembers.
     - Ask it to craft something and it fetches what is missing; your craft goes before autopilot's, and it says what was short.
+    - A chest that feeds a machine keeps half for it, a stack at least, also one you gave it. A craft you ask for takes even that from its own chests and the ones you gave it, and says which machine goes without.
     - Long hand-crafts are no longer cut after 3 minutes, and it says how far along it is.
     - Turret ammo, lightning rods and armor no longer wait behind a long hand-craft.
     - It sets aside materials for orders and builds before crafting its usual gear and ammo.
@@ -136,7 +137,6 @@ Date: 26. 12. 2026
     - With it on, what the base's production doesn't bring comes from chests nothing fills or empties, instead of asking you first. It says which chest.
     - Asked to place something it has none of, it takes the ingredients from your chests instead of digging for them or saying it can't.
     - It no longer asks your leave for one chest when it may take the same thing from another.
-    - A chest whose arm feeds a machine gives the same to every job now: it keeps half, a stack at least. Some jobs left it whole and others took half.
     - It no longer empties a chest of its own that feeds a machine, or one your order filled, for stone or plates.
     - It no longer takes from a requester chest it built itself (or a buffer with requests): what the robots brought there is for what that chest feeds.
     - When all it could use lies in a chest that keeps it for the machine it feeds, it says so, how many and where, instead of that none is left.
@@ -185,8 +185,6 @@ Date: 26. 12. 2026
     - A fluid line no longer burns fuel kept for something else (rocket fuel) in its burner inserters.
     - Two of them refueling the same machines no longer fill each with twice the fuel.
     - With "Take from the force's production" on, it no longer says your chests lack something before it has looked through them.
-    - Better turret ammo is no longer held back for ever by a destroyed thing or a guard turret that can't be put up: after 5 minutes with nothing lost or restored, it is made.
-    - A destroyed building with a better one of its kind already in its place no longer starts an empty job over and over.
     - It no longer brings coal to its own electric furnaces and then says they won't accept it.
     - On a world whose only coal was in rocks, it no longer waits for coal for ever once they're gone: it burns the wood it has.
     - A siege no longer walks in between its own turrets for the last tiles to a nest, where it was shut in and left them.
@@ -205,7 +203,6 @@ Date: 26. 12. 2026
     - It goes back for its corpse only armed from its chests when the way is risky, turns back if the way turns deadly, and doesn't repeat a trip it died on.
     - Big worms and long-reaching enemies count from where they can hit it, not from a fixed distance.
     - A robot flying over a belt or a building spot is no longer taken for something standing there.
-    - A clear picks its own turrets back up however it ends, and says where any it couldn't reach stand.
     - With biters on it, a siege keeps them off instead of standing there bitten.
     - Retreating with no turret near, it makes for loaded ones farther off, round the buildings instead of getting stuck on them.
     - Sent off with no ammo where something faster than it is about, it says so before leaving and turns back on seeing them.
@@ -236,7 +233,6 @@ Date: 26. 12. 2026
     - A drill and its chest placed in one list of steps: the chest now goes to the drill's output instead of beside it, empty.
     - A blueprint or ghosts over water: the buildings are built once their landfill lies, no longer left out.
     - In a fight its gun keeps the ammo it planned with, even with stronger rounds in its pack.
-    - It no longer overfills a fight's turrets from the rounds it needs for its own gun.
     - After stepping out of its own poison cloud it stops instead of walking on.
     - Explosive rounds aimed past your things no longer land on them by hitting a nest beside them.
     - It no longer spends long-gun rounds on trees and rocks in the way when another side or gun has a clear shot.
@@ -254,7 +250,6 @@ Date: 26. 12. 2026
     - find tells first what it holds and is crafting, and of each chest and machine whether it may take from it.
     - A save loads and goes on after a mod is removed whose items, vehicles, chests or planet the engineer used.
     - Mod packs that remove base game items, such as raw fish or the steel chest, no longer stop the game.
-    - A fault inside the mod in one engineer's turn, or in one goal, no longer stops the game or the rest.
     - When a surface is deleted or renamed, or teams change, its goals follow or end with the reason.
     - With mods that adjust inserters (like Smart Inserters), it no longer ignores the base's chests and digs ore by hand.
     - With mod packs it researches what a mod puts first, and sets furnace recipes right (Krastorio 2).
@@ -281,7 +276,7 @@ Date: 26. 12. 2026
     - It avoids bare ice on Aquilo when planning and warns if a building you ask it to place will freeze.
     - It no longer lays poles, furnaces, drills or turrets on ground planned for something else.
     - A pole line goes round water, cliffs and buildings instead of giving up.
-    - Goals and outposts keep out of reach of enemy nests and worms.
+    - Goals, outposts and autopilot's builds keep out of reach of the nests and worms of every hostile force, not only the biters'.
     - A power plant blocked by your things is planned beside them, or it uses your power and says when that is short.
     - It checks its pack and chests before digging for fuel.
     - It feeds machines in full loads and no longer stands for minutes over a few missing parts or plates.
@@ -295,7 +290,6 @@ Date: 26. 12. 2026
     - Autopilot no longer repeats that nothing is left to do, or mixes up the science goals you cancelled off Nauvis.
     - Autopilot no longer puts things into a chest of yours that stands where its storage chest was.
     - On Fulgora autopilot no longer waits for you over a large research while it can feed small ones by hand.
-    - It rebuilds lost turrets and production machines and guards places biters have attacked.
     - It walks round worms, and chased, runs to a loaded turret even with biters close to it.
     - It looks for a way around enemy turrets and avoids walking back into their range.
     - Its artillery, grenades, poison capsules and atomic rocket spare friends and peaceful players.
@@ -373,6 +367,15 @@ Date: 26. 12. 2026
     - Research taken back by a script, or a team reset: blocked goals are planned again at once.
     - A long model name with accented or non-Latin letters is no longer cut in the middle of a letter.
     - Placing a blueprint over its planned power plant no longer makes it give up steam for half an hour: it plans the plant somewhere else.
+    - It falls back to any of your turrets that can fire, laser and flame turrets too, and defense status and attack warnings count them.
+    - A clear no longer reports a negative number of magazines used.
+    - With no repair pack, it no longer forgets the buildings waiting to be mended: it mends them once it has one.
+    - It no longer sets a machine to a recipe the planet doesn't allow.
+    - Asked what ghosts still need, it counts what it can fetch for the build, not only what it carries.
+    - It no longer gives up on an assembling machine between two crafts while an inserter is still bringing it more.
+    - Grenades and other capsules of a higher quality are thrown.
+    - A goal whose fluid machines it can't pipe yet now says why, instead of staying active and never producing.
+    - Building your ghosts, it waits ten seconds for whoever stands on one before skipping it, and says who is in the way.
   Compatibility:
     - Goals you already have keep their machines; productivity is counted when new ones are planned.
     - A copy of the app run from a folder no longer updates itself: download the AppImage or .exe from the releases page.
