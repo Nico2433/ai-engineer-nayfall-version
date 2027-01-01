@@ -481,8 +481,14 @@ async fn check_loaded(
 pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
     let only = crate::case::selector("CASE");
     let wanted = |name| only.as_deref().is_none_or(|o| o == name);
+    // (0.2.78 refuses the two orders instead of fetching, and has no corpse table.)
+    let since_79 = old_mod.join("scripts/crew/deaths.lua").exists();
     if wanted("fetch") {
-        fetch::run(session, old_mod.clone()).await?;
+        if since_79 {
+            fetch::run(session, old_mod.clone()).await?;
+        } else {
+            println!("fetch: skipped, {old_ref} doesn't fetch for those orders");
+        }
     }
     if wanted("mend") {
         mend::run(session, old_mod.clone()).await?;
@@ -496,7 +502,11 @@ pub async fn run(session: &Session, old_mod: PathBuf, old_ref: &str) -> R<()> {
         }
     }
     if wanted("stopmarks") {
-        stop::run(session, old_mod.clone()).await?;
+        if since_79 {
+            stop::run(session, old_mod.clone()).await?;
+        } else {
+            println!("stopmarks: skipped, {old_ref} has no corpse table");
+        }
     }
     if wanted("putmarks") {
         putmarks::run(session, old_mod.clone()).await?;
