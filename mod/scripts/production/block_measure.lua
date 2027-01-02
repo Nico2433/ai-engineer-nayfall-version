@@ -1,6 +1,7 @@
 -- A tapped block measured (block_build.lua calls it): what it gives over two game minutes, what is short, and what its taking
 -- did to our blocks further up the lines.
 local sorted = require("scripts.core.sorted")
+local words = require("scripts.words.init")
 local bus_read = require("scripts.production.bus_read")
 local block_watch = require("scripts.production.block_watch")
 local block_words = require("scripts.production.block_words")
@@ -14,11 +15,15 @@ local SETTLE, WINDOW = 3600, 7200 -- ticks before the tapped block is measured, 
 local LOOK = 600 -- ticks between two looks at what reaches it
 local GOOD = block_watch.GOOD
 local WINDOWS = 3 -- windows measured before a slow block with every bus item arriving is told as it is
+local FILLING = 10 -- windows at most, those in which a wing's belt has yet to carry its item among them
 
 -- Our earlier blocks further up lines this one taps (it takes from them first) that ran full: {{block, x, y, made}}.
 local function above(b)
   local out, mine, seen = {}, {}, {}
-  for _, branch in ipairs(b.site.taps.branches) do mine[branch.y] = branch.splitter end
+  -- (With two of its splitters on a line, the one furthest down: everything of ours above it takes first.)
+  for _, branch in ipairs(b.site.taps.branches) do
+    if branch.splitter then mine[branch.y] = math.max(mine[branch.y] or branch.splitter, branch.splitter) end
+  end
   for _, tap in ipairs(our_taps(b)) do
     local o = tap.block
     local rec = storage.engineers[o.engineer]
@@ -58,13 +63,16 @@ function M.measure(b, rec)
   if not goal then b.phase = "done" return end
   local s = b.sample
   if not s then
-    local made, used = block_watch.look(b, rec)
+    local made, used, _, carried = block_watch.look(b, rec)
+    b.carried = carried
     b.sample = {tick = game.tick, made = made, used = used, dry = {}, at = {}, looks = 0, next = game.tick + LOOK, above = above(b)}
     return
   end
   local over_window = game.tick - s.tick >= WINDOW
   if not over_window and game.tick < s.next then return end
-  local made, used, dry = block_watch.look(b, rec)
+  local made, used, dry, carried = block_watch.look(b, rec)
+  b.carried = b.carried or {}
+  for item in pairs(carried) do b.carried[item] = true end
   s.at = s.at or {} -- (a measure under way from an earlier build of this version)
   for item, at in pairs(dry) do s.dry[item], s.at[item] = (s.dry[item] or 0) + 1, at end
   s.looks = s.looks + 1
@@ -86,17 +94,32 @@ function M.measure(b, rec)
       b.near or "the bus", per_s, b.block.rate)
   end
   if per_s < GOOD * b.block.rate then
-    -- (An item is short when its branch mostly stands unfilled and the block gets less of it than it needs.)
-    local worst, gives, least
-    for _, item in ipairs(sorted.keys(s.dry)) do
-      local got = ((used[item] or 0) - (s.used[item] or 0)) / secs
-      local share = got / b.takes[item]
-      if s.dry[item] > s.looks / 2 and share < 0.95 and (not least or share < least) then worst, gives, least = item, got, share end
+    -- (An item is short when a way in of it mostly stands unfilled and the block gets less of it than it needs.)
+    b.looked = (b.looked or 0) + 1
+    local filling = false
+    for item in pairs(b.makes or {}) do filling = filling or not b.carried[item] end
+    filling = filling and b.looked < FILLING
+    local often = {}
+    for item, n in pairs(s.dry) do
+      if n > s.looks / 2 then often[item] = true end
     end
-    b.windows = (b.windows or 0) + 1
-    if not worst and b.windows < WINDOWS then return end -- still filling: measured again
-    if worst then
-      b.short = block_words.gave_less(rec.entity.surface, worst, s.at[worst], gives, b.takes[worst]) ..
+    local function need(item) return b.takes[item] or b.makes[item] end
+    local function got(item) return ((used[item] or 0) - (s.used[item] or 0)) / secs end
+    -- (Of the bus's short of it first, then of the wings'.)
+    local worst, wing, least
+    for _, item in ipairs(sorted.keys(often)) do
+      local share, of_wing = got(item) / need(item), not b.takes[item]
+      if share < 0.95 and not (of_wing and filling) and (not worst or wing and not of_wing or wing == of_wing and share < least) then
+        worst, wing, least = item, of_wing, share
+      end
+    end
+    if not filling then b.windows = (b.windows or 0) + 1 end
+    if not worst and (b.windows or 0) < WINDOWS and b.looked < FILLING then return end -- still filling: measured again
+    if wing then
+      b.short = words.say({code = "wing_short", item = worst, gives = got(worst), needs = need(worst), x = s.at[worst].x, y = s.at[worst].y,
+        surface = rec.entity.surface.name})
+    elseif worst then
+      b.short = block_words.gave_less(rec.entity.surface, worst, s.at[worst], got(worst), need(worst)) ..
         string.format(": it runs at %.2f/s; ", per_s) .. block_words.cure(b, worst)
     else
       b.short = "none of its bus items ran short: look at its power and machines"

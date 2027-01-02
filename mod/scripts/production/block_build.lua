@@ -549,6 +549,17 @@ function phases.shape(b, rec)
     if element.kind == "machine" then b.machines = b.machines + 1 end
   end
   b.takes = {} for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
+  -- (What its wings are to give its final machines.)
+  b.makes = nil
+  for _, w in ipairs(b.block.wings or {}) do
+    local top = search.spec.plan.steps[b.goal]
+    for _, i in ipairs(top.ins) do
+      if i.name == w.item then
+        b.makes = b.makes or {}
+        b.makes[w.item] = b.block.rate / top.yield * i.amount
+      end
+    end
+  end
   b.shape = nil
   local said, beside = {}, nil
   if b.block.wings then

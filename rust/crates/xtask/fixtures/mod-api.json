@@ -989,6 +989,7 @@
     "EVERY": "number",
     "GOOD": "number",
     "chest_full": "function",
+    "half": "function",
     "look": "function",
     "start": "function",
     "watch": "function"
@@ -5793,6 +5794,7 @@
     "made_in_place": "function",
     "wing_lanes_full": "function",
     "wing_no_shape": "function",
+    "wing_short": "function",
     "wings_not_enough": "function"
   },
   "working_stock": {

@@ -247,3 +247,83 @@ pub(super) async fn older(s: &Session) -> R<()> {
     })
     .await
 }
+
+/// A block asked on `lines`, heading east, as far as its first look at what it makes: `then` is done to it there.
+async fn measuring(server: &Server, case: &Case, then: &str) -> R<Value> {
+    stage(server, case).await?;
+    let id = ask(server, case).await?;
+    wait(server, "the block measured", |s| {
+        s["phase"] == json!("measure")
+    })
+    .await?;
+    server
+        .until("its first look", 300.0, async || {
+            let v = modj(server, "rcon.print(helpers.table_to_json({looked = mod('block_build').get(storage.block).sample ~= nil}))").await?;
+            Ok((v["looked"] == json!(true)).then_some(()))
+        })
+        .await?;
+    modj(server, then).await?;
+    let told = ended(server, &id).await?;
+    println!("  told: {}", told["reason"]);
+    Ok(told)
+}
+
+/// Lua: `names` gone from every belt and out of the machines, so that no stock hides what stopped.
+fn cleared(names: &str) -> String {
+    format!(
+        "local s = game.surfaces[1] for _, n in ipairs({{{names}}}) do \
+         for _, e in ipairs(s.find_entities_filtered{{type = {{'transport-belt', 'underground-belt', 'splitter'}}}}) do for k = 1, e.get_max_transport_line_index() do e.get_transport_line(k).remove_item{{name = n, count = 100}} end end \
+         for _, m in ipairs(s.find_entities_filtered{{type = 'assembling-machine'}}) do for _, i in ipairs({{defines.inventory.crafter_input, defines.inventory.crafter_output}}) do m.get_inventory(i).remove{{name = n, count = 1000}} end end end "
+    )
+}
+
+/// A wing's machines switched off while the block is measured: its item is named, not a line of the bus.
+pub(super) async fn stands_still(server: &Server) -> R<()> {
+    let stop = format!(
+        "for _, m in ipairs(game.surfaces[1].find_entities_filtered{{type = 'assembling-machine'}}) do if m.get_recipe().name == 'grenade' then m.disabled_by_script = true end end {}rcon.print('{{}}')",
+        cleared("'grenade'")
+    );
+    let told = measuring(server, &military(1, 1), &stop).await?;
+    let why = told["reason"].as_str().unwrap_or("");
+    check!(
+        T,
+        told["status"] == json!("COMPLETE")
+            && why.contains("the block's own grenade machines give")
+            && !why.contains("iron-plate line"),
+        "the wing that stands is named: {told}"
+    );
+    Ok(())
+}
+
+const WALLS: &[(i64, &str)] = &[
+    (0, "iron-plate"),
+    (1, "copper-plate"),
+    (2, "steel-plate"),
+    (3, "coal"),
+    (4, "stone-wall"),
+];
+
+/// Of the two branches of iron, the wing's stops bringing: iron is named, though the other one stands full.
+pub(super) async fn one_branch(server: &Server) -> R<()> {
+    let case = Case {
+        lines: WALLS,
+        ..military(1, 1)
+    };
+    // (The wing's is the one further along. Its splitter made to send only wood that way.)
+    let shut = format!(
+        "local b = mod('block_build').get(storage.block) local steps, far, at = {{}}, nil, nil \
+         for _, st in ipairs(b.site.taps.steps) do if st.priority then steps[#steps + 1] = st end end \
+         for k, branch in ipairs(b.block.branches) do if branch.item == 'iron-plate' and (not far or branch.x > far) then far, at = branch.x, steps[k] end end \
+         local sp = game.surfaces[1].find_entities_filtered{{type = 'splitter', position = at.position}}[1] \
+         sp.splitter_output_priority = sp.splitter_output_priority == 'left' and 'right' or 'left' sp.splitter_filter = {{name = 'wood'}} {}rcon.print('{{}}')",
+        cleared("'iron-plate', 'firearm-magazine', 'piercing-rounds-magazine'")
+    );
+    let told = measuring(server, &case, &shut).await?;
+    let why = told["reason"].as_str().unwrap_or("");
+    check!(
+        T,
+        told["status"] == json!("COMPLETE") && why.contains("the iron-plate line"),
+        "the dry branch of iron is named: {told}"
+    );
+    Ok(())
+}

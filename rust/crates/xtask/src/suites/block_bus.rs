@@ -407,7 +407,9 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 25] = [
+const OTHERS: [&str; 27] = [
+    "a wing stands still",
+    "one of two branches dry",
     "a part made beside it",
     "a part made beside it, other sides",
     "a part made beside it, thin",
@@ -478,6 +480,8 @@ pub async fn run() -> R<()> {
                 s.server(at(), async |server: &Server| match name {
                     "a part made beside it, other sides" => wings::other_sides(server).await,
                     "a part made beside it, thin" => wings::thin(server).await,
+                    "a wing stands still" => wings::stands_still(server).await,
+                    "one of two branches dry" => wings::one_branch(server).await,
                     "walled" => room::walled(server).await,
                     "plant room" => room::plant_room(server).await,
                     "a bus being built" => being_built(server).await,
