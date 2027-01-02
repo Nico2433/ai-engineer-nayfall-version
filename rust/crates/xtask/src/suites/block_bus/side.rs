@@ -419,9 +419,9 @@ pub(super) async fn advised(server: &Server) -> R<()> {
         // (Past the choice once the block stands in the save with its wings or the goal says why not.)
         let got = server
             .until("the choice", 400.0, async || {
-                let v = modj(server, &format!("local b = mod('block_build').get(storage.block) local g = mod('goals').get(storage.who, storage.goal) \
-                    rcon.print(helpers.table_to_json({{wings = b.block and b.block.wings and #b.block.wings, aside = b.found and b.found.aside, \
-                      said = (g.reason or '') .. ' ' .. table.concat(g.trace, ' ') .. ' ' .. (b.why or ''), over = b.phase == 'blocked' or b.phase == 'cancelled' or g.status == 'BLOCKED'}}))")).await?;
+                let v = modj(server, "local b = mod('block_build').get(storage.block) local g = mod('goals').get(storage.who, storage.goal) \
+                    rcon.print(helpers.table_to_json({wings = b.block and b.block.wings and #b.block.wings, aside = b.found and b.found.aside, \
+                      said = (g.reason or '') .. ' ' .. table.concat(g.trace, ' ') .. ' ' .. (b.why or ''), over = b.phase == 'blocked' or b.phase == 'cancelled' or g.status == 'BLOCKED'}))").await?;
                 Ok((v["wings"].is_number() || v["over"] == json!(true)).then_some(v))
             })
             .await?;

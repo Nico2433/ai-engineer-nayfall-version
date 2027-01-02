@@ -49,7 +49,7 @@ All from prototypes through one facts module; no names.
 1. On the bus with enough left: taken, never made again. `goals_graph` gets the read lines as its supplied set for this goal, which also replaces the `SUPPLIED` name list for bus goals.
 2. Not on the bus, one machine or less: made in the head, passed by direct insertion.
 3. Not on the bus, several machines: its own rows on the spine, its product on a lane.
-4. When lanes run out or 24 machines are passed: the part with the most machines becomes a block of its own whose product returns to the bus. Until that pass exists it is refused, naming the part to put on the bus first.
+4. When the head can't bring what its parts take: one or two of the parts the final machines take are made in **wings** beside the body, each a head and final machines of its own with its own taps, its product on a lane of the body's second parts belt (`block_aside.lua` chooses them, one before two; `block_wings.lua` joins the drawings). Body and wings are one block: one goal, site, check and cancel. Wings are tried only where the block is refused for its parts; a part of a wing is made in the wing's own head. When no wing saves it, and for a block over 24 machines, it is refused, naming the part to put on the bus first. A part made once for several blocks is a block of its own whose product returns to the bus: not built.
 
 ## 2. Inserters
 
