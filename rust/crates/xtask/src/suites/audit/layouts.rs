@@ -184,6 +184,36 @@ const PARTS_ARMS: &str = r#"local sh, goals = {}, mod('goals') mod('cells_geomet
     end
   end"#;
 
+/// The order of a column's cells is worked out from what each makes and takes (cells_geometry's arrange): the orders that laying
+/// every try out as a column gave, up to v0.2.79 and since, for a mall, packs of steel and brick from furnaces, and columns where an
+/// output that can't cross the parts belt costs them the belt, or none can be built; asked again, and after another, the same.
+const COLUMN_ORDER: &str = r#"local sh = {} mod('cells_geometry').init({}, sh)
+  local A, F = 'assembling-machine-3', 'stone-furnace'
+  local mall, mall_makes = {}, {}
+  for _, n in ipairs({'iron-gear-wheel', 'transport-belt', 'copper-cable', 'electronic-circuit', 'inserter', 'small-electric-pole', 'pipe', 'underground-belt',
+    'splitter', 'long-handed-inserter', 'electric-mining-drill', 'stone-furnace', 'assembling-machine-1'}) do mall[#mall + 1] = {n, A, 1} mall_makes[n] = true end
+  for _, n in ipairs({'iron-gear-wheel', 'copper-cable', 'electronic-circuit'}) do mall_makes[n] = nil end
+  local packs = {{'steel-plate', F, 2}, {'firearm-magazine', A, 1}, {'piercing-rounds-magazine', A, 1}, {'grenade', A, 2}, {'stone-brick', F, 8}, {'stone-wall', A, 1},
+    {'military-science-pack', A, 2}}
+  local sticks = {{'refined-concrete', 'assembling-machine-1', 1}, {'refined-concrete', 'chemical-plant', 1}, {'iron-plate', F, 1}, {'steel-plate', F, 1},
+    {'iron-stick', 'assembling-machine-1', 1}, {'refined-concrete', F, 1}, {'iron-plate', F, 1}, {'iron-stick', F, 1}, {'steel-plate', 'assembling-machine-1', 1},
+    {'refined-concrete', F, 1}, {'iron-stick', 'assembling-machine-1', 1}, {'refined-concrete', 'chemical-plant', 1}}
+  local stick_makes = {['iron-stick'] = true, ['steel-plate'] = true}
+  for _, x in ipairs({
+    {mall, mall_makes, true, true, '1 6 3 10 5 7 8 2 9 4 11 12 13'},
+    {mall, mall_makes, false, false, '9 2 8 12 3 6 7 11 1 10 5 4 13'},
+    {packs, 'military-science-pack', true, true, '1 4 3 17 5 2 7 8 9 10 11 12 13 14 15 16 6'},
+    {sticks, stick_makes, true, true, '4 2 3 6 5 1 9 8 7 10 11 12'},
+    {sticks, stick_makes, false, true, '4 8 3 6 5 1 9 2 7 10 11 12'},
+  }) do
+    local recipes, machines = {}, {}
+    for _, r in ipairs(x[1]) do for _ = 1, r[3] do recipes[#recipes + 1], machines[#machines + 1] = r[1], r[2] end end
+    for _ = 1, 2 do
+      local got = table.concat(sh.arrange(recipes, machines, x[3], x[4], x[2], true), ' ')
+      assert(got == x[5], x[1][#x[1]][1] .. ', ' .. tostring(x[3]) .. ': ' .. got .. ', not ' .. x[5])
+    end
+  end"#;
+
 /// A lane another goal planned is seen as far as an underground pipe reaches, a mod's long one too.
 const LONG_UNDERGROUND: &str = r#"local sh = {cats_share = function() return true end, ug_proto = function() return {reach = 30, cats = {'default'}} end,
     box_ids = function() return {} end, connections = function() return {} end, fluid_neighbourhood = function() return {}, {} end,
@@ -234,6 +264,7 @@ pub(super) async fn cases(server: &Server) -> R<()> {
     }
     for (name, code) in [
         ("parts_arms", PARTS_ARMS),
+        ("column_order", COLUMN_ORDER),
         ("long_underground", LONG_UNDERGROUND),
         ("big_pump", BIG_PUMP),
     ] {

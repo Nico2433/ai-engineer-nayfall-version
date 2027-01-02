@@ -330,6 +330,30 @@ pub(super) async fn cases(server: &Server) -> R<()> {
         timed(server, name, 8.0, 2.5, &code).await?;
     }
 
+    // The order of a column's cells, asked in one call before a place is looked for: military science at 60 a minute is 32 cells
+    // (2 ms; each try laid out as a column took 330, and 60 cells seconds), ten times that is stopped by its count of work (18).
+    for (name, times, limit, work) in [
+        ("column_order_32", 1, 30.0, 2.0),
+        ("column_order_320", 10, 60.0, 16.0),
+    ] {
+        let code = format!(
+            r#"local recipes, machines = {{}}, {{}}
+            for _, r in ipairs({{{{"steel-plate", 4}}, {{"firearm-magazine", 1}}, {{"piercing-rounds-magazine", 2}}, {{"grenade", 4}}, {{"stone-brick", 16}},
+              {{"stone-wall", 1}}, {{"military-science-pack", 4}}}}) do
+              for _ = 1, r[2] * {times} do
+                recipes[#recipes + 1] = r[1]
+                machines[#machines + 1] = (r[1] == "steel-plate" or r[1] == "stone-brick") and "stone-furnace" or "assembling-machine-3"
+              end
+            end
+            go = function() -- (made anew: it keeps its last answer)
+              local sh = {{}} mod('cells_geometry').init({{}}, sh)
+              local order = sh.arrange(recipes, machines, true, true, "military-science-pack", true)
+              assert(#order == #recipes)
+            end"#
+        );
+        timed(server, name, limit, work, &code).await?;
+    }
+
     // A lab's place by the base's forty nearest poles, with room for a pole everywhere and for a lab nowhere: a share a decision, and
     // the same no in the end. (19 ms; asking every spot anew for each pole took 342.)
     timed(
