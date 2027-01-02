@@ -5792,6 +5792,7 @@
   },
   "wing_words": {
     "made_in_place": "function",
+    "parts_no_help": "function",
     "wing_lanes_full": "function",
     "wing_no_shape": "function",
     "wing_short": "function",
