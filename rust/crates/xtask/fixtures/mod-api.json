@@ -905,6 +905,10 @@
     "released": "function",
     "try": "function"
   },
+  "block_measure": {
+    "init": "function",
+    "measure": "function"
+  },
   "block_parts": {
     "TRIES": "number",
     "arrived": "function",

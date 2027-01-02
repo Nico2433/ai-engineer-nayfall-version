@@ -334,6 +334,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/block_parts.lua` | What a block's build gets and places: its ghosts' retries, its taps' parts, and binding what its jobs put down |
 | `production/research_own.lua` | The research the engineer queues by itself: the one writer of the queue for it |
 | `production/block_watch.lua` | What a block's machines make and take, and the watch over one that stands in for hand-fed machines |
+| `production/block_measure.lua` | A tapped block measured over two game minutes: what it gives, what is short, what it did to blocks further up |
 | `production/block_words.lua` | What a bus block says about its lines: what they have to spare, as a ceiling, and what one gave less of |
 | `production/block_taps.lua` | Connecting a block to the bus, leaving the player's connections alone and trying to undo the engineer's on cancel |
 | `production/block_goal.lua` | `goal add` hung from a bus: whether it is, its goal record, falling back to the column |
