@@ -62,6 +62,25 @@ Keep-busy's searches for a spot go through `look` (`auto/autopilot_layout.lua`):
 | `lines.place`, its first call | 16.5 ms: finding and sorting the tiles | Reading them a call before. |
 | The block's walk to the network (`block_build`), the coal line's poles (`autopilot_coal.coal_line_poles`) | Read only, not measured: some 225 questions a pole, up to about 20 and 70 poles | `poles.way`, or a budget of their own. |
 
+## The order of a column's cells (2027-01-02)
+
+`arrange` (`production/cells_geometry.lua`) swaps the cells of a goal's column, two at a time, while more parts pass between them by inserter. Each try was laid out as a column and settled, so one call took the cube of the cells and more, and the search for a place asks it again at every decision. It now works the score out from each cell's recipe and machine, reads the whole column only for a swap that could be better, and stops at a count of work (never a time: every peer stops at the same swap). In the plain game every column of up to 64 cells keeps the order it had; a bigger one may end with fewer links than a search without the limit finds.
+
+Milliseconds for one call, plain game:
+
+| Cells | Goal (everything researched) | 0.2.79 | Before | After |
+|---|---|---|---|---|
+| 17 | 30 military science a minute | 173 | 27 | 0.6 |
+| 32 | 60 military science | 2,220 | 380 | 2 |
+| 50 | 10 cars | 4,000 | 775 | 6 |
+| 57 | 60 chemical science | | 3,240 | 9 |
+| 60 | 120 military science | 9,850 | 1,480 | 6 |
+| 108 | 120 chemical science | | 23,700 | 16 |
+| 146 | 300 military science | | 33,000 | 28 |
+| up to 1,000 | any | | | 28 at most |
+
+**Left**, in the decision that places a big column: asking the ground about each of its parts, `missing` (`auto/autopilot_place.lua`) and `in_the_way`: 50 and 16 ms at 292 cells, 176 and 92 at 998. While a big column looks for its place, a decision takes up to about 60 ms, `find_column` 20 to 43 of them.
+
 ## Reading where the base is (2026-12-26)
 
 `core/where.lua` searched the whole surface for machines and grouped them in one call: what "go to base" and the look around ask. A base doesn't move, so it is now read in pieces, a few chunks a tick, and the last whole reading answers (in 0.01-0.02 ms). It is read again after 5 minutes (10 s where nothing was found). Only a walk asked for before the first reading waits for it.
