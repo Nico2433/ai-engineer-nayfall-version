@@ -49,7 +49,8 @@ local function not_carried(job, p, force)
   return out
 end
 
--- The plan from the finished search: {steps, machines} (block_shape's), or nil, why (a reason: words/) no block makes the item, and true when
+-- The plan from the finished search: {steps, machines} (block_shape's), `cramped` on it when a block holds too many of its
+-- parts (a reason: words/; block_aside's matter); or nil, why no block makes the item, and true when
 -- it is only for want of items the bus doesn't carry.
 local function chosen(job, g, force)
   local item = job.item
@@ -77,8 +78,9 @@ local function chosen(job, g, force)
   end
   if not steps[item] then return nil, {code = "no_recipe_makes", item = item} end
   local parts, why = columns.parts({product = item, steps = steps}, 1)
-  if not parts then return nil, why end
-  return {steps = steps, machines = machines}
+  -- (Wings make parts, not fewer items.)
+  if not parts and why.code == "block_items_over" then return nil, why end
+  return {steps = steps, machines = machines, cramped = not parts and why or nil}
 end
 
 -- Whether `machines` differ in size, which block_shape draws no block of.

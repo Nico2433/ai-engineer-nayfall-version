@@ -360,23 +360,8 @@ pub(super) async fn thin(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// Lua: what the refusal of a military science block says to put on a bus of `%LINES%`, before and after each part is tried there, and how
-/// many ticks that took.
-const ADVISED: &str = r#"local rec = storage.engineers[storage.who] local e, A, P, S, say = rec.entity, mod('block_advice'), mod('block_plan'), mod('block_shape'), mod('words.init').say
-    for _, n in ipairs({'military-science-pack', 'piercing-rounds-magazine', 'grenade', 'stone-wall'}) do e.force.recipes[n].enabled = true end
-    local bus, left = {lines = {}}, {}
-    for k, n in ipairs({%LINES%}) do bus.lines[k] = {y = k, lanes = {left = n, right = n}} left[n] = true end
-    local b = {goal = 'military-science-pack', bus = bus, names = {belt = 'transport-belt', pole = 'small-electric-pole'}, mark = {x = 0, y = 0}}
-    local spec, why = P.spec{item = b.goal, bus = left, force = e.force, surface = e.surface, center = b.mark, belt = b.names.belt,
-      pole = mod('knowledge.poles').facts(prototypes.entity[b.names.pole], 'normal')}
-    if spec then local s = S.start(spec) repeat until S.step(s) why = s.why end
-    local first, a, n, got = say(why), A.start(why.made), 0, nil
-    repeat got, n = A.step(a, b, rec), n + 1 until got or n > 5000
-    why.tried, why.none, why.made = true, not got[1] or nil, got[1] and got or why.made
-    rcon.print(helpers.table_to_json({first = first, got = say(why), ticks = n, again = A.wanted(b, why)}))"#;
-
-/// A block refused for the parts it would have to make: only those that do, on the bus, are named. (The owner's production science named
-/// three, and with two of them there it was refused again.)
+/// A block refused for the parts it would have to make makes them beside it; one that no two wings save says so, and what to
+/// put on the bus.
 pub(super) async fn advised(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     modj(server, &world(&CASES[0])).await?;
@@ -386,31 +371,78 @@ pub(super) async fn advised(server: &Server) -> R<()> {
         .await?;
     modj(
         server,
-        "storage.who = mod('util').engineer_order()[1] rcon.print('{}')",
+        "storage.who = mod('util').engineer_order()[1] game.speed = 30 rcon.print('{}')",
     )
     .await?;
-    for (last, first, put) in [
-        (
-            "stone-wall",
-            "put piercing-rounds-magazine or grenade on the bus",
-            "put piercing-rounds-magazine on the bus",
-        ),
-        (
-            "stone-brick",
-            "put piercing-rounds-magazine, grenade or stone-wall on the bus",
-            "put more than one of piercing-rounds-magazine, grenade or stone-wall on the bus",
-        ),
+    modj(
+        server,
+        "game.forces.player.research_all_technologies() rcon.print('{}')",
+    )
+    .await?;
+    const TANK: &[(i64, &str)] = &[
+        (0, "iron-plate"),
+        (1, "copper-plate"),
+        (2, "plastic-bar"),
+        (3, "steel-plate"),
+        (4, "coal"),
+    ];
+    const WALLS: &[(i64, &str)] = &[
+        (0, "iron-plate"),
+        (1, "copper-plate"),
+        (2, "steel-plate"),
+        (3, "coal"),
+        (4, "stone-wall"),
+    ];
+    const BRICKS: &[(i64, &str)] = &[
+        (0, "iron-plate"),
+        (1, "copper-plate"),
+        (2, "steel-plate"),
+        (3, "coal"),
+        (4, "stone-brick"),
+    ];
+    for (goal, lines, saved) in [
+        ("military-science-pack", WALLS, true),
+        ("military-science-pack", BRICKS, true),
+        ("tank", TANK, false),
     ] {
-        let lines = format!("'iron-plate', 'copper-plate', 'steel-plate', 'coal', '{last}'");
-        let v = modj(server, &ADVISED.replace("%LINES%", &lines)).await?;
-        println!("  with {last}: {v}");
-        check!(
-            T,
-            v["first"].as_str().is_some_and(|w| w.contains(first))
-                && v["got"].as_str().is_some_and(|w| w.contains(put))
-                && v["again"] == json!(false),
-            "only what is enough is named: {v}"
-        );
+        let case = Case {
+            name: "what to put on it",
+            goal,
+            dir: 1,
+            side: 1,
+            lines,
+        };
+        fresh(server, &case).await?;
+        let (x, y) = mark(&case);
+        let added = ask(server, json!({"item": goal, "x": x, "y": y})).await??;
+        remember(server, &added["id"]).await?;
+        // (Past the choice once the block stands in the save with its wings or the goal says why not.)
+        let got = server
+            .until("the choice", 400.0, async || {
+                let v = modj(server, &format!("local b = mod('block_build').get(storage.block) local g = mod('goals').get(storage.who, storage.goal) \
+                    rcon.print(helpers.table_to_json({{wings = b.block and b.block.wings and #b.block.wings, aside = b.found and b.found.aside, \
+                      said = (g.reason or '') .. ' ' .. table.concat(g.trace, ' ') .. ' ' .. (b.why or ''), over = b.phase == 'blocked' or b.phase == 'cancelled' or g.status == 'BLOCKED'}}))")).await?;
+                Ok((v["wings"].is_number() || v["over"] == json!(true)).then_some(v))
+            })
+            .await?;
+        let said = got["said"].as_str().unwrap_or("");
+        println!("  {goal} with {}: {got}", lines[4].1);
+        if saved {
+            check!(
+                T,
+                got["wings"].as_i64() >= Some(1)
+                    && said.contains("No line of this bus carries")
+                    && !said.contains("on the bus"),
+                "made beside it, and said: {got}"
+            );
+        } else {
+            check!(
+                T,
+                got["wings"].is_null()
+                    && said.contains("Even making two of its parts beside it, a block can't bring all that tank takes: put more than one of"),
+                "no two wings save it, and the words: {got}"
+            );
+        }
     }
     Ok(())
 }

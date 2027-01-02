@@ -13,6 +13,7 @@ mod side;
 mod state;
 mod taps;
 mod wide;
+mod wings;
 
 use keep_busy::keep_busy;
 use reading::{
@@ -406,7 +407,11 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 21] = [
+const OTHERS: [&str; 25] = [
+    "a part made beside it",
+    "a part made beside it, other sides",
+    "a part made beside it, thin",
+    "a part made beside it, an older save",
     "what to put on it",
     "a line too thin for one machine",
     "a bus being built",
@@ -458,11 +463,21 @@ pub async fn run() -> R<()> {
         for name in OTHERS {
             if only.take(name) {
                 println!("{name}");
+                if name == "a part made beside it, an older save" {
+                    wings::older(s).await?;
+                    continue;
+                }
+                if name == "a part made beside it" {
+                    wings::built(s).await?;
+                    continue;
+                }
                 if name == "a wide bus over a load" {
                     over_a_load(s).await?;
                     continue;
                 }
                 s.server(at(), async |server: &Server| match name {
+                    "a part made beside it, other sides" => wings::other_sides(server).await,
+                    "a part made beside it, thin" => wings::thin(server).await,
                     "walled" => room::walled(server).await,
                     "plant room" => room::plant_room(server).await,
                     "a bus being built" => being_built(server).await,

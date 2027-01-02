@@ -19,7 +19,7 @@ local bus_find = require("scripts.production.bus_find")
 local bus_budget = require("scripts.production.bus_budget")
 local bus_feed = require("scripts.production.bus_feed")
 local block_plan = require("scripts.production.block_plan")
-local block_advice = require("scripts.production.block_advice")
+local block_aside = require("scripts.production.block_aside")
 local block_shape = require("scripts.production.block_shape")
 local parts = require("scripts.knowledge.parts")
 local standing = parts.on_spot
@@ -379,30 +379,57 @@ local function empty_text(bus)
   return out
 end
 
+-- The lines watched for a game minute, what is left of them being what the block is sized to.
+local function watch_lines(b, rec)
+  local e = rec.entity
+  b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
+  b.phase = "budget"
+  doing(b, "watching what the lines carry and what takes from them, for a game minute")
+end
+
+local function aside_first(b, why)
+  b.refusal, b.advice, b.phase = why, block_aside.start(b, why), "advice"
+  doing(b, "seeing what it can make beside the block")
+end
+
 -- Before anything is measured: whether a block can make it at all.
 function phases.recipes(b, rec)
   local found, why, missing = block_plan.step(b.recipes)
   if found == nil then return end
   b.recipes = nil
   if not found then
-    if block_advice.wanted(b, why) then b.refusal, b.advice, b.phase = why, block_advice.start(why.made), "advice" return end
     return M.no_shape(b, rec, words.say(why) .. ". " .. bus_read.describe(b.bus) .. "." ..
       (missing and (bus_read.further_text(b.bus, why) .. empty_text(b.bus)) or ""), missing)
   end
-  local e = rec.entity
-  b.found = found
-  b.budget = bus_budget.start(e.surface, e.force, b.bus, promised(b))
-  b.phase = "budget"
-  doing(b, "watching what the lines carry and what takes from them, for a game minute")
+  b.found, b.left = found, nil -- (what a run before saw on the lines is looked at anew)
+  local cramped = found.cramped
+  if cramped then
+    if block_aside.wanted(b, cramped) then return aside_first(b, cramped) end
+    return M.no_shape(b, rec, words.say(cramped) .. ". " .. bus_read.describe(b.bus) .. ".")
+  end
+  watch_lines(b, rec)
 end
 
--- No block makes it for the parts beside it: which of them, on the bus, would do, and then the refusal.
+-- The block holds too many parts: made in wings beside it, else which of them on the bus would do, and then the refusal.
 function phases.advice(b, rec)
-  local good = block_advice.step(b.advice, b, rec)
-  if not good then return end
-  local why = b.refusal
-  why.tried, why.none, why.made = true, not good[1] or nil, good[1] and good or why.made
+  -- (Saved by an earlier build, which kept it otherwise: read and chosen anew.)
+  if not b.advice.sets then b.advice, b.refusal, b.phase = nil, nil, "read" return end
+  local got = block_aside.step(b.advice, b, rec)
+  if not got then return end
+  local why, wings = b.refusal, b.advice.sets[1] ~= nil
   b.advice, b.refusal = nil, nil
+  if got.aside then
+    b.found.aside = got.aside
+    -- (A rate asked for is asked again of the block with wings.)
+    if b.lowered then b.rate, b.lowered = b.lowered.asked, nil end
+    if b.left then b.phase = "plan" else watch_lines(b, rec) end
+    return
+  end
+  local good = got.good
+  if why.made then
+    if wings and not good[1] and why.made[2] then why = {code = "wings_not_enough", item = b.goal, made = why.made}
+    else why.tried, why.none, why.made = true, not good[1] or nil, good[1] and good or why.made end
+  end
   M.no_shape(b, rec, words.say(why) .. ". " .. bus_read.describe(b.bus) .. ".")
 end
 
@@ -417,18 +444,27 @@ function phases.budget(b, rec)
   b.phase = "plan"
 end
 
-function phases.plan(b, rec)
+-- block_plan.spec for `b`'s plan with the machines and inserters that can be had, `with` added. Nil while the force's
+-- production is still being looked at (it reads as empty until it has been); then true, the spec or nil, why, and what
+-- was said of a machine that had to be changed.
+local function had_spec(b, rec, with)
   local e = rec.entity
-  local pole = prototypes.entity[b.names.pole]
-  -- (The force's production reads as empty until it has been looked at.)
   if not supply.look_over(rec) then return end
   local ctx, has = had(rec, e.force)
   local tier = goals.part_tier(e.force, ctx, has, has)
-  local found
-  found, b.tier_note = block_plan.had(b.found, e.force, e.surface, tier)
-  local spec, why = block_plan.spec{item = b.goal, bus = b.left, force = e.force, surface = e.surface, center = b.mark,
-    belt = b.names.belt, rate = b.rate, upto = b.lowered and b.lowered.asked, found = found, can = function(name) return tier(name) == 0 end,
-    pole = poles.facts(pole, "normal")}
+  local found, note = block_plan.had(b.found, e.force, e.surface, tier)
+  local opts = {item = b.goal, force = e.force, surface = e.surface, center = b.mark, belt = b.names.belt, found = found,
+    can = function(name) return tier(name) == 0 end, pole = poles.facts(prototypes.entity[b.names.pole], "normal")}
+  for k, v in pairs(with) do opts[k] = v end
+  local spec, why = block_plan.spec(opts)
+  return true, spec, why, note
+end
+block_aside.init({spec = had_spec})
+
+function phases.plan(b, rec)
+  local ready, spec, why, note = had_spec(b, rec, {bus = b.left, rate = b.rate, upto = b.lowered and b.lowered.asked})
+  if not ready then return end
+  b.tier_note = note
   if not spec then return M.no_shape(b, rec, why) end
   b.shape = block_shape.start(spec)
   b.phase = "shape"
@@ -484,7 +520,7 @@ function phases.shape(b, rec)
       b.rate, b.shape, b.phase = nil, nil, "plan"
       return
     end
-    if block_advice.wanted(b, search.why) then b.refusal, b.advice, b.phase = search.why, block_advice.start(search.why.made), "advice" return end
+    if block_aside.wanted(b, search.why) then b.shape = nil return aside_first(b, search.why) end
     return M.no_shape(b, rec, search.why)
   end
   b.block = search.block
@@ -514,8 +550,13 @@ function phases.shape(b, rec)
   end
   b.takes = {} for _, branch in ipairs(b.block.branches) do b.takes[branch.item] = takes[branch.item] end
   b.shape = nil
-  local said = {}
-  for _, text in ipairs({less or false, b.tier_note or false, block_words.warning(b) or false}) do if text then said[#said + 1] = text end end
+  local said, beside = {}, nil
+  if b.block.wings then
+    local items = {}
+    for k, w in ipairs(b.block.wings) do items[k] = w.item end
+    beside = words.say({code = "made_in_place", items = items})
+  end
+  for _, text in ipairs({beside or false, less or false, b.tier_note or false, block_words.warning(b) or false}) do if text then said[#said + 1] = text end end
   -- (A part that is a whole sentence already has its full stop: the joining gives the one between two.)
   for i = 1, #said - 1 do said[i] = (said[i]:gsub("%.$", "")) end
   b.warning = said[1] and table.concat(said, ". ") or nil

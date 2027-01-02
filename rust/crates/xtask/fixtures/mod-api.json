@@ -843,7 +843,8 @@
     "behind": "function",
     "walk": "function"
   },
-  "block_advice": {
+  "block_aside": {
+    "init": "function",
     "start": "function",
     "step": "function",
     "wanted": "function"
@@ -5789,8 +5790,10 @@
     "tick": "function"
   },
   "wing_words": {
+    "made_in_place": "function",
     "wing_lanes_full": "function",
-    "wing_no_shape": "function"
+    "wing_no_shape": "function",
+    "wings_not_enough": "function"
   },
   "working_stock": {
     "MIN_FREE": "number",
