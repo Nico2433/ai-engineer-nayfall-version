@@ -5,7 +5,7 @@ Date: 26. 12. 2026
     - Tell it not to use something, like a kind of ammo or a turret: it takes it off and leaves it alone until you say so.
     - Ping your main bus and ask it to make an item. It sizes the block of machines by what the belts seem to have to spare.
     - A bus block can feed its machines up to four items: from the bus, or made beside them.
-    - A bus block that can't take all its parts from one head makes up to two of them beside it.
+    - If a bus block can't make all its parts inside, up to two get their own machines beside it.
     - A bus block with one final machine puts its product straight into the chest.
     - Say which side of the bus a block goes on: north, south, east or west.
     - It reports shortages on the bus, naming the line. If you cancel, it leaves the machines and undoes what it can.

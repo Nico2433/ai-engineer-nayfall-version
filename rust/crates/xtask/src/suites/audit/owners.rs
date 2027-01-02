@@ -33,7 +33,7 @@ pub(super) async fn block_bonus(server: &Server) -> R<()> {
         r#"local r = f.recipes["iron-gear-wheel"] local was = r.productivity_bonus r.productivity_bonus = 0.5
         local m = put("assembling-machine-1", 30.5, 30.5) m.set_recipe(r.name) m.products_finished = 30
         local b = {todo = {{name = m.name, position = m.position, recipe = r.name}}, product_recipe = r.name, goal = r.name,
-          takes = {["iron-plate"] = true}, site = {taps = {branches = {}}}}
+          takes = {["iron-plate"] = true}, block = {branches = {}}, site = {taps = {branches = {}}}}
         local _, used = mod('block_watch').look(b, rec)
         r.productivity_bonus = was m.destroy()
         assert(math.abs(used["iron-plate"] - 40) < 0.001, "used " .. tostring(used["iron-plate"]))"#,
