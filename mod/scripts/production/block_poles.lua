@@ -4,7 +4,7 @@ local poles = require("scripts.knowledge.poles")
 
 local M = {}
 
-local AT_ONCE = 4 -- poles placed a step
+local AT_ONCE = 2 -- poles placed a step: four on a block with wings took a step past 3 ms
 
 -- (Filled again for each question: no table a tile.)
 local AT, LT, RB = {}, {}, {}

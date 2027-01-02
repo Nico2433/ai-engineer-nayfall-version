@@ -141,7 +141,7 @@ local function had(found, force, surface, tier, same_size)
       if not said[note] then said[note], notes[#notes + 1] = true, note end
     end
   end
-  return {steps = steps, machines = machines}, notes[1] and table.concat(notes, " ") or nil
+  return {steps = steps, machines = machines, aside = found.aside}, notes[1] and table.concat(notes, " ") or nil
 end
 
 -- (One size in, one size out: a machine of another size is taken only when all of `found` can stay of one.)
@@ -197,7 +197,7 @@ function M.spec(opts)
   local arms = facts.inserters(force, can)
   -- (No arm can be had: planned with what the force has, and the build waits for it.)
   if not arms[1] and opts.can then arms = facts.inserters(force, unlocked) end
-  return {goal = item, plan = {product = item, steps = found.steps}, left = left, rate = opts.rate, upto = opts.upto,
+  return {goal = item, plan = {product = item, steps = found.steps, aside = found.aside}, left = left, rate = opts.rate, upto = opts.upto,
     inserters = arms, lane = facts.lane_rate(prototypes.entity[opts.belt].belt_speed),
     machines = found.machines, pole = opts.pole}
 end

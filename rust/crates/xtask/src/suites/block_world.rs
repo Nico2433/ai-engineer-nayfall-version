@@ -86,8 +86,8 @@ pub async fn built(server: &Server) -> R<f64> {
         server,
         "local s = game.surfaces[1] local f = game.forces.player local b = storage.block local ox, oy = 100, 0 storage.chests = {} \
          s.request_to_generate_chunks({ox, oy + 40}, 5) s.force_generate_chunk_requests() \
-         for _, e in pairs(s.find_entities_filtered{area = {{ox - 10, oy - 10}, {ox + 30, oy + 90}}}) do if e.type ~= 'character' then e.destroy() end end \
-         local t = {} for x = ox - 10, ox + 30 do for y = oy - 10, oy + 90 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) \
+         for _, e in pairs(s.find_entities_filtered{area = {{ox - 10, oy - 10}, {ox + 60, oy + 90}}}) do if e.type ~= 'character' then e.destroy() end end \
+         local t = {} for x = ox - 10, ox + 60 do for y = oy - 10, oy + 90 do t[#t + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(t) \
          if not s.has_global_electric_network then s.create_global_electric_network() end \
          local function make(t) t.force = f return assert(s.create_entity(t), 'not placed: ' .. t.name .. ' at ' .. serpent.line(t.position)) end \
          make{name = 'electric-energy-interface', position = {ox - 8, oy - 8}} \
@@ -95,7 +95,7 @@ pub async fn built(server: &Server) -> R<f64> {
          for _, e in ipairs(b.entities) do local p = {ox + e.x + (e.w or 1) / 2, oy + e.y + (e.h or 1) / 2} \
            local m = make{name = name[e.kind] or e.name or e.fact.name, position = p, direction = (e.kind == 'belt' or e.kind == 'inserter') and e.dir * 4 or 0} \
            if e.kind == 'machine' then m.set_recipe(e.step.recipe) end if e.kind == 'chest' then storage.chests = storage.chests or {} table.insert(storage.chests, m) end end \
-         storage.block_machines = s.find_entities_filtered{type = 'assembling-machine', area = {{ox, oy}, {ox + 20, oy + 90}}} \
+         storage.block_machines = s.find_entities_filtered{type = 'assembling-machine', area = {{ox, oy}, {ox + 60, oy + 90}}} \
          for _, src in ipairs(b.sources) do local c = make{name = 'infinity-chest', position = {ox + src.x + 0.5, oy - 0.5}} c.set_infinity_container_filter(1, {name = src.item, count = 100, mode = 'at-least', index = 1}) \
            make{name = 'loader-1x1', position = {ox + src.x + 0.5, oy + 0.5}, direction = defines.direction.south, type = 'output'} end \
          game.speed = 30 rcon.print('{}')",

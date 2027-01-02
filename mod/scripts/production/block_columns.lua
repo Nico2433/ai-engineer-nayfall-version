@@ -55,8 +55,17 @@ local function stack(root)
   return out
 end
 
+-- Whether a wing makes `item` for the final machines (plan.aside: {{item}}), beside the block and in place of the bus.
+function M.aside(plan, item)
+  for _, a in ipairs(plan.aside or {}) do
+    if a.item == item then return true end
+  end
+  return false
+end
+
 -- The parts of `count` final machines: {{item, rate, stacks = {column of one maker}}} and what they take off the bus:
--- {{item, rate}}; or nil and why (a reason: words/). `extra`: makers a part has beyond the least, when one maker's inserters can't keep up.
+-- {{item, rate}}, a wing's item among them and marked `aside`; or nil and why (a reason: words/). `extra`: makers a part has
+-- beyond the least, when one maker's inserters can't keep up.
 function M.parts(plan, count, extra)
   local top = plan.steps[plan.product]
   local per = top.yield * top.per_s
@@ -64,7 +73,8 @@ function M.parts(plan, count, extra)
   for _, need in ipairs(top.ins) do
     local maker = plan.steps[need.name]
     local rate = count * per / top.yield * need.amount
-    if not maker then bus[#bus + 1] = {item = need.name, rate = rate} goto continue end
+    local aside = M.aside(plan, need.name)
+    if not maker or aside then bus[#bus + 1] = {item = need.name, rate = rate, aside = aside or nil} goto continue end
     local least = rates.count(rate / (maker.yield * maker.per_s)) + (extra or 0)
     local part
     -- (A maker too busy for its own makers to stand beside it: more of them, each doing less.)

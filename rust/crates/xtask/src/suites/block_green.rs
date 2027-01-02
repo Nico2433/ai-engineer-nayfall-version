@@ -2,7 +2,7 @@
 //! from gears, circuits and blank tech cards, the circuit from iron and cable (its item's own recipe takes wood). Planned
 //! from a bus of iron and copper (S2: three made parts), drawn, built, fed and measured; and the same plan whether it is
 //! made in one call or a step a tick with the search held in the save's storage.
-use super::block_world::{FIRST_MACHINE, asked, shaped, shaped_at, spec_lua};
+use super::block_world::{FIRST_MACHINE, asked, built, drawing, shaped, shaped_at, spec_lua};
 use super::util::{modj, modl};
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions};
@@ -54,22 +54,23 @@ const PLAIN: &str = "function(n) return n == 'inserter' or n == 'long-handed-ins
 const FAST: &str =
     "function(n) return n == 'inserter' or n == 'long-handed-inserter' or n == 'fast-inserter' end";
 
-/// The search stepped once a tick from storage, against the whole plan: same block; and what a step costs at most.
-async fn sliced(server: &Server) -> R<()> {
+/// The search of `spec` (Lua that makes it) stepped once a tick from storage, against the whole plan: same block; and what
+/// a step costs at most.
+async fn sliced(server: &Server, spec: &str) -> R<()> {
     modj(
         server,
         &format!(
-            "{} storage.whole = Sh.plan(spec) storage.search = Sh.start(spec) storage.steps, storage.costs = 0, {{}} rcon.print('{{}}')",
-            spec_lua("logistic-science-pack", &["iron-plate", "copper-plate"], FAST)
+            "{spec} storage.whole = Sh.plan(spec) storage.search = Sh.start(spec) storage.steps, storage.costs = 0, {{}} rcon.print('{{}}')"
         ),
     )
     .await?;
     // (About what one step takes on a quiet host: the yardstick each step is set against, in the same command.)
     const STICK: f64 = 3.0;
     let step = timing::yard(STICK)
-        + "local w = storage.search.work local stage = not w and 'draw' or w.poles and ('poles' .. w.poles.counted) or ('check' .. w.check.stage) local prof = helpers.create_profiler() local done = mod('block_shape').step(storage.search) prof.stop() storage.steps = storage.steps + 1 rcon.print({'', 'SLICE ', stage, ' ', prof}) rcon.print(helpers.table_to_json({done = done}))";
+        + "local s, of = storage.search, '' while s.wings do local on for _, x in ipairs(s.wings) do if not x.done then on = x end end if not on then break end s, of = on, 'wing ' end \
+           local w = s.work local stage = of .. (not w and 'draw' or w.poles and ('poles' .. w.poles.counted) or ('check' .. w.check.stage)) local prof = helpers.create_profiler() local done = mod('block_shape').step(storage.search) prof.stop() storage.steps = storage.steps + 1 rcon.print({'', 'SLICE ', stage, ' ', prof}) rcon.print(helpers.table_to_json({done = done}))";
     let (mut done, mut stages, mut samples) = (false, vec![], vec![]);
-    for _ in 0..4000 {
+    for _ in 0..12000 {
         // (One command a step: the search lives in storage between ticks.)
         let out = modl(server, &step).await?;
         // (The step's time comes back with it: a line of the server's log didn't always make it.)
@@ -192,6 +193,86 @@ async fn many(server: &Server) -> R<()> {
     Ok(())
 }
 
+/// Lua that makes the spec of military science from `bus` with `aside` made in wings, as the block's choice would set it.
+fn winged(bus: &[&str], aside: &[&str], then: &str) -> String {
+    let aside: Vec<String> = aside.iter().map(|a| format!("{{item = '{a}'}}")).collect();
+    format!(
+        "{} if spec then spec.plan.aside = {{{}}} {then} end ",
+        spec_lua("military-science-pack", bus, FAST),
+        aside.join(", ")
+    )
+}
+
+/// The drawing with wings, their items set by the scene: one wing with a bus item beside it on belt d, and two; drawn the
+/// same in one call and a step a tick, checked by `block_check`, and what they make once built. Machines of other sizes are
+/// drawn and checked only: the game has none of them.
+async fn wings(server: &Server) -> R<()> {
+    const MAG: &str = "piercing-rounds-magazine";
+    let plates = ["iron-plate", "copper-plate", "steel-plate", "coal"];
+    let one = [&plates[..], &["stone-wall"]].concat();
+    let two = [&plates[..], &["stone-brick"]].concat();
+    let cases: [(&str, &[&str], &[&str]); 2] = [
+        ("one wing, the walls beside it on belt d", &one, &[MAG]),
+        ("two wings", &two, &[MAG, "grenade"]),
+    ];
+    let planned = |setup: String| {
+        format!(
+            "{setup}local block, why = nil, unfit if spec then block, why = Sh.plan(spec) end storage.block = block \
+             local got = block and mod('block_check').check(block) \
+             rcon.print(helpers.table_to_json({{why = not block and why and mod('words.init').say(why) or nil, errors = got and got.errors and #got.errors or 0, \
+               rate = block and block.rate, wings = block and #block.wings, block = block}}))"
+        )
+    };
+    for (label, bus, aside) in cases {
+        println!("\n== {label}");
+        let setup = winged(bus, aside, "spec.rate = 0.2");
+        let got = modj(server, &planned(setup.clone())).await?;
+        check!(T, got["why"].is_null(), "{label}: {}", got["why"]);
+        print!("{}", drawing(&got["block"]));
+        check!(
+            T,
+            got["errors"] == json!(0) && got["wings"] == json!(aside.len()),
+            "{label}: checked, with its wings: {} {}",
+            got["errors"],
+            got["wings"]
+        );
+        let rate = got["rate"].as_f64().unwrap_or(0.0);
+        let measured = built(server).await?;
+        println!("{label}: built {measured:.3}/s of {rate:.3} planned");
+        check!(
+            T,
+            measured >= rate * 0.9,
+            "{label}: built {measured:.3}/s of {rate:.3} planned"
+        );
+        sliced(server, &setup).await?;
+    }
+    for size in [2, 4] {
+        let setup = winged(
+            &two,
+            &[MAG, "grenade"],
+            &format!(
+                "spec.rate = 0.1 for _, m in pairs(spec.machines) do m.w, m.h = {size}, {size} end"
+            ),
+        );
+        let got = modj(server, &planned(setup)).await?;
+        println!("\n== machines of {size}x{size}: {}", got["why"]);
+        check!(
+            T,
+            got["why"].is_null(),
+            "machines of {size}: {}",
+            got["why"]
+        );
+        print!("{}", drawing(&got["block"]));
+        check!(
+            T,
+            got["errors"] == json!(0),
+            "machines of {size}: {}",
+            got["errors"]
+        );
+    }
+    Ok(())
+}
+
 pub async fn run() -> R<()> {
     with_session(T, async |s: &Session| {
         // (Over the step's limit, the whole run again on a fresh server.)
@@ -208,8 +289,10 @@ pub async fn run() -> R<()> {
                 let (planned, measured) = shaped(server, "logistic-science-pack", &bus, can).await?;
                 check!(T, measured >= planned * 0.95, "{label}: built {measured:.3}/s of {planned:.3} planned");
             }
-            sliced(server).await?;
+            let green = format!("{} ", spec_lua("logistic-science-pack", &["iron-plate", "copper-plate"], FAST));
+            sliced(server, &green).await?;
             many(server).await?;
+            wings(server).await?;
             println!("Block green test passed.");
             Ok(())
         })

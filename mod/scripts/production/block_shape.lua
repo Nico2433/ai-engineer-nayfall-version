@@ -4,19 +4,23 @@
 -- there is no head), the product leaves on the outer belts. A third part (S2) leaves the head on an outer belt and comes in
 -- below it as belt d, the second parts belt. Items of the bus that belt c has no lane for come down the outer side on belt d
 -- too. Three or four of them with no part made here come on two parts belts straight off the bus. Block frame: x along the bus's flow, y away from it; the nearest line is y = 0.
+-- A part the head has no room for is made in a wing (plan.aside): a search of its own, whose drawing stands beside the
+-- block's and feeds belt d (block_wings.lua).
 -- Entities are as block_check.lua reads them.
 --
 -- M.start(spec) -> a search (plain data, so it can live in the save), M.step(search) -> true when done, with search.block or
 -- search.why; each step a small part of one arrangement: its drawing, a few of its poles, a part of its check. M.plan(spec) runs it whole -> block, or nil, why and the first block the check refused.
 -- spec = {goal, plan (block_rates), left = {item = items/s}, rate (asked, or nil), inserters (block_facts.inserters), lane
--- (items/s of the block's belts' lane), machines = {name = {w, h}}, pole = {name, w, h, supply, wire}}.
--- The block: {goal, rate, limit, entities, sources, branches = {{item, x}}, w, h, instead_of}.
+-- (items/s of the block's belts' lane), machines = {name = {w, h}}, pole = {name, w, h, supply, wire}}. A wing's has `out`, "up"
+-- or "down": the way its product leaves on column 0.
+-- The block: {goal, rate, limit, entities, sources, branches = {{item, x}}, w, h, instead_of, wings (block_wings.lua)}.
 local core_rates = require("scripts.core.rates")
 local sorted = require("scripts.core.sorted")
 local rates = require("scripts.production.block_rates")
 local check = require("scripts.production.block_check")
 local columns = require("scripts.production.block_columns")
 local poles = require("scripts.production.block_poles")
+local wings = require("scripts.production.block_wings")
 
 local M = {}
 
@@ -151,9 +155,9 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
   local per = final.rate
   local lefts, rights = math.ceil(count / 2), math.floor(count / 2)
   local c_end, last = c_from, top
-  local out_top = {}
-  -- (One final machine: one inserter of it fills the chest, with no belt for the product.)
-  local direct = count == 1 and rates.pick(spec.inserters, 1, per, function(f) return f.rate end)
+  local out_top, out_low = {}, 0
+  -- (One final machine: one inserter of it fills the chest, with no belt for the product. A wing has no chest.)
+  local direct = count == 1 and not spec.out and rates.pick(spec.inserters, 1, per, function(f) return f.rate end)
   for side, n in ipairs({lefts, rights}) do
     local left = side == 1
     for k = 1, n do
@@ -181,6 +185,7 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
           return nil, {code = "no_product_arm"}
         end
         out_top[side] = math.min(out_top[side] or math.huge, math.min(row, other))
+        out_low = math.max(out_low, row, other)
       end
       last = math.max(last, y + h - 1)
     end
@@ -188,11 +193,19 @@ local function body(block, spec, final, count, top, w, h, inner, c_from)
   if direct then return c_end, math.max(last, c_end) end
   -- (A free row below the parts belts' end, or they would side-load their parts onto the product.)
   local tail = math.max(last + 1, c_end + 2)
-  for y = out_top[1], tail do belt(block, spec, 0, y, S) end
+  -- (A wing's going up leaves at row 2.)
+  if spec.out == "up" then
+    if rights == 0 then tail = out_low end
+    for y = 2, tail do belt(block, spec, 0, y, y == 2 and W or N) end
+  else
+    for y = out_top[1], tail do belt(block, spec, 0, y, S) end
+  end
   if rights > 0 then
     for y = out_top[2], tail - 1 do belt(block, spec, out_right + 1, y, S) end
     for x = 1, out_right + 1 do belt(block, spec, x, tail, W) end
   end
+  -- (Its own parts belts end above a free row: what passes under it would pick their items up.)
+  if spec.out then return c_end, math.max(tail, last, c_end + 1) end
   -- The end of the product belt, with as many inserters beside it, each into a chest, as the rate takes.
   local out
   for _, f in ipairs(spec.inserters) do
@@ -216,7 +229,7 @@ end
 local function direct(spec, final)
   local out = {}
   for _, i in ipairs(final.step.ins) do
-    if not spec.plan.steps[i.name] then out[#out + 1] = i.name end
+    if not (spec.plan.steps[i.name] or columns.aside(spec.plan, i.name)) then out[#out + 1] = i.name end
   end
   return out
 end
@@ -231,6 +244,7 @@ end
 -- The two parts belts of a block whose final machines take more items than one belt has lanes, all off the bus: {left
 -- belt's items, right belt's}; of three, the one most is taken of has a belt to itself. Nil for any other block.
 local function two_belts(spec)
+  if spec.plan.aside then return nil end -- (belt d is the wings')
   local top = spec.plan.steps[spec.goal]
   local ins = {}
   for _, i in ipairs(top.ins) do
@@ -254,7 +268,7 @@ local function draw_two(spec, final, count, belts, w, h)
   local a, c, width = 3 + w, 4 + w, 2 * w + 8
   local function branch(item, x, rows)
     for y = 1, rows do belt(block, spec, x, y, S) end
-    block.sources[#block.sources + 1] = {x = x, y = 1, item = item, rate = spec.left[item]}
+    block.sources[#block.sources + 1] = {x = x, y = 1, item = item, rate = not spec.out and spec.left[item] or nil}
     block.branches[#block.branches + 1] = {item = item, x = x}
     width = math.max(width, x + 1)
   end
@@ -286,8 +300,21 @@ local function draw_two(spec, final, count, belts, w, h)
 end
 
 -- Of the items the final machines take off the bus beside made parts, those for a belt d of their own: none where belt c
--- has a lane for each and the makers leave it room, else the two most taken of.
-local function apart_of(parts, bus)
+-- has a lane for each and the makers leave it room, else the two most taken of. With wings belt d is theirs: one wing leaves
+-- a lane of it for the most taken of the others, where belt c would have no lane.
+local function apart_of(parts, bus, aside)
+  if aside then
+    local own = {}
+    for _, b in ipairs(bus) do
+      if not b.aside then own[#own + 1] = b end
+    end
+    if not own[1] or aside[2] or (not parts[1] and #own <= 2) then return {} end
+    table.sort(own, function(a, b)
+      if a.rate ~= b.rate then return a.rate > b.rate end
+      return a.item < b.item
+    end)
+    return {own[1].item}
+  end
   if not (parts[1] and bus[1]) then return {} end
   local makers = {}
   local function add(n)
@@ -318,7 +345,8 @@ local function draw(spec, arrangement, final, count, parts, apart)
   -- (One ingredient, off the bus: it turns onto the belt and has both lanes, as `block_check` counts a standing block.)
   local ins = spec.plan.steps[spec.goal].ins
   local block = {goal = spec.goal, entities = {}, sources = {}, branches = {}, both_lanes = #ins == 1 and not spec.plan.steps[ins[1].name] or nil}
-  local two = arrangement.third ~= nil or apart[1] ~= nil
+  local aside = spec.plan.aside
+  local two = arrangement.third ~= nil or apart[1] ~= nil or aside ~= nil
   local width = 2 * w + (two and 8 or 7)
   local a, c = 3 + w, 4 + w
   local away, off_bus = {}, {} -- (what belt d takes, and what belt c does)
@@ -328,6 +356,10 @@ local function draw(spec, arrangement, final, count, parts, apart)
   end
   -- (With a part on belt c too, the bus's item side-loads onto it a row further down: the belt needs a tile behind that
   -- point, and the tap's splitter has the first row.)
+  -- (Belt c has two lanes: what the bus brings straight to the final machines, and each column's makers.)
+  if aside and #off_bus + (arrangement.cols[1][1] and 1 or 0) + (arrangement.cols[2][1] and 1 or 0) > 2 then
+    return nil, {code = "wing_lanes_full", items = off_bus}
+  end
   local beside = off_bus[1] ~= nil and (arrangement.cols[1][1] or arrangement.cols[2][1]) ~= nil
   local at, why = head(block, spec, arrangement.cols, w, h, width, beside and HEAD + 1 or HEAD)
   if not at then return nil, why end
@@ -336,6 +368,7 @@ local function draw(spec, arrangement, final, count, parts, apart)
   local need, on_c, on_d = needs(final), 0, 0
   for _, item in ipairs(off_bus) do on_c = on_c + need[item] end
   for _, item in ipairs(apart) do on_d = on_d + need[item] end
+  for _, x in ipairs(aside or {}) do on_d = on_d + need[x.item] end
   for _, col in ipairs(arrangement.cols) do
     local seen = {}
     for _, slot in ipairs(col) do
@@ -348,6 +381,7 @@ local function draw(spec, arrangement, final, count, parts, apart)
   -- The join, below the head: with a ended, belt d comes in from the outer side. From the right it takes the second column
   -- and c steps over to a's; from the left it takes a's column and c stays.
   local join = math.max(at.bottom, at.a_end) + 2
+  if aside and on_c == 0 then return nil, {code = "nothing_by_belt", item = spec.goal} end
   local d_left = arrangement.third == 1
   local inner = not two and {on_c} or d_left and {on_d, on_c} or {on_c, on_d}
   local c_column = d_left and c or a
@@ -381,7 +415,7 @@ local function draw(spec, arrangement, final, count, parts, apart)
     for y = 1, row - 1 do belt(block, spec, x, y, S) end
     local step = x < into and 1 or -1
     for i = x, into - step, step do belt(block, spec, i, row, step == 1 and E or W) end
-    block.sources[#block.sources + 1] = {x = x, y = 1, item = item, rate = spec.left[item]}
+    block.sources[#block.sources + 1] = {x = x, y = 1, item = item, rate = not spec.out and spec.left[item] or nil}
     block.branches[#block.branches + 1] = {item = item, x = x}
   end
   for k, item in ipairs(items) do branch(item, k == 1 and a - 3 or a + 2, a, 2) end
@@ -393,14 +427,30 @@ local function draw(spec, arrangement, final, count, parts, apart)
   -- it from both sides, far enough from the other branches for their taps.
   if two then
     local outer, row, start = d_left and 0 or width - 1, join + 1, at.d_start
-    if apart[2] then
+    if aside and aside[2] then
+      -- (The first wing's comes along row 2 over belt d, down and in from the left; the second's from the right.)
+      start = 3
+      belt(block, spec, outer + 1, 2, W)
+      belt(block, spec, outer, 2, W)
+      belt(block, spec, outer - 1, 2, S)
+      belt(block, spec, outer - 1, 3, E)
+      belt(block, spec, outer + 1, 3, W)
+    elseif aside then
+      start = 2
+      if apart[1] then
+        local near = math.max(width - 3, a + 6)
+        outer = near + 2
+        width = outer + 1
+        branch(apart[1], near, outer, 2)
+      end
+    elseif apart[2] then
       local near = math.max(width - 3, a + 6)
       outer, start, width = near + 2, 2, math.max(width, near + 5)
       branch(apart[1], near, outer, 2)
       branch(apart[2], near + 4, outer, 2)
     elseif apart[1] then
       start = 1
-      block.sources[#block.sources + 1] = {x = outer, y = 1, item = apart[1], rate = spec.left[apart[1]]}
+      block.sources[#block.sources + 1] = {x = outer, y = 1, item = apart[1], rate = not spec.out and spec.left[apart[1]] or nil}
       block.branches[#block.branches + 1] = {item = apart[1], x = outer}
     end
     local column = d_left and a or c
@@ -417,9 +467,13 @@ local function per_final(spec)
   return top.yield * top.per_s
 end
 
+-- (A wing gives what the block takes of it, not what its machines could: they are judged at that part of their time.)
+local function needed(search) return {part = math.min(1, search.spec.rate / (search.count * per_final(search.spec)))} end
+
 function M.start(spec)
   local search = {spec = spec, index = 1, extra = 0}
-  local rate, short = rates.rate(spec.plan, spec.left, spec.rate, spec.upto)
+  -- (A wing's is asked of the lines with the whole block's.)
+  local rate, short = rates.rate(spec.plan, spec.out and {} or spec.left, spec.rate, spec.upto)
   if not rate then
     search.done, search.short = true, short
     search.why = short.limit == "machines" and {code = "block_most", most = short.most} or {code = "lines_most", most = short.most, limit = short.limit}
@@ -447,7 +501,7 @@ function M.start(spec)
   if not (spec.rate or belts) then
     local top, most = spec.plan.steps[spec.goal], nil
     for _, i in ipairs(top.ins) do
-      if spec.plan.steps[i.name] then most = nil break end
+      if spec.plan.steps[i.name] and not columns.aside(spec.plan, i.name) then most = nil break end
       -- (One such item has both lanes of the belt, two have one each.)
       local n = math.max(1, math.floor((#top.ins == 1 and 2 or 1) * spec.lane / (top.per_s * i.amount) + 0.001))
       most = math.min(most or n, n)
@@ -455,11 +509,19 @@ function M.start(spec)
     if most then search.asked = math.min(search.asked, most) end
   end
   search.count = search.asked
+  if spec.out then search.part = needed(search) end
   return search
 end
 
 -- On to one final machine fewer, keeping why the first count failed. A rate that was asked for is built or refused.
 local function fewer(search, why)
+  -- (A wing is asked for a rate: where its machines' inserters can't keep up, up to two more of them, each doing less.)
+  if search.spec.out and search.count < search.asked + 2 and (why.code == "held_to" or why.code == "arms_too_slow") then
+    search.why = search.why or why
+    search.count, search.index, search.extra, search.dear = search.count + 1, 1, 0, nil
+    search.part = needed(search)
+    return false
+  end
   -- (At one machine what is still in the way is the reason, not what stopped a bigger block.)
   if search.count == 1 and why.code == "arms_too_slow" then search.why = why end -- (`why`: a reason, or the check's sentence)
   -- (`why` is the first, biggest count's: what a refusal says. `last` is the next size up's: what a smaller block says.)
@@ -529,6 +591,35 @@ local function unpriced(spec)
   return out
 end
 
+-- The wings' searches, before the block's own for this count, each for what the final machines take of it. Nil when all
+-- stand; else the step's answer.
+local function wings_step(search)
+  local spec, count = search.spec, search.count
+  if search.wings_for ~= count then search.wings, search.wings_for = {}, count end
+  local top = spec.plan.steps[spec.goal]
+  for k, x in ipairs(spec.plan.aside) do
+    local sub = search.wings[k]
+    if not sub then
+      local own = {}
+      for key, v in pairs(spec) do own[key] = v end
+      own.goal, own.upto, own.out = x.item, nil, k == 1 and "up" or "down"
+      own.plan = {product = x.item, steps = spec.plan.steps}
+      for _, i in ipairs(top.ins) do
+        if i.name == x.item then own.rate = count * top.per_s * i.amount end
+      end
+      search.wings[k] = M.start(own)
+      return false
+    elseif not sub.done then
+      M.step(sub)
+      return false
+    elseif not sub.block then
+      return fewer(search, {code = "wing_no_shape", item = x.item, because = sub.why})
+    elseif sub.spec then
+      search.wings[k] = {done = true, block = sub.block} -- (nothing else of it is looked at again)
+    end
+  end
+end
+
 -- A step of the search. True when it is over.
 function M.step(search)
   if search.done then return true end
@@ -551,7 +642,12 @@ function M.step(search)
     end
     return false
   end
-  local parts, bus = columns.parts(spec.plan, count, search.extra)
+  local aside = spec.plan.aside
+  if aside then
+    local got = wings_step(search)
+    if got ~= nil then return got end
+  end
+  local parts, bus = columns.parts(spec.plan, spec.out and count * search.part.part or count, search.extra)
   if not parts then return fewer(search, bus) end
   if two_belts(spec) then
     local long = false
@@ -560,16 +656,29 @@ function M.step(search)
       return fewer(search, {code = "block_no_long_arm"})
     end
   end
-  local apart = apart_of(parts, bus)
-  local shared = #bus > #apart and parts[1] ~= nil
+  local apart = apart_of(parts, bus, aside)
+  local shared = #bus - (aside and #aside or 0) > #apart and parts[1] ~= nil
   local all = columns.arrangements(parts, shared)
   local arrangement = all[search.index]
   local machines = count
   for _, col in ipairs(arrangement.cols) do machines = machines + #col end
+  for _, x in ipairs(aside and search.wings or {}) do
+    for _, e in ipairs(x.block.entities) do
+      if e.kind == "machine" then machines = machines + 1 end
+    end
+  end
   if machines > rates.MAX_MACHINES then return next_one(search, {code = "block_too_many", machines = machines}, #all, shared) end
-  local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per_final(spec)}
+  local final = {item = spec.goal, step = spec.plan.steps[spec.goal], rate = per_final(spec) * (spec.out and search.part.part or 1)}
   local block, height = draw(search.dear and unpriced(spec) or spec, arrangement, final, count, parts, apart)
   if not block then return next_one(search, height, #all, shared) end
+  -- (Its own belt d from the left would stand in the column its product goes up.)
+  if spec.out == "up" and arrangement.third == 1 then return next_one(search, {code = "no_outer_arm", item = spec.goal}, #all, shared) end
+  if aside then
+    local list = {}
+    for k, x in ipairs(search.wings) do list[k] = x.block end
+    block = wings.join(spec.lane, spec.left, block, list)
+    height = block.h + 1
+  end
   search.work = {block = block, all = #all, shared = shared}
   if spec.pole then search.work.poles = poles.start(block, spec.pole, block.w, height)
   else search.draft, search.work.check = search.draft or block, check.start(block) end

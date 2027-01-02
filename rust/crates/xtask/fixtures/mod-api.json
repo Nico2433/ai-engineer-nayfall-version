@@ -876,6 +876,7 @@
   },
   "block_columns": {
     "arrangements": "function",
+    "aside": "function",
     "parts": "function"
   },
   "block_facts": {
@@ -990,6 +991,9 @@
     "look": "function",
     "start": "function",
     "watch": "function"
+  },
+  "block_wings": {
+    "join": "function"
   },
   "block_words": {
     "CEILING": "string",
@@ -5783,6 +5787,10 @@
     "seen_ground": "function",
     "short_of": "function",
     "tick": "function"
+  },
+  "wing_words": {
+    "wing_lanes_full": "function",
+    "wing_no_shape": "function"
   },
   "working_stock": {
     "MIN_FREE": "number",

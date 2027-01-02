@@ -22,6 +22,7 @@ Data decides, words only tell (docs/architecture.md).
 | `words/knowledge_words.lua` | The templates of knowledge/'s codes |
 | `words/pos_text.lua` | A position in words |
 | `words/rate_text.lua` | A rate in words, per second |
+| `words/wing_words.lua` | The templates of a block's wings |
 | `words/bounded.lua` | What a bounded site search adds to its refusal (`core/layout` gives it on) |
 | `words/auto_words.lua` | The templates of auto/'s codes |
 | `words/production_words.lua` | The templates of production/'s codes |
@@ -325,6 +326,7 @@ No other file: `cells_upkeep`, `goals_measure`, `goals_view`, `goals_lifecycle`,
 | `production/block_check.lua` | Pure: whether a block works, at what rate, and what limits it |
 | `production/block_shape.lua` | Pure: the block for a goal drawn (corridor, head, final machines) and searched, one arrangement a step |
 | `production/block_columns.lua` | Pure: which maker stands in which head column |
+| `production/block_wings.lua` | Pure: the drawings of a block's wings set beside its own, their products led onto belt d |
 | `production/block_poles.lua` | Pure: poles over a drawn block |
 | `production/bus_feed.lua` | Who feeds a bus's lines and takes from them, walked over the belts, stepped |
 | `production/bus_budget.lua` | What a bus's lines have left: made less taken, stepped |
