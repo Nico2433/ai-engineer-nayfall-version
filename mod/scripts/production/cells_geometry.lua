@@ -6,6 +6,7 @@ local smelter = require("scripts.core.smelter")
 local geometry = require("scripts.core.geometry")
 local poles = require("scripts.knowledge.poles")
 local goals = require("scripts.production.goals")
+local sorted = require("scripts.core.sorted")
 local frame = require("scripts.core.frame")
 local layout = require("scripts.core.layout")
 local reach = require("scripts.knowledge.reach")
@@ -186,19 +187,6 @@ function P.init(M, shared)
     return best, linked
   end
 
-  -- How many of the cells' needs from other cells come by inserter (links, the parts belt).
-  local function covered(b)
-    -- (A settled column (settle) counts the parts belt it kept, with the links settle found: the belt is scored only where it can be built,
-    -- and parts_for is not run again.)
-    local p, linked
-    if b.settled then p, linked = b.parts, b.linked else p, linked = parts_for(b) end
-    local n = p and #p.consumers or 0
-    for _ in pairs(linked) do n = n + 1 end
-    return n
-  end
-
-  -- The order of a column's cells (indices into `recipes`) that covers the most: swaps of two cells while
-  -- one covers more.
   -- Whether the parts belt itself can be built here now: its recipe enabled and what it takes obtainable on this surface (Lignumis lists the transport
   -- belt but has no iron to make it). Kept for the tick: it is asked for every candidate place of a column.
   local belt_cache = {}
@@ -215,32 +203,136 @@ function P.init(M, shared)
     return value
   end
 
-  local settle -- (below)
+  -- What arrange asks of a cell, one table for all with its recipe and machine. `here`: the items the column makes, numbered by name.
+  local function cell_kind(recipe, machine, output, here)
+    local r, b = recipe_facts(recipe), {cells = {{x = 0, y = 0}}, machines = {machine}}
+    local function on(x, y) return on_machine(b, 1, {x = x, y = y}) end
+    local belt = (not machine or machine_facts(machine).assembles) and on(1, -1) -- (as parts_for)
+    local kind = {made = r and here[r.made], uses = {}, takes = {}, list = {}, output = output, top = on(0, -1), bottom = on(0, 1), west = on(-1, 0),
+      piped = piped.fluid(machine), down = {}, up = {}}
+    for item in pairs(r and r.uses or {}) do
+      local x = here[item]
+      if x then
+        kind.uses[x] = true
+        if belt then kind.takes[x], kind.list[#kind.list + 1] = true, x end
+      end
+    end
+    return kind
+  end
+
+  -- What the cells of kind `a` pass to those of kind `z` below them (a.down), or get from them (z.up): links, by kind.
+  local function link_kinds(a, z)
+    if not (a.bottom and z.top) or a.piped and z.piped then return end
+    if a.made and z.uses[a.made] then a.down[z] = a.made elseif z.made and a.uses[z.made] then z.up[a] = z.made end
+  end
+
+  -- The order of a column's cells (indices into `recipes`) in which the most of their needs from other cells come by inserter: links,
+  -- and the parts belt as settle would build it (`long`, `west_ok`, `belt_ok`: its own). Swaps of two cells while one brings more.
+  -- A swap changes the links of six cells at most, so the most it can give is known at once, and the whole column is read only
+  -- where that is more than it has. ARRANGE_WORK is counted, never timed (every peer stops at the same swap): past it a big
+  -- column keeps the best order so far, and one of more than ARRANGE_CELLS the one it came in.
+  local ARRANGE_WORK, ARRANGE_TRY, ARRANGE_CELLS = 200000, 15, 1000
+  -- (The last column arranged, by all that decides its order: the search for its place asks the same again at every decision.)
+  local last_asked, last_order
 
   local function arrange(recipes, machines, long, west_ok, product, belt_ok)
-    local order = {}
-    for i = 1, #recipes do order[i] = i end
-    local function score()
-      local rs, ms = {}, {}
-      for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
-      -- (Settled as it will be built: the parts belt is scored only if long inserters or west outputs make it possible.)
-      -- (With the goal's own product(s), so the trial column has the outputs settle decides about.)
-      local c = column({x = 0.5, y = 0.5}, rs, product, ms)
-      settle(c, false, long, west_ok, belt_ok)
-      return covered(c)
+    local n, order, asked = #recipes, {}, {tostring(long), tostring(west_ok), tostring(belt_ok)}
+    local function output(name) return name == product or type(product) == "table" and product[name] or false end
+    for i = 1, n do order[i] = i end
+    if n < 3 or n > ARRANGE_CELLS then return order end
+    for i, name in ipairs(recipes) do asked[i + 3] = name .. "|" .. tostring(machines[i]) .. "|" .. tostring(output(name)) end
+    asked = table.concat(asked, ",")
+    if asked == last_asked then return last_order end
+    local items = sorted.keys(makers(recipes))
+    local here, by, kinds, at = {}, {}, {}, {}
+    for x, item in ipairs(items) do here[item] = x end
+    for i, name in ipairs(recipes) do
+      local of, machine = by[name] or {}, machines[i] or false
+      by[name] = of
+      if not of[machine] then
+        of[machine] = cell_kind(name, machines[i], output(name), here)
+        kinds[#kinds + 1] = of[machine]
+      end
+      at[i] = of[machine]
     end
-    local best, improved, rounds = score(), #order > 2, 0
-    while improved and rounds < 10 do
-      improved, rounds = false, rounds + 1
-      for i = 1, #order - 1 do
-        for j = i + 1, #order do
-          order[i], order[j] = order[j], order[i]
-          local s = score()
-          if s > best then best, improved = s, true
-          else order[i], order[j] = order[j], order[i] end
+    for _, a in ipairs(kinds) do
+      for _, z in ipairs(kinds) do link_kinds(a, z) end
+    end
+    -- What the links bring cell p, from above and from below.
+    local function fed(p)
+      local cell, a, b = at[p], at[p - 1], at[p + 1]
+      a, b = a and a.down[cell], b and b.up[cell]
+      return a, b ~= a and b or nil
+    end
+    -- The links, and by item the cells that would take it off a belt and have it by no link (`was`: before the swap tried).
+    local m, links_now, waiting, was, reading = #items, 0, {}, {}, n
+    for x = 1, m do waiting[x] = 0 end
+    local function count(from, to, by_one)
+      for p = math.max(from, 1), math.min(to, n) do
+        local a, b = fed(p)
+        if a then
+          links_now = links_now + by_one
+          if at[p].takes[a] then waiting[a] = waiting[a] - by_one end
+        end
+        if b then
+          links_now = links_now + by_one
+          if at[p].takes[b] then waiting[b] = waiting[b] - by_one end
         end
       end
     end
+    local belt = belt_ok ~= false and (long or west_ok)
+    -- The cells the parts belt brings its item (parts_for's choice), none where settle would drop the belt for an output.
+    local function served()
+      if not belt then return 0 end
+      local first, last, cells, best = {}, {}, {}, nil
+      for p = 1, n do
+        local kind, a, b = at[p], fed(p)
+        local list, made = kind.list, kind.made
+        for k = 1, #list do
+          local x = list[k]
+          if first[x] and x ~= a and x ~= b then cells[x], last[x] = (cells[x] or 0) + 1, p end
+        end
+        if made and not first[made] then first[made] = p end
+      end
+      for x = 1, m do
+        if cells[x] and (not best or cells[x] > cells[best]) then best = x end
+      end
+      if not best then return 0 end
+      for p = first[best] + 1, long and 0 or last[best] - 1 do
+        if at[p].output and not at[p].west then return 0 end
+      end
+      return cells[best]
+    end
+    for p = 1, n do
+      for _, x in ipairs(at[p].list) do waiting[x], reading = waiting[x] + 1, reading + 1 end
+    end
+    count(1, n, 1)
+    local best, work, improved, rounds = links_now + served(), ARRANGE_WORK, true, 0
+    while improved and rounds < 10 do
+      improved, rounds = false, rounds + 1
+      for i = 1, n - 1 do
+        for j = i + 1, n do
+          local a, z = at[i], at[j]
+          -- (Two alike: nothing would change.)
+          if a ~= z then
+            if work <= 0 then goto done end
+            work = work - ARRANGE_TRY - m
+            local links_were, most = links_now, 0
+            for x = 1, m do was[x] = waiting[x] end
+            count(i - 1, i + 1, -1) count(math.max(j - 1, i + 2), j + 1, -1)
+            at[i], at[j] = z, a
+            count(i - 1, i + 1, 1) count(math.max(j - 1, i + 2), j + 1, 1)
+            for x = 1, belt and m or 0 do if waiting[x] > most then most = waiting[x] end end
+            local now = links_now + most
+            if now > best then now, work = links_now + served(), work - reading end
+            if now > best then best, improved, order[i], order[j] = now, true, order[j], order[i]
+            else at[i], at[j], links_now, waiting, was = a, z, links_were, was, waiting end
+          end
+        end
+      end
+    end
+    ::done::
+    last_asked, last_order = asked, order
     return order
   end
 
@@ -251,7 +343,7 @@ function P.init(M, shared)
   -- beside it, the area 1 tile wider), so one producer feeds many consumers over the parts belt with the burner kit's
   -- plain inserters too; else such a column gets no parts belt.
   -- (The span is in tiles down the column from its first cell, `along`; older saves' are map y.)
-  settle = function(c, rise, can_long, west_ok, belt_ok)
+  local function settle(c, rise, can_long, west_ok, belt_ok)
     c.parts, c.linked = parts_for(c)
     -- (No parts belt at all where the belt itself can't be made here, with long inserters or without.)
     if belt_ok == false then c.parts = nil end
@@ -282,7 +374,6 @@ function P.init(M, shared)
       end
     end
     c.span = span
-    c.settled = true
     if c.west_out and c.parts then
       c.area = frame.box(c.m, c.o, -3.5, -(c.top or 2.5), 4.5, CELL_STEP * (c.n - 1 + growth.now) + 3.5)
     elseif c.west_out then

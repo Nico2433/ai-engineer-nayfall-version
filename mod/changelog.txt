@@ -43,6 +43,7 @@ Date: 26. 12. 2026
   Optimizations:
     - Faster goal planning in large mod packs. Rechecking research for each recipe once froze the game for 16 seconds.
     - Ordering a goal in a base with many pipes freezes the game for much less.
+    - Planning a goal's machines no longer freezes the game: 60 military science a minute took 2 seconds, 120 took 10.
     - With large mod packs, the first furnace it feeds no longer stalls the game for a moment.
     - Autopilot spreads planning over time, reducing pauses after loading and late in the game.
     - Looking for room, planning lines and routes, finding resources, choosing a gun and aiming artillery cost far less at once.
