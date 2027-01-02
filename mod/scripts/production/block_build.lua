@@ -416,7 +416,7 @@ function phases.advice(b, rec)
   if not b.advice.sets then b.advice, b.refusal, b.phase = nil, nil, "read" return end
   local got = block_aside.step(b.advice, b, rec)
   if not got then return end
-  local why, wings = b.refusal, b.advice.sets[1] ~= nil
+  local why, tried = b.refusal, b.advice
   b.advice, b.refusal = nil, nil
   if got.aside then
     b.found.aside = got.aside
@@ -426,10 +426,11 @@ function phases.advice(b, rec)
     return
   end
   local good = got.good
-  if why.made then
-    if wings and not good[1] and why.made[2] then why = {code = "wings_not_enough", item = b.goal, made = why.made}
-    else why.tried, why.none, why.made = true, not good[1] or nil, good[1] and good or why.made end
-  end
+  if not (good[1] or got.all) then
+    -- (Nothing to put on the bus: what stops it with all of them there is the reason.)
+    why = {code = "parts_no_help", item = b.goal, made = tried.made, because = got.because}
+  elseif not good[1] and tried.sets[1] and not got.cut then why = {code = "wings_not_enough", item = b.goal, made = tried.made}
+  else why.tried, why.none, why.made = true, not good[1] or nil, why.made and (good[1] and good or why.made) end
   M.no_shape(b, rec, words.say(why) .. ". " .. bus_read.describe(b.bus) .. ".")
 end
 
@@ -520,7 +521,10 @@ function phases.shape(b, rec)
       b.rate, b.shape, b.phase = nil, nil, "plan"
       return
     end
-    if block_aside.wanted(b, search.why) then b.shape = nil return aside_first(b, search.why) end
+    -- (A big one's reason may be its size; what stops the smallest too is what parts made beside it can mend.)
+    for _, about in ipairs({search.why, search.least}) do
+      if block_aside.wanted(b, about) then b.shape = nil return aside_first(b, about) end
+    end
     return M.no_shape(b, rec, search.why)
   end
   b.block = search.block

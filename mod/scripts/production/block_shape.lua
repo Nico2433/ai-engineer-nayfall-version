@@ -9,7 +9,7 @@
 -- Entities are as block_check.lua reads them.
 --
 -- M.start(spec) -> a search (plain data, so it can live in the save), M.step(search) -> true when done, with search.block or
--- search.why; each step a small part of one arrangement: its drawing, a few of its poles, a part of its check. M.plan(spec) runs it whole -> block, or nil, why and the first block the check refused.
+-- search.why (and search.least: what stops even one final machine); each step a small part of one arrangement: its drawing, a few of its poles, a part of its check. M.plan(spec) runs it whole -> block, or nil, why and the first block the check refused.
 -- spec = {goal, plan (block_rates), left = {item = items/s}, rate (asked, or nil), inserters (block_facts.inserters), lane
 -- (items/s of the block's belts' lane), machines = {name = {w, h}}, pole = {name, w, h, supply, wire}}. A wing's has `out`, "up"
 -- or "down": the way its product leaves on column 0.
@@ -522,6 +522,7 @@ local function fewer(search, why)
     search.part = needed(search)
     return false
   end
+  if search.count == 1 then search.least = why end
   -- (At one machine what is still in the way is the reason, not what stopped a bigger block.)
   if search.count == 1 and why.code == "arms_too_slow" then search.why = why end -- (`why`: a reason, or the check's sentence)
   -- (`why` is the first, biggest count's: what a refusal says. `last` is the next size up's: what a smaller block says.)
