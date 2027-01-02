@@ -177,8 +177,8 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
         r##"{ai}f.technologies["obsidiax-welcome"].researched = true rcon.print(1)"##
     ))
     .await?;
-    w.lua("game.speed = 30 rcon.print(1)").await?;
-    // (Under the periodic re-plan's five minutes: the research is what plans it again.)
+    // (Under the periodic re-plan's five minutes: the research is what plans it again. At the game's own speed: active, it mines
+    // the four copper plants at once, and then it is blocked for want of copper, rightly.)
     let budget = GameWait::start(w, 1).await?;
     let mut now = parse(&w.lua(&state).await?)?;
     while now["status"] == "BLOCKED" && budget.left(w).await? {
@@ -186,7 +186,6 @@ pub(crate) async fn check_replan(w: &World<'_>) -> R<String> {
         now = parse(&w.lua(&state).await?)?;
     }
     let took = budget.done(w, case).await?;
-    w.lua("game.speed = 1 rcon.print(1)").await?;
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
     check!(
         case,
