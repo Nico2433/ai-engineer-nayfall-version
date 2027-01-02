@@ -14,6 +14,7 @@ mod state;
 mod taps;
 mod wide;
 mod wings;
+mod wings_life;
 
 use keep_busy::keep_busy;
 use reading::{
@@ -407,7 +408,10 @@ async fn pair(server: &Server, near_start: bool) -> R<()> {
 }
 
 /// The cases after the buses of `CASES`, `taps.rs` and `state.rs`.
-const OTHERS: [&str; 27] = [
+const OTHERS: [&str; 30] = [
+    "a wing that stops later",
+    "a part made beside it, by robots",
+    "a part made beside it, saves before it",
     "a wing stands still",
     "one of two branches dry",
     "a part made beside it",
@@ -469,6 +473,10 @@ pub async fn run() -> R<()> {
                     wings::older(s).await?;
                     continue;
                 }
+                if name == "a part made beside it, saves before it" {
+                    wings_life::phases(s).await?;
+                    continue;
+                }
                 if name == "a part made beside it" {
                     wings::built(s).await?;
                     continue;
@@ -480,6 +488,8 @@ pub async fn run() -> R<()> {
                 s.server(at(), async |server: &Server| match name {
                     "a part made beside it, other sides" => wings::other_sides(server).await,
                     "a part made beside it, thin" => wings::thin(server).await,
+                    "a wing that stops later" => wings_life::stops_later(server).await,
+                    "a part made beside it, by robots" => wings_life::by_robots(server).await,
                     "a wing stands still" => wings::stands_still(server).await,
                     "one of two branches dry" => wings::one_branch(server).await,
                     "walled" => room::walled(server).await,

@@ -662,7 +662,7 @@ const EIGHT_FURNACES: &str = r#"local s, f = game.surfaces[1], game.forces.playe
     rcon.print('{}')"#;
 
 /// What the engineer has said of a block falling short, and its chest emptied so that it never stands for a full one.
-const SHORT_SAID: &str = r#"for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'wooden-chest'}) do c.clear_items_inside() end
+pub(super) const SHORT_SAID: &str = r#"for _, c in ipairs(game.surfaces[1].find_entities_filtered{name = 'wooden-chest'}) do c.clear_items_inside() end
     local out = {said = {}} for _, l in ipairs(storage.chat_log[storage.who] or {}) do
       if type(l.text) == 'string' and l.text:find('block on the bus gives', 1, true) then out.said[#out.said + 1] = l.text end end
     out.tick = game.tick rcon.print(helpers.table_to_json(out))"#;

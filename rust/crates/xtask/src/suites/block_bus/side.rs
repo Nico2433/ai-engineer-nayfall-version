@@ -360,8 +360,8 @@ pub(super) async fn thin(server: &Server) -> R<()> {
     Ok(())
 }
 
-/// A block refused for the parts it would have to make makes them beside it; one that no two wings save says so, and what to
-/// put on the bus.
+/// A block refused for the parts it would have to make makes them beside it; one that no two parts beside it save says what to
+/// put on the bus, and only where that does help. What it says names nothing of the plan's own words.
 pub(super) async fn advised(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     modj(server, &world(&CASES[0])).await?;
@@ -400,10 +400,57 @@ pub(super) async fn advised(server: &Server) -> R<()> {
         (3, "coal"),
         (4, "stone-brick"),
     ];
-    for (goal, lines, saved) in [
-        ("military-science-pack", WALLS, true),
-        ("military-science-pack", BRICKS, true),
-        ("tank", TANK, false),
+    const ARMOR: &[(i64, &str)] = &[
+        (0, "processing-unit"),
+        (1, "copper-plate"),
+        (2, "steel-plate"),
+        (3, "plastic-bar"),
+        (4, "battery"),
+    ];
+    const FRAMES: &[(i64, &str)] = &[
+        (0, "processing-unit"),
+        (1, "copper-plate"),
+        (2, "steel-plate"),
+        (3, "plastic-bar"),
+        (4, "battery"),
+        (5, "electronic-circuit"),
+        (6, "electric-engine-unit"),
+    ];
+    const MADE: &str = "No line of this bus carries";
+    let mut wrong = vec![];
+    for (goal, lines, per_minute, saved, want) in [
+        ("military-science-pack", WALLS, None, true, MADE),
+        ("military-science-pack", BRICKS, None, true, MADE),
+        (
+            "utility-science-pack",
+            FRAMES,
+            Some(120),
+            true,
+            "(more low-density-structure would be needed than can be made beside it): built for that",
+        ),
+        (
+            "battery-mk2-equipment",
+            ARMOR,
+            None,
+            false,
+            "Even making two of its parts beside it, a block can't bring all that battery-mk2-equipment takes: put more than one of",
+        ),
+        // (With every part it makes on the bus it wouldn't fit either.)
+        (
+            "tank",
+            TANK,
+            None,
+            false,
+            "no block of tank can be hung here, not even with",
+        ),
+        // (More than one block gives: built for what it can, whatever a bigger one is refused for.)
+        (
+            "military-science-pack",
+            BRICKS,
+            Some(600),
+            true,
+            "): built for that",
+        ),
     ] {
         let case = Case {
             name: "what to put on it",
@@ -414,7 +461,11 @@ pub(super) async fn advised(server: &Server) -> R<()> {
         };
         fresh(server, &case).await?;
         let (x, y) = mark(&case);
-        let added = ask(server, json!({"item": goal, "x": x, "y": y})).await??;
+        let mut asked = json!({"item": goal, "x": x, "y": y});
+        if let Some(n) = per_minute {
+            asked["per_minute"] = json!(n);
+        }
+        let added = ask(server, asked).await??;
         remember(server, &added["id"]).await?;
         // (Past the choice once the block stands in the save with its wings or the goal says why not.)
         let got = server
@@ -427,22 +478,19 @@ pub(super) async fn advised(server: &Server) -> R<()> {
             .await?;
         let said = got["said"].as_str().unwrap_or("");
         println!("  {goal} with {}: {got}", lines[4].1);
-        if saved {
-            check!(
-                T,
-                got["wings"].as_i64() >= Some(1)
-                    && said.contains("No line of this bus carries")
-                    && !said.contains("on the bus"),
-                "made beside it, and said: {got}"
-            );
-        } else {
-            check!(
-                T,
-                got["wings"].is_null()
-                    && said.contains("Even making two of its parts beside it, a block can't bring all that tank takes: put more than one of"),
-                "no two wings save it, and the words: {got}"
-            );
+        if got["wings"].as_i64().is_some_and(|n| n >= 1) != saved
+            || !said.contains(want)
+            || said.contains("wing")
+            || (saved && said.contains("on the bus"))
+        {
+            wrong.push(format!("{goal} at {per_minute:?}: {got}"));
         }
     }
+    check!(
+        T,
+        wrong.is_empty(),
+        "what it does about its parts, in words that hold: {}",
+        wrong.join("\n")
+    );
     Ok(())
 }

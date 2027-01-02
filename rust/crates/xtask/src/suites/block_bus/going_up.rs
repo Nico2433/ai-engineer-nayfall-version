@@ -18,11 +18,11 @@ async fn ask(server: &Server, item: &str, along: f64) -> R<Value> {
 }
 
 /// Lua: how much of the block stands, and how many of its ghosts wait.
-const UP: &str = "local b = mod('block_build').get(storage.block) local n = 0 for _, t in ipairs(b.todo or {}) do if t.recipe and game.surfaces[1].find_entity(t.name, t.position) then n = n + 1 end end \
+pub(super) const UP: &str = "local b = mod('block_build').get(storage.block) local n = 0 for _, t in ipairs(b.todo or {}) do if t.recipe and game.surfaces[1].find_entity(t.name, t.position) then n = n + 1 end end \
     rcon.print(helpers.table_to_json({phase = b.phase, machines = n, ghosts = #game.surfaces[1].find_entities_filtered{type = 'entity-ghost'}}))";
 
 /// Some of the block's machines stand and the rest is still to be built.
-async fn half(server: &Server) -> R<()> {
+pub(super) async fn half(server: &Server) -> R<()> {
     server
         .until("some machines up", 400.0, async || {
             let v = modj(server, UP).await?;
@@ -35,7 +35,7 @@ async fn half(server: &Server) -> R<()> {
 }
 
 /// Its taps in: the whole block.
-async fn whole(server: &Server) -> R<()> {
+pub(super) async fn whole(server: &Server) -> R<()> {
     wait(server, "the block whole", |s| {
         s["phase"] == json!("measure") || s["phase"] == json!("done")
     })
@@ -48,7 +48,7 @@ const COUNT: &str = "local b = mod('block_build').get(storage.block) local missi
     local twice = 0 for _, refs in pairs(storage.parts.units) do local n = 0 for _, r in ipairs(refs) do if r.goal.status ~= 'CANCELLED' then n = n + 1 end end if n > 1 then twice = twice + 1 end end \
     rcon.print(helpers.table_to_json({missing = missing, twice = twice}))";
 
-async fn complete(server: &Server) -> R<()> {
+pub(super) async fn complete(server: &Server) -> R<()> {
     let got = modj(server, COUNT).await?;
     check!(
         T,

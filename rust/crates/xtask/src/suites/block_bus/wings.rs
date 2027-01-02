@@ -14,8 +14,8 @@ use crate::{R, check};
 use serde_json::{Value, json};
 
 /// The mod as it stood before a block had wings.
-const BEFORE: &str = "08b9eccc6";
-const MILITARY: &str = "military-science-pack";
+pub(super) const BEFORE: &str = "08b9eccc6";
+pub(super) const MILITARY: &str = "military-science-pack";
 const LINES: &[(i64, &str)] = &[
     (0, "iron-plate"),
     (1, "copper-plate"),
@@ -23,10 +23,10 @@ const LINES: &[(i64, &str)] = &[
     (3, "coal"),
     (4, "stone-brick"),
 ];
-/// East, west, south, north.
-const HEADINGS: [u8; 4] = [1, 3, 2, 0];
+/// East, west, south, north, each with the side it is built on (1: right of the flow): two of them on the mirrored frame.
+const HEADINGS: [(u8, i64); 4] = [(1, 1), (3, -1), (2, 1), (0, -1)];
 
-const fn military(dir: u8, side: i64) -> Case {
+pub(super) const fn military(dir: u8, side: i64) -> Case {
     Case {
         name: "a part made beside it",
         goal: MILITARY,
@@ -40,7 +40,7 @@ const RECIPES: &str = "for _, n in ipairs({'military-science-pack', 'piercing-ro
 /// (Taps past four lines take more of these than the other blocks'.)
 const TAPS: &str = "local e = storage.engineers[storage.who].entity e.insert{name = 'splitter', count = 10} e.insert{name = 'underground-belt', count = 80} rcon.print('{}')";
 
-async fn stage(server: &Server, case: &Case) -> R<()> {
+pub(super) async fn stage(server: &Server, case: &Case) -> R<()> {
     server.lua("rcon.print(1)").await?;
     modj(server, &world(case)).await?;
     modj(server, RECIPES).await?;
@@ -59,7 +59,7 @@ async fn stage(server: &Server, case: &Case) -> R<()> {
     later(server, 3600).await
 }
 
-async fn ask(server: &Server, case: &Case) -> R<Value> {
+pub(super) async fn ask(server: &Server, case: &Case) -> R<Value> {
     let (x, y) = mark(case);
     let added = goal(
         server,
@@ -73,8 +73,8 @@ async fn ask(server: &Server, case: &Case) -> R<Value> {
 /// On each heading: built, tapped, at least 95% of what was planned over four game minutes, every line still full to its end.
 /// (A world each: a block cancelled in one would still be putting its lines back while the next is laid.)
 pub(super) async fn built(s: &Session) -> R<()> {
-    for dir in HEADINGS {
-        let case = military(dir, 1);
+    for (dir, side) in HEADINGS {
+        let case = military(dir, side);
         s.server(
             StartOptions::port(ports::BLOCK_BUS),
             async |server: &Server| built_one(server, &case, dir).await,
@@ -134,8 +134,8 @@ async fn built_one(server: &Server, case: &Case, dir: u8) -> R<()> {
 
 /// Its ghosts down and its taps planned on the other side of each heading: the frame mirrored.
 pub(super) async fn other_sides(server: &Server) -> R<()> {
-    for (n, dir) in HEADINGS.into_iter().enumerate() {
-        let case = military(dir, -1);
+    for (n, (dir, side)) in HEADINGS.into_iter().enumerate() {
+        let case = military(dir, -side);
         if n == 0 {
             stage(server, &case).await?;
         } else {
@@ -151,7 +151,7 @@ pub(super) async fn other_sides(server: &Server) -> R<()> {
         println!("  bus heading {dir}, the other side: {got}");
         check!(
             T,
-            got["side"] == json!(-1)
+            got["side"] == json!(case.side)
                 && got["missing"] == json!(0)
                 && got["unmet"] == json!(0)
                 && got["moved"] == json!(false)
